@@ -807,10 +807,14 @@ mod tests {
         Preset { preamp_db: -1.0, bands: vec![eq::Band { kind: eq::Kind::Peak, fc: 1000.0, gain_db, q: 1.0 }, eq::Band { kind: eq::Kind::HighShelf, fc: 6000.0, gain_db: 3.0, q: 0.7 }] }
     }
 
+    /// What the UI changes at a wake (a wake is three frames).
+    type Wake = (usize, Box<dyn Fn(&Settings)>);
+
     /// A frozen copy of the Windows loop before `Voice` existed (src/mic.rs at 8a617c6, the state
     /// set up at lines 337-343 and the per-wake block at 385-413), without the cable's queue and
-    /// the monitor, which do not change the voice. A wake hands it three frames.
-    fn frozen_windows(input: &[f32], settings: &Settings, wakes: &[(usize, Box<dyn Fn(&Settings)>)]) -> Vec<f32> {
+    /// the monitor, which do not change the voice. A wake hands it three frames. Only change:
+    /// `chunks_exact(FRAME)` is spelled `as_chunks::<FRAME>()`, the same frames.
+    fn frozen_windows(input: &[f32], settings: &Settings, wakes: &[Wake]) -> Vec<f32> {
         let rate = RNNOISE_RATE;
         let mut denoiser = DenoiseState::new();
         let mut gate = Gate::new();
@@ -829,7 +833,7 @@ mod tests {
             if let Some(preset) = settings.eq.take_changed() {
                 eq.retune(&preset);
             }
-            for frame in chunk.chunks_exact(FRAME) {
+            for frame in chunk.as_chunks::<FRAME>().0 {
                 if strength > 0.0 {
                     for (s, x) in scaled.iter_mut().zip(frame) {
                         *s = x * 32767.0;
@@ -857,8 +861,8 @@ mod tests {
         out
     }
 
-    /// What the UI changes, and at which wake (a wake is three frames).
-    fn wakes() -> Vec<(usize, Box<dyn Fn(&Settings)>)> {
+    /// What the UI changes, and at which wake.
+    fn wakes() -> Vec<Wake> {
         vec![
             (0, Box::new(|s: &Settings| {
                 s.set_strength(1.0);
@@ -893,7 +897,7 @@ mod tests {
                 }
             }
             voice.update(&settings);
-            for frame in chunk.chunks_exact(FRAME) {
+            for frame in chunk.as_chunks::<FRAME>().0 {
                 out.extend_from_slice(voice.frame(frame, &settings));
             }
         }
@@ -915,7 +919,7 @@ mod tests {
             let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
             voice.update(&settings);
             let mut out = vec![0f32; FRAME];
-            for frame in input.chunks_exact(FRAME) {
+            for frame in input.as_chunks::<FRAME>().0 {
                 out.extend_from_slice(voice.frame(frame, &settings));
             }
             out
@@ -961,7 +965,7 @@ mod tests {
                 let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
                 let (w, mut next) = (wakes(), 0);
                 let mut out = vec![0f32; FRAME];
-                for (j, frame) in input.chunks_exact(FRAME).enumerate() {
+                for (j, frame) in input.as_chunks::<FRAME>().0.iter().enumerate() {
                     let callback = ((j + 1) * FRAME - 1) / quantum; // the callback in which frame j completes
                     while next < w.len() && at(w[next].0) <= callback * quantum {
                         (w[next].1)(&settings);
