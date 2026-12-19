@@ -510,3 +510,101 @@ Both copy tables ship on both platforms. That costs about 8 kB of JS, which is n
   - The `?linux` mocks use `pw:freeseries.main|media`, `pw:freeseries.mic` and, for the micFeed entry, `pw:freeseries.mic.feed`.
   - The UI looks only at `role`, so the synthetic micFeed id is WP12's choice.
 - **Still open, with no owner in §18:** `app/package-lock.json` has 2 audit findings (1 high, 1 critical). WP18 did not touch the lock file, which is not in its file list.
+
+---
+
+## Wave 3: WP03 (2026-12-19)
+
+**Gate: green, with one BLOCKED item:** the Windows CI dispatch, which needs a push and the user's approval. This section covers WP03 only. Toolchain: cargo, rustc and clippy 1.100.1.
+
+### What landed
+
+- **WP03** (merge `9c031a0`; commits `c64c45d`, `c06b70b`, `f7faeeb`, `0229c49`, `b132340`, which are `fafbf5f` to `d200583` rebased onto `c12eaaa`). Every changed file is WP03-owned (§18): `src/chain.rs` (new), `src/native.rs`, `src/mic.rs`, and one line in `src/lib.rs` (`pub mod chain;`).
+  - `src/chain.rs` holds native.rs's per-packet DSP, moved verbatim:
+    - `ChannelChain::new(Arc<ChannelDsp>, rate, channels, heard)` and `process(&Dsp, &mut [f32], os_gain)`. The order is: `take_changed_into` then retune, the before-EQ tap, the EQ with Loud unless bypassed, the after-EQ tap, the channel volume × OS gain (ramped when the OS gain changes), and the meter.
+    - `OutputChain::new(&Dsp, rate, channels)` and `process(&Dsp, &mut [f32])`. The order is: `probe_into`, retune, the EQ and the limiter unless bypassed, the meter, and the tap.
+    - `pub fn ramp` (moved from native.rs together with its test), `pub const MAIN` and `pub fn os_gain(id, own, main)`.
+  - `src/native.rs` uses the two chains. Its audio thread therefore no longer calls the allocating `take_changed`.
+  - `src/mic.rs` adopts the verified pre-work `Voice` (`prework/mic`):
+    - `Voice::{new, swap_denoiser, has_denoiser, update, frame, process}`, `pub type Denoiser` and `pub fn warm_up`.
+    - The Windows `run()` calls `voice.update` once per wake and `voice.frame` once per frame. A golden test proves it is bit-identical to the old loop.
+    - `FRAME`, `RNNOISE_RATE`, `RNNOISE_DELAY` and `Settings::strength` are now `pub`.
+  - The mic analyser's tap is now a `spectrum::LazyTap` (WP02 note). `set_analysing` switches it under a small `Mutex<()>`, so the flag and the ring never disagree.
+  - The WP01 blanket `#![cfg_attr(not(windows), allow(dead_code))]` in mic.rs is gone (WP01 note). `Steer` and `steer` are `#[cfg(any(windows, test))]`, and `Gate` gains a `Default`.
+  - 15 new root tests: chain 5 and mic 10.
+- **Review.** The verdict was "approve", with 3 minor findings:
+  1. The hand-off for the §6.4 exact-zero skip was incomplete: chain.rs also needs a pass-through accessor. This is recorded under "What later work packages must know", with an owner.
+  2. The new tests need Rust 1.88 (`as_chunks`). This is recorded below for WP00 and WP29.
+  3. The golden test's `probed` coverage counter came from the step index alone, so `probed >= 40` always held. **Integrator fix `4136b54`:** `change()` now returns `Some(on)` when it starts or stops the ear test, the old and new sides must agree, and the counter follows that state. As a mutant check, removing the two probe starts now fails with `probe 0, bypass 80, loud 200, analyser 160`; the old counter would still have said 80.
+- **No merge conflicts.** The rebase onto `c12eaaa` (WP04 and WP18 plus their docs) was clean.
+  - `Cargo.toml`, `Cargo.lock` and `app/` are unchanged (`git diff c12eaaa HEAD -- Cargo.lock Cargo.toml app/` is empty), and every cargo run used `--locked`.
+  - The `wp/WP03` branch and its worktree are removed.
+
+### Gate results on the merged tree (`4136b54`)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Linux `cargo build --release --locked --lib --bins` | PASS | rc 0, 0 warnings after a forced recompile. |
+| Linux `cargo test --release --locked --lib` | PASS | `test result: ok. 46 passed; 0 failed`: the 31 from earlier waves plus 15 new (chain 5, mic 10). Debug `cargo test --locked --lib` also gives 46 passed, and so does `--test-threads=1`. |
+| Flakiness | PASS | The release test binary ran `chain:: mic::` (18 tests) 30 times in a row: `ok=30 fail=0`. |
+| Linux clippy (`--lib --bins`, `--lib --bins --tests`) | PASS | rc 0. lib has 2 warnings (4 before), both upstream `collapsible_if` at engine.rs:475/485. mic.rs:108/131 are gone. lib-test adds 3 `chunks_exact`, at mic.rs:777 (the upstream `rnnoise_delay` test, formerly line 602) and probe.rs:138/147. None of them is in WP03 code. |
+| Windows guard: `cargo check --release --locked --lib --target x86_64-pc-windows-gnu` | PASS | rc 0, 0 warnings, after a forced recompile (`Checking freeseries`). `--lib --bins --tests --examples` gives rc 0, with only the upstream `fundamental` warning in `examples/lowlat.rs`. |
+| Windows clippy | PASS | lib has 5 warnings (8 before): engine.rs:475/485, routing.rs:289/290, and mic.rs:582 (the upstream `pending.chunks_exact(FRAME)` in `run()`). bin has 1 (main.rs:43). lib-test adds 4: mic.rs:777, probe.rs:138/147 and wasapi.rs:446. All of them are upstream. |
+| Windows guard: `git diff master -- examples/ app/src-tauri/tauri.conf.json .github/workflows/build.yml` | PASS | 0 lines. `git diff --check c12eaaa HEAD` is clean. The merge touches only the 4 WP03 files. |
+| `app/src-tauri` for Windows, checked locally (optional under §5.3) | PASS | This was worth running because the Windows shell uses `freeseries::native::Native` and `freeseries::mic::{Settings, Session, start, mics}`. It ran on a `git archive 4136b54` copy with a stub `app/dist` and the wave-1 workaround. The first check fails in tauri-build as expected. After the symlink, `cargo check --locked --offline --target x86_64-pc-windows-gnu --all-targets` gives rc 0 and 0 warnings, and `cargo clippy --all-targets` gives rc 0 and 0 warnings. A `-W clippy::pedantic` run reports 67 warnings in the app's `src/lib.rs`, which shows that the app crate itself was linted. |
+| `cargo tree --target x86_64-unknown-linux-gnu -e normal --depth 1` | PASS | Still only `log`, `nnnoiseless` and `serde`. |
+| UI check (`npm ci && npm run check`) | N/A | `app/` is untouched in this merge. |
+| WP03: chain golden test, bit-exact against a frozen copy of native.rs across bypass, Loud, probe, analysing and volume ramp | PASS | `chain::tests::the_chains_are_bit_identical_to_the_frozen_native_loop`, `the_chains_never_allocate` and `the_ear_test_replaces_the_mix_and_ignores_every_volume`: 3 passed. The golden test runs 400 packets of 1 to 4096 frames, some of them silent, against native.rs at `8a617c6` (`drain` lines 294-342, `run` lines 426-438). For every packet it compares each channel's block, the mix, the meters and the analysers bit for bit. Its coverage asserts are now all state-based (fix 3 above). The implementer reports 17 of 17 chain mutants killed. |
+| WP03: `Voice` alignment for quanta of 128, 256, 480 and 1024 | PASS | `any_quantum_equals_framewise_processing_480_later` (quanta 128, 256, 480, 1024, 1, 479, 481 and 8192; output identical to frame-wise processing, 480 samples later), `process_picks_up_setting_changes_once_per_callback`, `voice_is_bit_identical_to_the_windows_loop` (against a frozen copy of mic.rs at `8a617c6`, output and meter) and `strength_zero_is_gain_eq_limit_delayed_exactly_480`: 4 passed. |
+| WP03: the 3 mic tests and the ramp test pass | PASS | `the_gate_leaves_voice_alone_and_closes_in_pauses`, `the_lead_is_steered_from_one_number`, `rnnoise_delay` and `chain::tests::a_volume_change_ramps_across_the_packet_and_ends_on_the_new_level`: 4 passed. The ramp test moved from native.rs (Windows-only) to chain.rs, so it now also runs on Linux. |
+| WP03: real-time allocation tests (`crate::engine::counting`) | PASS | 6 passed: `the_chains_never_allocate` (256-frame stack blocks, presets of 0 to 32 bands); `voice_process_never_allocates_after_warm_up`; `without_warm_up_the_first_callback_allocates` (the negative control); `swapping_the_denoiser_does_not_allocate_or_free`; `the_first_rnnoise_frame_on_a_thread_allocates_then_never_again`; and `the_mic_analyser_holds_no_memory_while_off`. |
+| WP03: Windows guard | PASS | See the Windows rows above. |
+| Windows CI dispatch | **BLOCKED** | `gh workflow run build.yml --ref linux-port` needs a push and the user's approval. Nothing was pushed. |
+
+### Measurements
+
+No `freeseriesd` binary exists yet (WP06 is not merged), so `tools/budget.sh` was not run. A scratch binary with a counting global allocator, built against the merged tree, gives these sizes:
+
+| Object | Inline | Heap |
+|---|---|---|
+| `ChannelChain::new(…, 48000, 2, …)` | 144 B | 3328 B (the EQ and the spare preset, room for 32 bands) |
+| `OutputChain::new(…, 48000, 2)` | 144 B | 3328 B |
+| `mic::Settings::default()` | 136 B | **0 B** (before WP03, a 32 KiB `Tap` was always allocated) |
+| mic `set_analysing(true)` / `(false)` | | +32768 B / −32768 B |
+| `Voice::new(…, 48000, None)` | 11712 B (boxed) | 14528 B in all, the box included |
+| `DenoiseState::new()` | | 31684 B (on Linux it is freed at strength 0) |
+
+DSP CPU is unchanged, because the arithmetic is the same and the golden tests prove the output is bit-identical.
+
+### Deviations from the plan
+
+1. **The `ChannelChain::process` signature differs from the §6.4 sketch.** The chain reads the channel's plan volume itself, and the OS gain (`os_gain(id, own(id), own("main"))`) is a separate argument instead of one combined `target`. This is needed for bit-exactness with native.rs, where only the OS gain ramps and plan-volume changes step.
+2. **chain.rs has no exact-zero skip.** §6.4's skip needs "EQ state all zero", and `Eq` has no accessor for it (see WP09 below). Per PLAN-CORRECTIONS C5, silence ≤ 0.1 % is reachable only in sleep mode anyway.
+3. **No `tests/mic_alloc.rs`**, unlike the pre-work. The allocation tests live in mic.rs's test module and use `crate::engine::counting::counted`. The reasons: `tests/` is not WP03-owned, WP02 said not to add a second global allocator, and root tests run with `--lib`. The pre-work's `shared_code_allocation_facts` was not ported, because WP02's tests already cover `take_changed` (1 allocation), `take_changed_into` (0) and retune at 32 and 33 bands.
+4. **Root tests need Rust ≥ 1.88** (review finding 2). The new tests and the frozen mic copy use `slice::as_chunks::<FRAME>()` (stable since 1.88), to avoid the `chunks_exact` clippy lint. The library code is unaffected. WP00's toolchain floor (`cargo -V ≥ 1.85`) is therefore too low for `cargo test --lib`. Cargo.toml declares no `rust-version`, and this machine and Windows CI use stable.
+5. **The chain golden test skips an analyser comparison only when one side is stale** (all −120 dB, from a stalled test thread). It still requires at least 10 full comparisons, so a tap mutant still fails.
+
+### BLOCKED items (user action needed)
+
+- **Windows CI dispatch** (`gh workflow run build.yml --ref linux-port`), still pending from waves 1 to 3. It now also covers the chain.rs, native.rs and mic.rs refactor and the 15 new tests on a real Windows runner. Locally, the windows-gnu checks of both crates pass, but they cannot run the tests. Needs the user's approval to push.
+
+### What later work packages must know
+
+- **WP09 (engine backend):**
+  - Per channel, on the main loop: `ChannelChain::new(dsp.channel(&src.channel), graph_rate, 2, heard_at_open)`.
+  - Per block of at most 256 frames on the RT stack: `chain.process(&dsp, &mut block, os_gain(id, own(id), own("main")))`. Then sum the block into the mix and call `output.process(&dsp, &mut mix)`.
+  - The chains hold an `Arc` and `Vec`s, so create and drop them off the RT thread. Rebuild them on a rate change.
+  - **Exact-zero skip (§6.4), with ownership decided here:** WP09 may add two one-line, upstream-first accessors:
+    - `pub fn is_settled(&self) -> bool` in `src/eq.rs`, true when every filter state is exactly 0;
+    - a pass-through `ChannelChain::is_settled(&self) -> bool { self.eq.is_settled() }` in `src/chain.rs`.
+
+    WP02 and WP03 are merged, and §18 gives these files no later owner, so WP09 owns exactly these two additions and nothing else in them. Add a unit test, and run the Windows guard. Note that even with FTZ/DAZ, a low shelf's state takes a long time to decay to exactly 0.
+- **WP12 (mic path):**
+  - Build with `Voice::new(&settings, graph_rate, denoiser)` on the main loop.
+  - Call `mic::warm_up(&mut throwaway)` through a blocking invoke on the data loop before the first RT frame, and again whenever the filter or data loop is recreated (PLAN-CORRECTIONS mic 4).
+  - Change RNNoise with `swap_denoiser` through an invoke, then free the old state on main and call `malloc_trim(0)`.
+  - Call `process(&settings, input_or_None, output)` in the callback. `input` must hold at least `output.len()` samples. At any quantum, the output is exactly what frame-wise processing gives, `FRAME` (480) samples later. RNNoise adds its own 480 samples on top when the strength is above 0, so the end-to-end lag is 480 at strength 0 and about 960 above it (pre-work: 959).
+  - At a rate other than 48000, RNNoise sits out; the gain, the EQ and the limiter still run.
+  - `Settings::set_analysing` allocates or frees 32 KiB, so call it from the main loop only.
+- **WP00 and WP29 (toolchain):** the root `cargo test --lib` needs Rust ≥ 1.88 (deviation 4). Stable satisfies this. If a pinned toolchain is ever used in `tools/ci-linux.sh`, it must be 1.88 or newer.
+- **Windows behaviour:** native.rs and mic.rs run the same arithmetic as before; the golden tests check this bit for bit. native.rs's audio thread now uses `take_changed_into`. `src/wasapi.rs` still calls the allocating `take_changed` (the wave-2 known item, unchanged).
