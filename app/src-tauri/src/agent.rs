@@ -8,7 +8,7 @@
 //! foreign `Origin` or `Host` (DNS rebinding) is refused, as the MCP spec requires.
 
 use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,12 @@ pub enum Reply {
 
 pub trait Handler: Send + Sync {
     fn handle(&self, message: String) -> Reply;
+    /// Where the edge reports trouble with a connection or the listener. The Windows shell routes it
+    /// to its log; the default is stderr, which keeps this file free of any crate (it is also
+    /// compiled by `freeseriesd`, and by plain `rustc --test`).
+    fn warn(&self, message: &str) {
+        eprintln!("{message}");
+    }
 }
 
 const PATH: &str = "/mcp";
@@ -44,23 +50,27 @@ impl Server {
     pub fn start(port: u16, token: String, handler: Arc<dyn Handler>) -> io::Result<Server> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
-        listener.set_nonblocking(true)?; // so the loop can notice `stop`
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
+        // A blocking `accept`: the thread sleeps in the kernel until a connection comes, with no
+        // polling. `Drop` wakes it with one connection of its own after setting `stop`.
         let listening = std::thread::Builder::new().name("agent-http".into()).spawn(move || {
-            while !stopped.load(Ordering::Relaxed) {
+            while !stopped.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        if stopped.load(Ordering::Acquire) {
+                            break; // the wake-up connection from `Drop`
+                        }
                         let (token, handler) = (token.clone(), handler.clone());
                         std::thread::spawn(move || {
                             if let Err(e) = serve(stream, port, &token, handler.as_ref()) {
-                                log::warn!("agent connection: {e}");
+                                handler.warn(&format!("agent connection: {e}"));
                             }
                         });
                     }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                     Err(e) => {
-                        log::warn!("agent endpoint stopped listening: {e}");
+                        handler.warn(&format!("agent endpoint stopped listening: {e}"));
                         break;
                     }
                 }
@@ -77,8 +87,13 @@ impl Server {
 impl Drop for Server {
     /// Returns once the port is free, so it can be taken again straight away.
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Release);
         if let Some(listening) = self.listening.take() {
+            if !listening.is_finished() {
+                // Wakes the blocked `accept`; the thread sees `stop` and ends. If the connect
+                // fails the thread has already gone (or the listener is dead), so joining is safe.
+                let _ = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], self.port)), Duration::from_millis(50));
+            }
             let _ = listening.join();
         }
     }
@@ -159,14 +174,14 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, handler: &dyn Handler) -
     let (status, extra, body) = match read_request(&mut stream) {
         Err(e) if e.kind() == io::ErrorKind::InvalidData => ("400 Bad Request", "", e.to_string()),
         Err(e) => return Err(e),
-        Ok(request) => respond(&request, port, token, handler),
+        Ok(request) => respond(request, port, token, handler),
     };
     let kind = if body.starts_with('{') || body.starts_with('[') { "application/json" } else { "text/plain; charset=utf-8" };
     write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}", body.len())?;
     stream.flush()
 }
 
-fn respond(request: &Request, port: u16, token: &str, handler: &dyn Handler) -> (&'static str, &'static str, String) {
+fn respond(request: Request, port: u16, token: &str, handler: &dyn Handler) -> (&'static str, &'static str, String) {
     let refuse = |status, why: &str| (status, "", why.to_string());
     if !request.header("host").is_some_and(|host| is_us(host, port)) {
         return refuse("403 Forbidden", "this endpoint only answers to 127.0.0.1");
@@ -188,7 +203,7 @@ fn respond(request: &Request, port: u16, token: &str, handler: &dyn Handler) -> 
     if request.header("mcp-protocol-version").is_some_and(|v| !PROTOCOL_VERSIONS.contains(&v)) {
         return refuse("400 Bad Request", "unsupported MCP-Protocol-Version");
     }
-    match handler.handle(request.body.clone()) {
+    match handler.handle(request.body) {
         Reply::Json(json) => ("200 OK", "", json),
         Reply::Accepted => ("202 Accepted", "", String::new()),
         Reply::Unavailable => refuse("503 Service Unavailable", "freeseries did not answer in time"),
@@ -239,7 +254,9 @@ mod tests {
         assert!(ask(port, format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")).starts_with("HTTP/1.1 405"));
         assert!(ask(port, format!("POST /other HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")).starts_with("HTTP/1.1 404"));
 
+        let dropped = std::time::Instant::now();
         drop(server);
+        assert!(dropped.elapsed() < Duration::from_millis(100), "drop is prompt: {:?}", dropped.elapsed());
         let again = Server::start(port, "secret".into(), Arc::new(Echo));
         assert!(again.is_ok(), "a dropped server frees its port at once");
     }
