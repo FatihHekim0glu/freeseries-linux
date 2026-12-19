@@ -1,0 +1,47 @@
+# Linux port measurements (WP00, 2026-12-19)
+
+## Toolchain status (this machine, no root)
+
+| Item | Status | Detail |
+|---|---|---|
+| Node >= 22.18 | PASS | Official Node 22 LTS tarball (v22.24.0, sha256 verified against nodejs.org SHASUMS256.txt) unpacked to `~/.local/opt/node`. Add `export PATH=$HOME/.local/opt/node/bin:$PATH`. |
+| cargo >= 1.85, clippy, rustfmt, `x86_64-pc-windows-gnu` target | BLOCKED | `~/.cargo/env` does not exist. The user-space `rustup` install (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh -s -- -y --profile minimal -c clippy -c rustfmt`, then `rustup target add x86_64-pc-windows-gnu`) was refused by the agent permission layer (auto mode: piping a download into a shell), so nothing was installed. The user can run those two commands, or `sudo pacman -S --needed rustup && rustup default stable && rustup target add x86_64-pc-windows-gnu`. |
+| libpipewire-0.3 (pkg-config) | PASS | `pkg-config --exists libpipewire-0.3` exits 0; PipeWire 1.6.12, WirePlumber 0.5.21. |
+| webkit2gtk-4.1 (pkg-config) | PASS | `pkg-config --exists webkit2gtk-4.1` exits 0 (2.54.5). |
+| namcap | PASS | `/usr/bin/namcap` present (3.6.0). |
+
+Remaining command (user): `sudo pacman -S --needed rustup && rustup default stable && rustup target add x86_64-pc-windows-gnu`.
+
+## Sandbox isolation
+
+`tools/pw-sandbox/check-isolation.sh`: sandbox node list is exactly `Dummy-Driver test.headphones test.mic test.speakers`
+with every test node having ports (Dummy-Driver excepted), 0 Device objects, and `default.audio.sink` = test.headphones set by WirePlumber;
+live snapshot (nodes, Device objects with Profile/Route, metadata: 14 nodes, 5 metadata objects) identical before and after.
+Also verified: `fake-device.sh stop` removes `test.headphones`, `start` re-adds it.
+
+## `tools/budget.sh` on pw-mon (sandbox pipewire, 10 s window)
+
+Rss 5908 kB, Pss 1001 kB, Private_Dirty 816 kB, RssShmem 0 kB, 1 thread, 0 voluntary context switches
+(plan section 13 reference on the live server: 6.6 MB / 1.7 MB / 1.5 MB; the sandbox server has far fewer objects).
+
+## Server delta for 4 null nodes (3 sinks + 1 Audio/Source/Virtual, `support.null-audio-sink`, sandbox)
+
+`SANDBOX_PULSE=1 tools/pw-sandbox/run.sh tools/pw-sandbox/delta.sh` (two runs; delta.sh now fails unless all 4 nodes have ports, which they did: 3 stereo sinks + 1 MONO virtual source):
+
+| Process | Delta Rss | Delta Pss | Budget (soft) |
+|---|---|---|---|
+| pipewire | +1088 / +1032 kB | +1137 / +1024 kB | <= +3 MB |
+| wireplumber | +220 / +216 kB | +463 / +210 kB | <= +1.5 MB |
+| pipewire-pulse | 0 / 0 kB | +9 / -7 kB | <= +1 MB |
+
+(An earlier measurement, +0.6 MB / +0.07 MB, was taken while WirePlumber was stalled and the nodes had no ports; it was invalid.)
+
+Caveats: nodes are not linked or running (no graph traffic); no pulse clients are attached.
+
+## Sandbox findings for later work packages
+
+- WirePlumber 0.5.21 stalls on a plain null `Audio/Source` (it stays at 0 ports and no later node is configured).
+  The sandbox `test.mic` is `Audio/Source/Virtual`; WirePlumber then sets `default.audio.sink` and
+  `default.audio.source` itself, so tests need no manual `pw-metadata` default. FreeSeries virtual nodes are
+  `Audio/Sink` and `Audio/Source/Virtual`, which are not affected.
+- `pw-dump` prints harmless `enum params ... Latency/Tag failed` errors on stderr for null sinks.
