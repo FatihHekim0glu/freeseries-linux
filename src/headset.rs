@@ -198,10 +198,29 @@ pub trait HidLink: Send {
     fn read(&mut self, into: &mut [u8], timeout: Duration) -> Result<usize, String>;
 }
 
+/// Cuts a wait in `HidTransport::idle` or `HidLink::read` short. Any thread may call it.
+pub type Interrupter = Arc<dyn Fn() + Send + Sync>;
+
 pub trait HidTransport: Send + 'static {
     type Link: HidLink;
     /// The first of `models` that is plugged in.
     fn open(&mut self, models: &'static [&'static Model]) -> Option<(&'static Model, Self::Link)>;
+    /// Something that ends `idle` and every link's `read` at once. With it the watcher waits for as
+    /// long as it has nothing to do; without it (the default) it looks again every `LISTEN`.
+    fn interrupter(&self) -> Option<Interrupter> {
+        None
+    }
+    /// Waits while nothing is plugged in: until something may have been, the interrupter was
+    /// called or `stop` is set. The default looks again after `POLL`.
+    fn idle(&mut self, stop: &AtomicBool) {
+        sleep_unless_stopped(stop, POLL);
+    }
+}
+
+/// The USB interface a model's `interface` names: `"mi_04&col01"` is 4. `None`: it names none.
+pub fn interface_number(interface: &str) -> Option<u8> {
+    let at = interface.find("mi_")? + 3;
+    u8::from_str_radix(interface.get(at..at + 2)?, 16).ok()
 }
 
 const POLL: Duration = Duration::from_secs(2);
@@ -221,6 +240,16 @@ struct Shared {
     orders: Mutex<Vec<Order>>,
     dial_wanted: AtomicBool,
     stop: AtomicBool,
+    wake: Option<Interrupter>,
+}
+
+impl Shared {
+    /// There is something new for the watcher: wake it if it can be woken.
+    fn nudge(&self) {
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+    }
 }
 
 /// Watches for a known headset and keeps `state()` current. Cheap to clone; stops with `stop()`.
@@ -235,9 +264,15 @@ pub struct Headset {
 impl Headset {
     /// `on_change` runs on the watcher's thread whenever the state changed.
     pub fn start<T: HidTransport>(mut transport: T, models: &'static [&'static Model], on_change: impl Fn(&State) + Send + 'static) -> Headset {
-        let shared = Arc::new(Shared { state: Mutex::default(), orders: Mutex::default(), dial_wanted: AtomicBool::new(false), stop: AtomicBool::new(false) });
+        let wake = transport.interrupter();
+        let shared = Arc::new(Shared { state: Mutex::default(), orders: Mutex::default(), dial_wanted: AtomicBool::new(false), stop: AtomicBool::new(false), wake });
         let theirs = shared.clone();
-        let worker = std::thread::Builder::new().name("headset".into()).spawn(move || {
+        let worker = std::thread::Builder::new().name("headset".into());
+        // 128 KiB on Linux (plan §10; it saves address space only). Windows keeps the default stack:
+        // hidapi's enumeration and Tauri's emit run on this thread there.
+        #[cfg(not(windows))]
+        let worker = worker.stack_size(128 * 1024);
+        let worker = worker.spawn(move || {
             let publish = |next: State| {
                 let mut state = theirs.state.lock().unwrap();
                 if *state != next {
@@ -255,7 +290,7 @@ impl Headset {
                         }
                         publish(State::default());
                     }
-                    None => sleep_unless_stopped(&theirs, POLL),
+                    None => transport.idle(&theirs.stop),
                 }
             }
         });
@@ -282,6 +317,7 @@ impl Headset {
         let mut command = setting.command.to_vec();
         command.push(value.clamp(setting.min, setting.max));
         self.shared.orders.lock().unwrap().push(Order::Write(command));
+        self.shared.nudge();
         Ok(())
     }
 
@@ -291,6 +327,8 @@ impl Headset {
         let mut orders = self.shared.orders.lock().unwrap();
         orders.retain(|o| !matches!(o, Order::Feature(_))); // a frame nobody has seen yet is replaced, not queued behind
         orders.extend(frames(oled, pixels).into_iter().map(Order::Feature));
+        drop(orders);
+        self.shared.nudge();
         Ok(())
     }
 
@@ -298,26 +336,30 @@ impl Headset {
     pub fn release_display(&self) -> Result<(), String> {
         let oled = self.model()?.oled.as_ref().ok_or("this headset has no display")?;
         self.shared.orders.lock().unwrap().push(Order::Write(oled.release.to_vec()));
+        self.shared.nudge();
         Ok(())
     }
 
     /// Have the dial report to us instead of doing whatever the hardware does with it by itself.
     pub fn set_dial(&self, wanted: bool) {
-        self.shared.dial_wanted.store(wanted, Ordering::Relaxed);
+        if self.shared.dial_wanted.swap(wanted, Ordering::Relaxed) != wanted {
+            self.shared.nudge();
+        }
     }
 
     /// Gives the dial back to the hardware and ends the watcher. Returns when that is done.
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.nudge();
         if let Some(worker) = self.worker.lock().unwrap().take() {
             let _ = worker.join();
         }
     }
 }
 
-fn sleep_unless_stopped(shared: &Shared, how_long: Duration) {
+fn sleep_unless_stopped(stop: &AtomicBool, how_long: Duration) {
     let until = Instant::now() + how_long;
-    while Instant::now() < until && !shared.stop.load(Ordering::Relaxed) {
+    while Instant::now() < until && !stop.load(Ordering::Relaxed) {
         std::thread::sleep(LISTEN);
     }
 }
@@ -367,7 +409,15 @@ fn converse(model: &'static Model, link: &mut impl HidLink, shared: &Shared, pub
             send(model, link, &[model.status_request])?;
             asked = Some(Instant::now());
         }
-        let n = link.read(&mut message, LISTEN)?;
+        // Woken by orders and stop, the wait lasts until the next thing due: the status question, or saying the dial is ours again.
+        let wait = match shared.wake {
+            None => LISTEN,
+            Some(_) => {
+                let poll = asked.map_or(Duration::ZERO, |at| POLL.saturating_sub(at.elapsed()));
+                if dial_is_ours { poll.min(REASSERT.saturating_sub(dial_said.elapsed())) } else { poll }
+            }
+        };
+        let n = link.read(&mut message, wait)?;
         if n > 0 {
             let understood = decode(model, &message[..n], &mut state);
             if !understood && !message[..n].starts_with(model.status_request) {
@@ -381,7 +431,12 @@ fn converse(model: &'static Model, link: &mut impl HidLink, shared: &Shared, pub
 impl Presence for Headset {
     fn is_on(&self, output: &DeviceInfo) -> bool {
         // Only the output our headset plays on, and only when it said so itself: anything unknown counts as on.
-        let ours = self.model().is_ok_and(|m| output.name.contains(m.output_name));
+        // By USB id where the output has one; (0, 0) (Bluetooth, PCI) never matches, so the base station's
+        // "offline" can't switch off the headset's own Bluetooth output. No id (Windows): by name.
+        let ours = self.model().is_ok_and(|m| match output.usb {
+            Some((vendor, product)) => vendor == m.vendor && m.products.contains(&product),
+            None => output.name.contains(m.output_name),
+        });
         !ours || self.state().online.unwrap_or(true)
     }
 }
@@ -531,5 +586,113 @@ mod tests {
         assert_eq!(commands.first(), Some(&vec![0x01, 0x00]), "asks for the status first");
         assert_eq!(commands[commands.len() - 2..], [vec![0xAA, 0x00], vec![0x95, 0x00]], "the dial and the display go back to the hardware before we leave");
         assert_eq!(commands.iter().filter(|c| **c == [0xAA, 0x01]).count(), 1);
+    }
+
+    #[test]
+    fn interface_numbers_from_windows_collection_names() {
+        assert_eq!(interface_number("mi_04&col01"), Some(4));
+        assert_eq!(interface_number("mi_0a"), Some(10));
+        assert_eq!(interface_number(""), None);
+        assert_eq!(interface_number("col01"), None);
+        assert_eq!(interface_number(crate::headsets::ALL[0].interface), Some(4));
+    }
+
+    /// A link that can be woken: `read` waits on a channel the transport's interrupter sends to.
+    struct WakeLink {
+        sent: mpsc::Sender<(Instant, Vec<u8>)>,
+        pending: Vec<Vec<u8>>,
+        woken: mpsc::Receiver<()>,
+        reads: Arc<std::sync::atomic::AtomicUsize>,
+        /// What a status question is answered with.
+        reply: [u8; 2],
+    }
+    impl HidLink for WakeLink {
+        fn write(&mut self, message: &[u8]) -> Result<(), String> {
+            if message[0] == 0x01 {
+                self.pending.push(self.reply.to_vec());
+            }
+            self.sent.send((Instant::now(), message.to_vec())).map_err(|e| e.to_string())
+        }
+        fn feature(&mut self, report: &[u8]) -> Result<(), String> {
+            self.sent.send((Instant::now(), report.to_vec())).map_err(|e| e.to_string())
+        }
+        fn read(&mut self, into: &mut [u8], timeout: Duration) -> Result<usize, String> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            if let Some(next) = self.pending.pop() {
+                into[..next.len()].copy_from_slice(&next);
+                return Ok(next.len());
+            }
+            let _ = self.woken.recv_timeout(timeout);
+            while self.woken.try_recv().is_ok() {}
+            Ok(0)
+        }
+    }
+    struct WakeUsb {
+        link: Option<WakeLink>,
+        wake: mpsc::SyncSender<()>,
+    }
+    impl HidTransport for WakeUsb {
+        type Link = WakeLink;
+        fn open(&mut self, models: &'static [&'static Model]) -> Option<(&'static Model, WakeLink)> {
+            self.link.take().map(|link| (models[0], link))
+        }
+        fn interrupter(&self) -> Option<Interrupter> {
+            let wake = self.wake.clone();
+            Some(Arc::new(move || {
+                let _ = wake.try_send(());
+            }))
+        }
+    }
+
+    #[test]
+    fn with_an_interrupter_it_sleeps_until_due_and_wakes_at_once() {
+        let (sent, log) = mpsc::channel();
+        let (wake, woken) = mpsc::sync_channel(1);
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let link = WakeLink { sent, pending: Vec::new(), woken, reads: reads.clone(), reply: [0x01, 0x01] };
+        let (changed, changes) = mpsc::channel();
+        let headset = Headset::start(WakeUsb { link: Some(link), wake }, &TOYS, move |s| changed.send(s.clone()).unwrap());
+        while changes.recv_timeout(Duration::from_secs(2)).expect("never online").online != Some(true) {}
+        let before = reads.load(Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(1500));
+        // Without an interrupter this is 15 reads of LISTEN each; with one, the watcher sleeps until the status question is due.
+        assert!(reads.load(Ordering::Relaxed) - before <= 1, "{} reads in 1.5 s", reads.load(Ordering::Relaxed) - before);
+        let _: Vec<_> = log.try_iter().collect();
+
+        let latency = |what: &str, act: &dyn Fn(), first: u8| {
+            let asked = Instant::now();
+            act();
+            let (at, message) = log.recv_timeout(Duration::from_secs(1)).unwrap_or_else(|_| panic!("{what}: nothing sent"));
+            assert_eq!(message[0], first, "{what}");
+            let took = at - asked;
+            assert!(took < Duration::from_millis(5), "{what} took {took:?}");
+            while log.recv_timeout(Duration::from_millis(30)).is_ok() {} // the rest of it (a frame is two strips)
+            took
+        };
+        latency("set", &|| headset.set("sidetone", 2).unwrap(), 0x39);
+        latency("draw", &|| headset.draw(&[true; 80]).unwrap(), 0x93);
+        latency("dial", &|| headset.set_dial(true), 0xAA);
+        let stopped = Instant::now();
+        latency("stop", &|| headset.stop(), 0xAA);
+        assert!(stopped.elapsed() < Duration::from_millis(50));
+    }
+
+    #[test]
+    fn presence_by_usb_id_then_by_name() {
+        let output = |name: &str, usb| DeviceInfo { id: "x".into(), name: name.into(), usb, ..Default::default() };
+        let (sent, _log) = mpsc::channel();
+        let (wake, woken) = mpsc::sync_channel(1);
+        let link = WakeLink { sent, pending: Vec::new(), woken, reads: Default::default(), reply: [0x01, 0x00] };
+        let (changed, changes) = mpsc::channel();
+        let headset = Headset::start(WakeUsb { link: Some(link), wake }, &TOYS, move |s| changed.send(s.clone()).unwrap());
+        assert!(headset.is_on(&output("Toy Headset", Some((1, 2)))), "nothing plugged in: everything is on");
+        while changes.recv_timeout(Duration::from_secs(2)).expect("never offline").online != Some(false) {}
+        // The base station says the headset is off: only outputs that are this USB device go off; Bluetooth/PCI (0, 0) never; no id: by name.
+        assert!(!headset.is_on(&output("anything", Some((1, 2)))), "same USB id, whatever the name");
+        assert!(headset.is_on(&output("Toy Headset", Some((0, 0)))), "Bluetooth with the same name stays on");
+        assert!(headset.is_on(&output("Toy Headset", Some((1, 3)))), "another product of the vendor");
+        assert!(!headset.is_on(&output("Speakers (Toy Headset)", None)), "Windows: by name");
+        assert!(headset.is_on(&output("Speakers", None)));
+        headset.stop();
     }
 }
