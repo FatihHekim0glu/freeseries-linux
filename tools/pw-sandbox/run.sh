@@ -30,8 +30,9 @@ if [ "$INNER" = 0 ]; then
   mkdir -p "$dir/config/wireplumber/wireplumber.conf.d"
   cp "$here/sandbox/wireplumber-sandbox.conf" "$dir/config/wireplumber/wireplumber.conf.d/10-sandbox.conf"
   # Whitelist environment: nothing that points at the live session survives.
-  env -i HOME="$HOME" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" \
-      CARGO_HOME="${CARGO_HOME:-}" RUSTUP_HOME="${RUSTUP_HOME:-}" CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-}" \
+  # Toolchain variables pass only when set: an empty CARGO_TARGET_DIR is an error for cargo.
+  tool=(); for v in CARGO_HOME RUSTUP_HOME CARGO_TARGET_DIR; do if [ -n "${!v:-}" ]; then tool+=("$v=${!v}"); fi; done
+  env -i HOME="$HOME" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" ${tool[@]+"${tool[@]}"} \
       SANDBOX_PULSE="${SANDBOX_PULSE:-}" SANDBOX_NO_HEADPHONES="${SANDBOX_NO_HEADPHONES:-}" \
       SANDBOX_KEEP="$keep" SANDBOX_DIR="$dir" WIREPLUMBER_DEBUG="${WIREPLUMBER_DEBUG:-}" PIPEWIRE_DEBUG="${PIPEWIRE_DEBUG:-}" \
       XDG_RUNTIME_DIR="$dir/run" PIPEWIRE_RUNTIME_DIR="$dir/run" \
