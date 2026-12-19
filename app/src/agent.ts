@@ -2,6 +2,7 @@
 // only the HTTP door; every message lands here, next to the state the tools change, so an agent's
 // edit goes down the same path as a click in the UI.
 
+import { copy } from "./platform.ts";
 import type { Band, Kind, Preset } from "./api";
 import { DB_RANGE, F_MAX, F_MIN, clamp, combine, frequencies, totalGainDb } from "./eqmath.ts";
 
@@ -64,11 +65,6 @@ const MAX_BANDS = 20;
 const PEAK_FREQS = frequencies(120);
 const LISTEN_BANDS = 30; // about third-octave
 
-const INSTRUCTIONS = `freeseries is a system-wide equalizer for Windows. Audio is split into channels (Game, and optionally Media and Chat); each channel has its own sound: a parametric EQ that runs after Windows spatial sound (Dolby Atmos, DTS). The output device carries a separate headphone correction (AutoEq measurements).
-You cannot hear. Ask what the person listens on and what bothers them, call get_state first, and use listen while their game or music is playing to see where the energy actually is. If they name their headphones and no correction is set, offer search_headphones and use_headphone_correction before shaping the sound: a sound curve on uncorrected headphones is guesswork.
-Tune with few, broad bands (Q 0.7 to 2) and changes of 1 to 4 dB; cut before you boost. Leave preamp_db out and FreeSeries keeps the loudest point at 0 dB so nothing clips. Every change is audible at once, so tell the person what you changed and ask what they hear. A curve the person tuned by hand and never saved is kept in the presets as "(before agent)" when you replace it. To work out or store curves without the person hearing them, use preview_eq, get_preset and save_preset with bands: none of them touch the live sound. listen with a channel and stage shows that channel alone before or after its own EQ. To settle between two curves, use compare_presets: a blind, level-matched A/B the person runs, because louder nearly always sounds better. ear_test gives a rough response of the headset on this person's ears; read it before shaping a correction, and offer to open it if there is none. If they use more than one output (a headset and speakers), set_device_preset makes an output load its own preset whenever it starts playing.
-The microphone is separate: a real mic, RNNoise noise removal (strength 0 to 1), a mic EQ, then a virtual microphone ("FreeSeries Mic") that Discord and games record from. get_mic shows it; listen_mic measures the voice as it leaves, so ask the person to speak normally while you listen, and to stay silent for a second measurement if you want to see what noise removal leaves. For a voice, cut below 80 Hz, tame 200 to 400 Hz if it is boomy, and add 2 to 3 dB around 3 kHz for clarity; never boost above 8 kHz on a cheap mic, that is hiss.`;
-
 const channelArg = { type: "string", description: 'Channel key or label from get_state, e.g. "main" or "Game".' };
 const bandsArg = {
   type: "array",
@@ -88,7 +84,7 @@ export const TOOLS = [
   {
     name: "get_state",
     title: "Read the current setup",
-    description: "Channels with their sound (bands, preamp, loudest point) and volume; the output device, its headphone correction and whether Windows spatial sound (Atmos, DTS, Sonic) is on for it and for the FreeSeries device; the connected headset and what FreeSeries set on it; the names of all presets.",
+    get description() { return copy().agentGetState; },
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -182,7 +178,7 @@ export const TOOLS = [
   {
     name: "get_mic",
     title: "Read the microphone setup",
-    description: "Whether the virtual microphone exists (VB-CABLE) and runs, which microphone feeds it, the noise removal strength and the mic EQ.",
+    get description() { return copy().agentGetMic; },
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -278,7 +274,7 @@ async function call(host: AgentHost, name: string, args: Record<string, unknown>
   const headroom = (sound: Preset) => tidy(round(peakDb(combine(state.output?.correction?.preset, sound))));
 
   // Windows says spatial sound is on, not which one (Atmos, DTS or Sonic).
-  const spatial = (on: boolean | null) => (on === null ? "unknown" : on ? "on (Atmos, DTS or Windows Sonic: Windows doesn't say which)" : "off");
+  const spatial = (on: boolean | null) => (on === null ? "unknown" : on ? copy().agentSpatialOn : "off");
 
   switch (name) {
     case "preview_eq": {
@@ -326,7 +322,7 @@ async function call(host: AgentHost, name: string, args: Record<string, unknown>
     }
     case "get_mic": {
       const mic = await host.mic();
-      if (!mic.cable) return { virtual_microphone: "not available: VB-CABLE is not installed. The Mic page explains how to get it." };
+      if (!mic.cable) return { virtual_microphone: copy().agentNoMic };
       return {
         virtual_microphone: !mic.on ? "off: switch it on in the Mic page" : mic.error ? `failing: ${mic.error}` : mic.running ? "running: apps record from FreeSeries Mic" : "starting",
         microphone: mic.device,
@@ -345,7 +341,7 @@ async function call(host: AgentHost, name: string, args: Record<string, unknown>
     }
     case "set_mic": {
       const mic = await host.mic();
-      if (!mic.cable) throw new ToolError("VB-CABLE is not installed, there is no mic path to set");
+      if (!mic.cable) throw new ToolError(copy().agentNoMicSet);
       const change: { strength?: number; eq?: Preset } = {};
       if (args.strength !== undefined) {
         if (typeof args.strength !== "number" || !Number.isFinite(args.strength)) throw new ToolError("strength must be a number from 0 to 1");
@@ -450,7 +446,7 @@ export function createAgent(host: AgentHost, version: string): (message: string)
     switch (request.method) {
       case "initialize": {
         const asked = request.params?.protocolVersion;
-        return result({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "freeseries", title: "FreeSeries", version }, instructions: INSTRUCTIONS });
+        return result({ protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "freeseries", title: "FreeSeries", version }, instructions: copy().agentInstructions });
       }
       case "ping":
         return result({});

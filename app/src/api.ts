@@ -1,4 +1,5 @@
 import type { TrayItem } from "./tray";
+import { platform } from "./platform.ts";
 export type { TrayItem } from "./tray";
 // Everything the UI needs from outside the webview goes through these interfaces. The Tauri
 // implementations are built in main.tsx; a browser preview (plain `npm run dev`) gets the mocks.
@@ -7,7 +8,9 @@ export type Kind = "peak" | "lowShelf" | "highShelf";
 export interface Band { kind: Kind; fc: number; gainDb: number; q: number }
 export interface Preset { preampDb: number; bands: Band[] }
 /** `spatial`: spatial sound (Atmos, DTS, Sonic) is switched on for it in Windows. */
-export interface Device { id: string; name: string; channels: number; sampleRate: number; spatial?: boolean }
+export interface Device { id: string; name: string; channels: number; sampleRate: number; spatial?: boolean; role?: DeviceRole }
+/** What one of our own devices is for (Linux only; the daemon sends it). Everything else has no role. */
+export type DeviceRole = "main" | "media" | "chat" | "mic" | "micFeed";
 /** The virtual device apps play into, and the real outputs in order of preference, each with its own EQ. */
 export interface Plan {
   /** One per virtual device apps play into, each with its own volume (0 to 1, linear) and EQ. Mixed together. */
@@ -40,10 +43,16 @@ export interface EngineApi {
   parsePreset(text: string): Promise<Preset>;
 }
 
+export type ResizeDirection = "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest";
+
 export interface WindowApi {
   minimize(): void;
   toggleMaximize(): void;
   close(): void;
+  /** Linux: the window has no frame, so the CSS resize edges (`ResizeEdges.tsx`) start the resize. */
+  startResize?(direction: ResizeDirection): void;
+  /** Linux: closes the window for good even where closing only hides it (needs `core:window:allow-destroy`). */
+  destroy?(): void;
 }
 
 export interface SetupApi {
@@ -132,7 +141,7 @@ export interface TrayApi {
 
 /** An app with an audio session. `device` is where it is pinned; null means it follows the Windows default. */
 /** Raw pixels of an app icon: `width * height * 4` RGBA bytes. */
-export interface Icon { width: number; height: number; rgba: number[] }
+export interface Icon { width?: number; height?: number; rgba?: number[]; /** Linux: a `data:image/png|svg+xml;base64,…` URL. */ url?: string }
 
 export interface AudioApp { pid: number; name: string; path: string; device: string | null }
 
@@ -221,8 +230,34 @@ export function parseAutoEqIndex(markdown: string): AutoEqEntry[] {
   return entries;
 }
 
-export async function tauriEngine(): Promise<EngineApi> {
+type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<any>;
+
+/**
+ * How commands reach the backend. Windows: the Tauri command of that name. Linux: the thin client has
+ * one command, `rpc(cmd, args)`, that relays to the daemon over its socket; the daemon's commands and
+ * events keep the Tauri names, so everything below is the same on both. Events come through `listen`
+ * on both. Arguments are passed as given: Tauri turns camelCase into snake_case for Rust, the daemon
+ * gets what is sent, so the one multi-word argument (`afterEq`) is sent both ways.
+ */
+export async function transport(): Promise<Invoke> {
   const { invoke } = await import("@tauri-apps/api/core");
+  return platform === "linux" ? (cmd, args) => invoke("rpc", { cmd, args: args ?? {} }) : (cmd, args) => invoke(cmd, args);
+}
+
+/** The thin client's connection to the daemon (Linux): "connected" or "reconnecting". Calls fail while it is down. */
+export async function onConnection(onChange: (state: "connected" | "reconnecting") => void): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<string>("conn", (e) => onChange(e.payload === "connected" ? "connected" : "reconnecting"));
+}
+
+/** The daemon asks the UI to go away (tray Quit, session end). */
+export async function onQuit(onQuit: () => void): Promise<() => void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("quit", () => onQuit());
+}
+
+export async function tauriEngine(): Promise<EngineApi> {
+  const invoke = await transport();
   return {
     listOutputs: () => invoke("list_outputs"),
     snapshot: () => invoke("snapshot"),
@@ -232,7 +267,7 @@ export async function tauriEngine(): Promise<EngineApi> {
     setLoud: (loud) => invoke("set_loud", { loud }),
     setAnalysing: (on) => invoke("set_analysing", { on }),
     spectrum: (bands) => invoke("spectrum", { bands }),
-    channelSpectrum: (channel, afterEq, bands) => invoke("channel_spectrum", { channel, afterEq, bands }),
+    channelSpectrum: (channel, afterEq, bands) => invoke("channel_spectrum", platform === "linux" ? { channel, afterEq, after_eq: afterEq, bands } : { channel, afterEq, bands }),
     setProbe: (tone) => invoke("set_probe", { tone }),
     levels: () => invoke("levels"),
     parsePreset: (text) => invoke("parse_preset", { text }),
@@ -240,7 +275,7 @@ export async function tauriEngine(): Promise<EngineApi> {
 }
 
 export async function tauriSetup(): Promise<SetupApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   return {
     installDevice: () => invoke("install_device"),
     nameDevice: () => invoke("name_device"),
@@ -251,12 +286,12 @@ export async function tauriSetup(): Promise<SetupApi> {
 }
 
 export async function tauriInfo(): Promise<InfoApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   return { about: () => invoke("about"), idleSeconds: () => invoke("idle_seconds") };
 }
 
 export async function tauriHotkeys(): Promise<HotkeyApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   const { listen } = await import("@tauri-apps/api/event");
   return {
     setEnabled: (enabled) => invoke("set_hotkeys", { enabled }),
@@ -265,7 +300,7 @@ export async function tauriHotkeys(): Promise<HotkeyApi> {
 }
 
 export async function tauriHeadset(): Promise<HeadsetApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   const { listen } = await import("@tauri-apps/api/event");
   return {
     state: () => invoke("headset_state"),
@@ -279,7 +314,7 @@ export async function tauriHeadset(): Promise<HeadsetApi> {
 }
 
 export async function tauriAgent(): Promise<AgentApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   const { listen } = await import("@tauri-apps/api/event");
   return {
     setEnabled: (enabled, token) => invoke("set_agent", { enabled, token }),
@@ -294,20 +329,39 @@ export async function tauriAgent(): Promise<AgentApi> {
 }
 
 export async function tauriApps(): Promise<AppsApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   return { list: () => invoke("audio_apps"), assign: (pid, device) => invoke("assign_app", { pid, device }), icon: (path) => invoke("app_icon", { path }) };
 }
 
 export async function tauriStartup(): Promise<StartupApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   return {
     startsWithWindows: () => invoke("starts_with_windows"),
     setStartsWithWindows: (enabled) => invoke("set_starts_with_windows", { enabled }),
   };
 }
 
+/** Linux: the daemon's log lines arrive as `log` events after `log_subscribe`; there is no log plugin. */
+async function daemonLog(): Promise<LogApi> {
+  const invoke = await transport();
+  const { listen } = await import("@tauri-apps/api/event");
+  const level = (l: unknown): LogLevel => (l === "error" || l === "warn" ? l : "info");
+  return {
+    subscribe: async (onEntry) => {
+      const un = await listen<{ level?: string; message?: string } | string>("log", (e) => {
+        const p = e.payload;
+        onEntry(typeof p === "string" ? { level: "info", message: p } : { level: level(p.level), message: String(p.message ?? "") });
+      });
+      await invoke("log_subscribe").catch(() => {});
+      return un;
+    },
+    openFolder: () => invoke("open_log_folder"),
+  };
+}
+
 export async function tauriLog(): Promise<LogApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  if (platform === "linux") return daemonLog();
+  const invoke = await transport();
   const { attachLogger } = await import("@tauri-apps/plugin-log");
   // Plugin levels are numeric: 1 trace, 2 debug, 3 info, 4 warn, 5 error.
   const level = (n: number): LogLevel => (n >= 5 ? "error" : n === 4 ? "warn" : "info");
@@ -321,12 +375,28 @@ export async function tauriLog(): Promise<LogApi> {
 export async function tauriWindow(): Promise<WindowApi> {
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   const w = getCurrentWindow();
-  return { minimize: () => void w.minimize(), toggleMaximize: () => void w.toggleMaximize(), close: () => void w.close() };
+  return {
+    minimize: () => void w.minimize(),
+    toggleMaximize: () => void w.toggleMaximize(),
+    close: () => void w.close(),
+    startResize: (direction) => void w.startResizeDragging(direction),
+    destroy: () => void w.destroy().catch(() => w.close()),
+  };
 }
 
 // Browser preview state. `?fresh` previews a PC where nothing is set up yet.
 const preview = { installed: !location.search.includes("fresh"), isDefault: !location.search.includes("fresh"), media: location.search.includes("media") };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** `?linux` preview: what the daemon lists. Its own devices carry a role, the rest do not. `?nocable` leaves out the mic. */
+const linuxOutputs = (): Device[] => [
+  { id: "pw:freeseries", name: "FreeSeries", channels: 2, sampleRate: 48000, role: "main" },
+  ...(preview.media ? [{ id: "pw:freeseries.media", name: "FreeSeries Media", channels: 2, sampleRate: 48000, role: "media" as const }] : []),
+  { id: "pw:alsa_output.pci-0000_00_1f.3.analog-stereo", name: "Built-in Audio Analog Stereo", channels: 2, sampleRate: 48000 },
+  { id: "pw:alsa_output.pci-0000_01_00.1.hdmi-stereo", name: "Navi 21/23 HDMI/DP Audio Controller Digital Stereo (HDMI)", channels: 2, sampleRate: 48000 },
+  { id: "pw:alsa_output.usb-SteelSeries_Arctis_Nova_Pro_Wireless.analog-stereo", name: "Arctis Nova Pro Wireless Analog Stereo", channels: 2, sampleRate: 48000 },
+  ...(location.search.includes("nocable") ? [] : [{ id: "pw:freeseries.mic.feed", name: "FreeSeries Mic Feed", channels: 2, sampleRate: 48000, role: "micFeed" as const }]),
+];
 
 export const mockSetup = (): SetupApi => ({
   installDevice: async () => {
@@ -341,7 +411,7 @@ export const mockSetup = (): SetupApi => ({
     return ["driver installed", "endpoint: 'Speakers' -> 'FreeSeries Media'"];
   },
   openSoundSettings: async () => void wait(2500).then(() => (preview.isDefault = true)), // "the user" picks it
-  defaultOutput: async () => (preview.installed && preview.isDefault ? "wasapi:fx" : "wasapi:rtk"),
+  defaultOutput: async () => (platform === "linux" ? "pw:freeseries" : preview.installed && preview.isDefault ? "wasapi:fx" : "wasapi:rtk"),
 });
 
 /** Browser preview: a fake engine with the devices of a typical setup. */
@@ -349,7 +419,7 @@ export function mockEngine(): EngineApi {
   let state: Snapshot = { status: { state: "stopped" }, bypass: false };
   const kinds: Record<string, Kind> = { PK: "peak", LSC: "lowShelf", LS: "lowShelf", HSC: "highShelf", HS: "highShelf" };
   return {
-    listOutputs: async () => [
+    listOutputs: async () => platform === "linux" ? linuxOutputs() : [
       ...(preview.installed ? [{ id: "wasapi:fx", name: "FreeSeries (FxSound Audio Enhancer)", channels: 2, sampleRate: 48000, spatial: true }] : []),
       ...(preview.installed && preview.media ? [{ id: "wasapi:fx2", name: "FreeSeries Media (2- FxSound Audio Enhancer)", channels: 2, sampleRate: 48000 }] : []),
       { id: "wasapi:hdmi", name: "Odyssey G65B (NVIDIA High Definition Audio)", channels: 2, sampleRate: 48000, spatial: true },
@@ -453,7 +523,7 @@ export const mockAgent = (): AgentApi => ({
 export const mockHotkeys = (): HotkeyApi => ({ setEnabled: async () => [], subscribe: async () => () => {} });
 
 export async function tauriTray(): Promise<TrayApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   const { listen } = await import("@tauri-apps/api/event");
   return {
     setMenu: (items) => invoke("set_tray_menu", { items }),
@@ -476,19 +546,19 @@ export function mockApps(): AppsApi {
 
 export const mockLog = (): LogApi => ({
   subscribe: async (onEntry) => {
-    onEntry({ level: "info", message: "[preview] opening FxSound Audio Enhancer (2 ch) -> Arctis Nova Pro Wireless (2 ch) at 48000 Hz" });
+    onEntry({ level: "info", message: platform === "linux" ? "[preview] opening FreeSeries (2 ch) -> Arctis Nova Pro Wireless Analog Stereo (2 ch) at 48000 Hz" : "[preview] opening FxSound Audio Enhancer (2 ch) -> Arctis Nova Pro Wireless (2 ch) at 48000 Hz" });
     onEntry({ level: "info", message: "[preview] engine Running" });
-    onEntry({ level: "warn", message: "[preview] capture glitch: A buffer underrun or overrun occurred." });
-    onEntry({ level: "error", message: "[preview] capture stream died: device invalidated" });
+    onEntry({ level: "warn", message: platform === "linux" ? "[preview] xrun on the output stream" : "[preview] capture glitch: A buffer underrun or overrun occurred." });
+    onEntry({ level: "error", message: platform === "linux" ? "[preview] the output node was removed" : "[preview] capture stream died: device invalidated" });
     return () => {};
   },
   openFolder: async () => {},
 });
 
-export const mockWindow = (): WindowApi => ({ minimize() {}, toggleMaximize() {}, close() {} });
+export const mockWindow = (): WindowApi => ({ minimize() {}, toggleMaximize() {}, close() {}, startResize() {} });
 
 export async function tauriMic(): Promise<MicApi> {
-  const { invoke } = await import("@tauri-apps/api/core");
+  const invoke = await transport();
   return {
     listMics: () => invoke("list_mics"),
     setMic: (route) => invoke("set_mic", { from: route?.from ?? null, into: route?.into ?? null, monitor: route?.monitor ?? null }),
@@ -507,7 +577,11 @@ export async function tauriMic(): Promise<MicApi> {
 export function mockMic(): MicApi {
   let running = false;
   return {
-    listMics: async () => [
+    listMics: async () => platform === "linux" ? [
+      ...(location.search.includes("nocable") ? [] : [{ id: "pw:freeseries.mic", name: "FreeSeries Mic", channels: 1, sampleRate: 48000, role: "mic" as const }]),
+      { id: "pw:alsa_input.usb-SteelSeries_Arctis_Nova_Pro_Wireless.mono-fallback", name: "Arctis Nova Pro Wireless Mono", channels: 1, sampleRate: 48000 },
+      { id: "pw:alsa_input.pci-0000_00_1f.3.analog-stereo", name: "Built-in Audio Analog Stereo", channels: 2, sampleRate: 48000 },
+    ] : [
       { id: "mic:cable", name: "FreeSeries Mic (VB-Audio Virtual Cable)", channels: 2, sampleRate: 48000 },
       { id: "mic:arctis", name: "Microphone (7- Arctis Nova Pro Wireless)", channels: 1, sampleRate: 48000 },
       { id: "mic:rtk", name: "Microphone Array (Realtek(R) Audio)", channels: 2, sampleRate: 48000 },

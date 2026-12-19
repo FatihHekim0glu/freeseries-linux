@@ -202,3 +202,95 @@ if (ear.band !== 3 || !ear.points[2].limited) throw new Error(`a band that never
 const fix = earPreset([{ hz: 63, deviationDb: 6, limited: false }, { hz: 4000, deviationDb: -0.5, limited: false }, { hz: 8000, deviationDb: -12, limited: false }]);
 if (fix.bands.length !== 2 || fix.bands[0].gainDb !== 6 || fix.bands[1].gainDb !== -6 || fix.preampDb > -5) throw new Error(`a dip is filled, a tiny one ignored, a big one capped, headroom kept: ${JSON.stringify(fix)}`);
 console.log("ear ok");
+
+// Platform pass: where the UI runs, the words per platform, role-based devices, the Linux preview mocks.
+import { copyTable, detectPlatform, setPlatform } from "./platform.ts";
+import { findVirtualDevice, isCable, isCableInput, isCableUnnamed, isVirtualDevice, virtualChannels } from "./devices.ts";
+import type { Device } from "./api.ts";
+
+if (detectPlatform("", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15", false) !== "windows") throw new Error("a plain browser preview is the Windows UI");
+if (detectPlatform("?linux", "Mozilla/5.0 (Windows NT 10.0)", false) !== "linux" || detectPlatform("?fresh&linux", "", false) !== "linux") throw new Error("?linux previews Linux");
+if (detectPlatform("?linuxish", "", false) !== "windows") throw new Error("only ?linux itself counts");
+if (detectPlatform("", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15", true) !== "linux" || detectPlatform("", "Mozilla/5.0 (Windows NT 10.0; Win64) Edg/120", true) !== "windows") throw new Error("the Tauri webview says which system it is");
+
+// Windows words: the strings the UI always had, as they read once JSX has folded its line breaks.
+const W = copyTable.windows;
+const wantWindows: Record<string, string> = {
+  agentGetState: "Channels with their sound (bands, preamp, loudest point) and volume; the output device, its headphone correction and whether Windows spatial sound (Atmos, DTS, Sonic) is on for it and for the FreeSeries device; the connected headset and what FreeSeries set on it; the names of all presets.",
+  agentGetMic: "Whether the virtual microphone exists (VB-CABLE) and runs, which microphone feeds it, the noise removal strength and the mic EQ.",
+  agentSpatialOn: "on (Atmos, DTS or Windows Sonic: Windows doesn't say which)",
+  agentNoMic: "not available: VB-CABLE is not installed. The Mic page explains how to get it.",
+  agentNoMicSet: "VB-CABLE is not installed, there is no mic path to set",
+  outputTitle: "Your Windows output",
+  outputNote: "Everything plays into this device and FreeSeries passes it on to what you listen on. Turn spatial sound on for it if you use Atmos or DTS.",
+  notInstalled: "The FreeSeries audio device isn't installed, so there's nothing for your apps to play into yet.",
+  ownCable: "Already use another virtual cable? Pick it here.",
+  startupLabel: "Start with Windows",
+  closeHint: "Closing FreeSeries hides it in the tray next to the clock and your audio keeps running. Right-click the tray icon to switch the output, the sound preset, the EQ or the mic without opening the window. To stop it completely, choose Quit there.",
+  setupIntro: "FreeSeries sits between your apps and your headphones. Three steps get it there; the first one is the only one that needs your permission.",
+  setupInstallTitle: "Install the FreeSeries audio device",
+  setupInstallBody: "Your apps play into this device, and FreeSeries passes the sound on to your headphones with your EQ applied. It's a driver signed by Microsoft, so Windows will ask for permission once.",
+  setupInstallBusy: "Waiting for Windows…",
+  setupDefaultTitle: "Make it your default output",
+  setupDefaultBody: "In Sound settings, under Output, choose the FreeSeries device. This page notices when you've done it.",
+  setupDefaultDone: "Windows is playing into FreeSeries",
+  setupOutputsBody: "Pick your headphones and anything else you listen on. For surround in games, turn spatial sound on for the FreeSeries device and off for your headphones, so it's only applied once. Dolby Atmos and DTS Headphone:X work if you own them; Windows Sonic for Headphones is built in and free.",
+  channelPermission: " Windows asks for permission once.",
+  channelBusy: "Waiting for Windows…",
+  micNeedsCable: "FreeSeries cleans up your microphone and hands the result to Discord and your games as a microphone of its own. That needs a virtual audio cable: VB-CABLE, by VB-Audio Software, from www.vb-cable.com. VB-CABLE is donationware; all participations are welcome.",
+  micCableButton: "Get VB-CABLE",
+  micCableAfter: "Install it, restart Windows, then come back here.",
+  micVolumeNote: "Use this, not Windows' slider",
+  micCredit: "The virtual microphone is VB-CABLE by VB-Audio Software, www.vb-cable.com. VB-CABLE is donationware; all participations are welcome.",
+};
+for (const [key, want] of Object.entries(wantWindows)) if ((W as Record<string, unknown>)[key] !== want) throw new Error(`Windows copy changed: ${key}: ${JSON.stringify((W as Record<string, unknown>)[key])}`);
+// The agent's instructions are long: pinned by length and an FNV-1a hash of the original text.
+const fnv = (text: string) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5);
+if (W.agentInstructions.length !== 2258 || fnv(W.agentInstructions) !== 1670713118) throw new Error("Windows agent instructions changed");
+if (Object.keys(wantWindows).length + 1 !== Object.keys(W).length) throw new Error("a Windows string is not pinned here");
+// Linux has every word, none of them Windows-only: no Windows, VB-CABLE, driver, Atmos, Sonic or reboot.
+for (const [key, text] of Object.entries(copyTable.linux)) {
+  if (text === null) continue;
+  if (/windows|vb-?cable|vb-audio|driver|atmos|sonic|dts|microsoft|restart/i.test(text as string)) throw new Error(`Linux copy mentions a Windows thing: ${key}: ${text}`);
+  if (text === (W as Record<string, unknown>)[key] && !/^(setupDefaultTitle)$/.test(key)) throw new Error(`Linux copy not written: ${key}`);
+}
+if (copyTable.linux.micCableButton !== null) throw new Error("there is no cable to get on Linux");
+
+// Role-based devices (Linux): the daemon says what is ours; names, even ones that look like a Windows driver, count for nothing.
+const dev = (id: string, name: string, role?: Device["role"]): Device => ({ id, name, channels: 2, sampleRate: 48000, ...(role && { role }) });
+const linuxList = [
+  dev("pw:freeseries.chat", "FreeSeries Chat", "chat"),
+  dev("pw:freeseries", "Anything at all", "main"),
+  dev("pw:freeseries.media", "FreeSeries Media", "media"),
+  dev("pw:freeseries.mic.feed", "x", "micFeed"),
+  dev("pw:freeseries.mic", "FreeSeries Mic", "mic"),
+  dev("pw:alsa_output.fx", "FxSound Audio Enhancer"), // looks like the Windows driver, is a plain output
+  dev("pw:alsa_output.cable", "CABLE Input (VB-Audio Virtual Cable)"),
+  dev("pw:alsa_output.freeseries", "FreeSeries (not ours)"),
+];
+setPlatform("linux");
+const roles = linuxList.map((d) => `${isVirtualDevice(d) ? "V" : "-"}${isCable(d) ? "C" : "-"}${isCableInput(d) ? "I" : "-"}${isCableUnnamed(d) ? "U" : "-"}`).join(" ");
+if (roles !== "V--- V--- V--- -CI- -C-- ---- ---- ----") throw new Error(`role predicates: ${roles}`);
+if (findVirtualDevice(linuxList)?.id !== "pw:freeseries") throw new Error("the main device is the one with the main role");
+if (findVirtualDevice(linuxList.filter((d) => d.role !== "main"))) throw new Error("no main role, no virtual device, whatever the names say");
+const chans = virtualChannels(linuxList).map((c) => `${c.key}:${c.label}`).join(",");
+if (chans !== "main:Game,chat:Chat,media:Media") throw new Error(`channels by role: ${chans}`);
+if (virtualChannels(linuxList.filter((d) => d.role === "main")).map((c) => c.label).join() !== "Everything") throw new Error("a lone main channel is Everything");
+// A role also decides on Windows if one ever arrives; without one the name rules there.
+setPlatform("windows");
+if (!isVirtualDevice(dev("a", "FxSound Audio Enhancer")) || isVirtualDevice(dev("a", "Speakers")) || !isCable(dev("a", "CABLE Output (VB-Audio Virtual Cable)")) || !isCableUnnamed(dev("a", "CABLE Input (VB-Audio Virtual Cable)"))) throw new Error("Windows still finds its devices by name");
+if (!isVirtualDevice(dev("a", "whatever", "media"))) throw new Error("a role is believed wherever it comes from");
+
+// The Linux browser preview (?linux): ids are pw:, our devices have roles, the mic is there unless ?nocable.
+(globalThis as { location?: unknown }).location = { search: "?linux&media" };
+setPlatform("linux");
+const mocks = await import("./api.ts");
+const outs = await mocks.mockEngine().listOutputs();
+const mics = await mocks.mockMic().listMics();
+if (!outs.every((d) => d.id.startsWith("pw:")) || !mics.every((d) => d.id.startsWith("pw:"))) throw new Error("Linux ids are pw:<node.name>");
+if (outs.filter(isVirtualDevice).map((d) => d.role).join() !== "main,media" || outs.filter(isCableInput).map((d) => d.role).join() !== "micFeed" || mics.filter(isCable).map((d) => d.role).join() !== "mic") throw new Error(`preview roles: ${JSON.stringify([outs, mics])}`);
+if (outs.some((d) => d.spatial) || /wasapi|fxsound|vb-audio|realtek/i.test(JSON.stringify([outs, mics]))) throw new Error("the Linux preview shows no Windows devices");
+if ((await mocks.mockSetup().defaultOutput()) !== "pw:freeseries" || findVirtualDevice(outs)?.id !== "pw:freeseries") throw new Error("the preview plays into the main device");
+if (!mocks.mockWindow().startResize) throw new Error("the Linux preview has resize edges");
+setPlatform("windows");
+console.log("platform ok");

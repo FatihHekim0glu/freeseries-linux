@@ -3,6 +3,7 @@ import type { About, HeadsetFeatures, HeadsetState, AppsApi, AudioApp, AutoEqApi
 import EqGraph from "./EqGraph";
 import { DB_RANGE, F_MAX, F_MIN, clamp, combine, formatDb, formatHz, formatPreset, frequencies, totalGainDb } from "./eqmath";
 import { isCable, isCableInput, isVirtualDevice, shortName } from "./devices";
+import { copy } from "./platform";
 import { EAR_BANDS, REFERENCE_DB, answer, earPreset, startEar } from "./eartest";
 import type { EarAnswer, EarPoint } from "./eartest";
 import type { NamedPreset, SavedChannel, SavedMic, SavedOutput } from "./store";
@@ -818,7 +819,7 @@ export function Devices(p: {
 
   return (
     <div className="page">
-      <h2>Your Windows output</h2>
+      <h2>{copy().outputTitle}</h2>
       {p.detected ? (
         <>
           <ul className="group">
@@ -840,19 +841,19 @@ export function Devices(p: {
             </li>
           </ul>
           <p className="hint hint-below">
-            Everything plays into this device and FreeSeries passes it on to what you listen on. Turn spatial sound on for it if you use Atmos or DTS.
+            {copy().outputNote}
             {extras.length > 0 && ` ${extras.join(" and ")} ${extras.length === 1 ? "is a channel" : "are channels"} for the Mixer, not a default to pick.`}
           </p>
         </>
       ) : (
         <>
           <p className="notice">
-            The FreeSeries audio device isn't installed, so there's nothing for your apps to play into yet.
+            {copy().notInstalled}
             <button className="link" onClick={p.onSetup}>
               Set it up
             </button>
           </p>
-          <p className="hint hint-below">Already use another virtual cable? Pick it here.</p>
+          <p className="hint hint-below">{copy().ownCable}</p>
           <ul className="group" role="radiogroup" aria-label="Virtual device">
             {p.devices.map((d) => (
               <li key={d.id}>
@@ -1088,7 +1089,7 @@ export function Settings(p: {
       <ul className="group">
         <li>
           <label className="row">
-            <span className="row-title">Start with Windows</span>
+            <span className="row-title">{copy().startupLabel}</span>
             <input
               type="checkbox"
               role="switch"
@@ -1168,8 +1169,7 @@ export function Settings(p: {
 
       <h2>Closing the window</h2>
       <p className="hint">
-        Closing FreeSeries hides it in the tray next to the clock and your audio keeps running. Right-click the tray icon to switch the output,
-        the sound preset, the EQ or the mic without opening the window. To stop it completely, choose Quit there.
+        {copy().closeHint}
       </p>
 
       <h2>Log</h2>
@@ -1247,23 +1247,19 @@ export function Setup(p: { setup: SetupApi; detected: Device | undefined; hasOut
   return (
     <div className="page">
       <p className="hint">
-        FreeSeries sits between your apps and your headphones. Three steps get it there; the first one is the only one that needs your
-        permission.
+        {copy().setupIntro}
       </p>
       <ol className="steps">
         {step(
           installed,
-          "Install the FreeSeries audio device",
+          copy().setupInstallTitle,
           <>
-            <p className="hint">
-              Your apps play into this device, and FreeSeries passes the sound on to your headphones with your EQ applied. It's a driver signed
-              by Microsoft, so Windows will ask for permission once.
-            </p>
+            <p className="hint">{copy().setupInstallBody}</p>
             {installed ? (
               <p className="step-state">Installed as {p.detected!.name}</p>
             ) : (
               <button className="button button-primary" onClick={install} disabled={installing}>
-                {installing ? "Waiting for Windows…" : "Install"}
+                {installing ? copy().setupInstallBusy : "Install"}
               </button>
             )}
             {error && <p className="notice">{error}</p>}
@@ -1271,11 +1267,11 @@ export function Setup(p: { setup: SetupApi; detected: Device | undefined; hasOut
         )}
         {step(
           isDefault,
-          "Make it your default output",
+          copy().setupDefaultTitle,
           <>
-            <p className="hint">In Sound settings, under Output, choose the FreeSeries device. This page notices when you've done it.</p>
+            <p className="hint">{copy().setupDefaultBody}</p>
             {isDefault ? (
-              <p className="step-state">Windows is playing into FreeSeries</p>
+              <p className="step-state">{copy().setupDefaultDone}</p>
             ) : (
               <button className="button" onClick={() => p.setup.openSoundSettings()} disabled={!installed}>
                 Open Sound settings
@@ -1287,11 +1283,7 @@ export function Setup(p: { setup: SetupApi; detected: Device | undefined; hasOut
           p.hasOutputs,
           "Choose what you listen on",
           <>
-            <p className="hint">
-              Pick your headphones and anything else you listen on. For surround in games, turn spatial sound on for the FreeSeries device
-              and off for your headphones, so it's only applied once. Dolby Atmos and DTS Headphone:X work if you own them; Windows Sonic
-              for Headphones is built in and free.
-            </p>
+            <p className="hint">{copy().setupOutputsBody}</p>
             <button className={`button${isDefault && !p.hasOutputs ? " button-primary" : ""}`} onClick={p.onDone} disabled={!installed}>
               Open Devices
             </button>
@@ -1319,6 +1311,8 @@ function iconUrl(apps: AppsApi, path: string): Promise<string | null> {
       apps.icon(path).then(
         (icon) => {
           if (!icon) return null;
+          if (icon.url) return icon.url; // Linux: the daemon sends a data URL
+          if (!icon.rgba || !icon.width || !icon.height) return null;
           const canvas = Object.assign(document.createElement("canvas"), { width: icon.width, height: icon.height });
           canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(icon.rgba), icon.width, icon.height), 0, 0);
           return canvas.toDataURL();
@@ -1578,10 +1572,10 @@ export function Mixer(p: {
               <small>Not set up</small>
             </h2>
             <p className="hint">
-              {nextChannel === "media" ? "Its own volume and EQ for music and video, and a Game and media balance." : "A third device for voice chat, so Discord gets its own fader."} Windows asks for permission once.
+              {nextChannel === "media" ? "Its own volume and EQ for music and video, and a Game and media balance." : "A third device for voice chat, so Discord gets its own fader."}{copy().channelPermission}
             </p>
             <button className="button" onClick={addChannel} disabled={adding}>
-              {adding ? "Waiting for Windows…" : `Add ${nextChannel === "media" ? "Media" : "Chat"} channel`}
+              {adding ? copy().channelBusy : `Add ${nextChannel === "media" ? "Media" : "Chat"} channel`}
             </button>
           </section>
         )}
@@ -1825,18 +1819,19 @@ export function Mic(p: {
       <div className="page">
         <h2>Virtual microphone</h2>
         <p className="hint">
-          FreeSeries cleans up your microphone and hands the result to Discord and your games as a microphone of its own. That needs a virtual audio cable: VB-CABLE, by VB-Audio Software,
-          from www.vb-cable.com. VB-CABLE is donationware; all participations are welcome.
+          {copy().micNeedsCable}
         </p>
         <div className="actions">
-          <button className="button button-primary" onClick={p.onCableSite}>
-            Get VB-CABLE
-          </button>
+          {copy().micCableButton && (
+            <button className="button button-primary" onClick={p.onCableSite}>
+              {copy().micCableButton}
+            </button>
+          )}
           <button className="button" onClick={p.onRefresh}>
             Check again
           </button>
         </div>
-        <p className="hint hint-below">Install it, restart Windows, then come back here.</p>
+        <p className="hint hint-below">{copy().micCableAfter}</p>
       </div>
     );
   }
@@ -1893,7 +1888,7 @@ export function Mic(p: {
             <label className="row">
               <span className="row-title">
                 Mic volume
-                <small>Use this, not Windows' slider</small>
+                <small>{copy().micVolumeNote}</small>
               </span>
               <input
                 type="range"
@@ -1945,7 +1940,7 @@ export function Mic(p: {
 
       <h2>Mic EQ</h2>
       <Equalizer preset={p.mic.eq} correction={undefined} bypass={false} accent={channelColor("mic")} morphKey="mic" spectrum={p.spectrum} onAnalysing={p.onAnalysing} onPreset={(eq) => p.onMic({ ...p.mic, eq })} />
-      <p className="hint">The virtual microphone is VB-CABLE by VB-Audio Software, www.vb-cable.com. VB-CABLE is donationware; all participations are welcome.</p>
+      <p className="hint">{copy().micCredit}</p>
     </div>
   );
 }
