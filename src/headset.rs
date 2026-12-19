@@ -285,8 +285,16 @@ impl Headset {
                 match transport.open(models) {
                     Some((model, mut link)) => {
                         log::info!("headset: {}", model.name);
+                        let opened = Instant::now();
                         if let Err(e) = converse(model, &mut link, &theirs, &publish) {
                             log::info!("headset: {} went away ({e})", model.name);
+                            // A link that fails at once must not be reopened in a spin (Windows re-enumerates on every open).
+                            // With an interrupter (Linux) hid.rs already backs off.
+                            if theirs.wake.is_none() && opened.elapsed() < POLL {
+                                publish(State::default());
+                                sleep_unless_stopped(&theirs.stop, POLL);
+                                continue;
+                            }
                         }
                         publish(State::default());
                     }
@@ -374,6 +382,12 @@ fn send(model: &Model, link: &mut impl HidLink, commands: &[&[u8]]) -> Result<()
     Ok(())
 }
 
+/// How long to sleep until the status question (`asked`, None = never) or, when the dial is ours, the re-assertion is due.
+fn due_in(asked: Option<Instant>, dial_said: Option<Instant>) -> Duration {
+    let poll = asked.map_or(Duration::ZERO, |at| POLL.saturating_sub(at.elapsed()));
+    dial_said.map_or(poll, |at| poll.min(REASSERT.saturating_sub(at.elapsed())))
+}
+
 /// Talks to one headset until it goes away or we are told to stop.
 fn converse(model: &'static Model, link: &mut impl HidLink, shared: &Shared, publish: &impl Fn(State)) -> Result<(), String> {
     let mut state = State { model: Some(model.name), ..State::default() };
@@ -392,7 +406,9 @@ fn converse(model: &'static Model, link: &mut impl HidLink, shared: &Shared, pub
                 state.dial = None;
             }
         }
-        for order in std::mem::take(&mut *shared.orders.lock().unwrap()) {
+        // Bind first: a temporary in a `for` head would keep the lock through every paced send.
+        let orders = std::mem::take(&mut *shared.orders.lock().unwrap());
+        for order in orders {
             match order {
                 Order::Write(command) => send(model, link, &[&command])?,
                 Order::Feature(report) => link.feature(&report)?,
@@ -412,10 +428,7 @@ fn converse(model: &'static Model, link: &mut impl HidLink, shared: &Shared, pub
         // Woken by orders and stop, the wait lasts until the next thing due: the status question, or saying the dial is ours again.
         let wait = match shared.wake {
             None => LISTEN,
-            Some(_) => {
-                let poll = asked.map_or(Duration::ZERO, |at| POLL.saturating_sub(at.elapsed()));
-                if dial_is_ours { poll.min(REASSERT.saturating_sub(dial_said.elapsed())) } else { poll }
-            }
+            Some(_) => due_in(asked, dial_is_ours.then_some(dial_said)),
         };
         let n = link.read(&mut message, wait)?;
         if n > 0 {
@@ -657,6 +670,11 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1500));
         // Without an interrupter this is 15 reads of LISTEN each; with one, the watcher sleeps until the status question is due.
         assert!(reads.load(Ordering::Relaxed) - before <= 1, "{} reads in 1.5 s", reads.load(Ordering::Relaxed) - before);
+        let first_ask = log.try_iter().find(|(_, m)| m[0] == 0x01).expect("asked once").0;
+        let (second_ask, m) = log.recv_timeout(Duration::from_secs(1)).expect("asks again when POLL is due");
+        assert_eq!(m[0], 0x01);
+        let gap = second_ask - first_ask;
+        assert!(gap >= POLL && gap < POLL + Duration::from_millis(100), "second status question after {gap:?}");
         let _: Vec<_> = log.try_iter().collect();
 
         let latency = |what: &str, act: &dyn Fn(), first: u8| {
@@ -675,6 +693,20 @@ mod tests {
         let stopped = Instant::now();
         latency("stop", &|| headset.stop(), 0xAA);
         assert!(stopped.elapsed() < Duration::from_millis(50));
+    }
+
+    #[test]
+    fn due_in_picks_the_nearest_deadline() {
+        let ago = |s| Instant::now() - Duration::from_secs(s);
+        assert_eq!(due_in(None, None), Duration::ZERO);
+        assert!(due_in(Some(ago(0)), None) > Duration::from_millis(1900));
+        assert!(due_in(Some(ago(1)), None) <= Duration::from_secs(1));
+        assert_eq!(due_in(Some(ago(5)), None), Duration::ZERO);
+        // REASSERT 30 s, said 29 s ago: due in about 1 s, well before a fresh POLL.
+        let d = due_in(Some(ago(0)), Some(ago(29)));
+        assert!(d <= Duration::from_secs(1), "{d:?}");
+        assert!(due_in(Some(ago(0)), Some(ago(0))) > Duration::from_millis(1900));
+        assert_eq!(due_in(Some(ago(0)), Some(ago(31))), Duration::ZERO);
     }
 
     #[test]
