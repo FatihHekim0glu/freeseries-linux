@@ -1,0 +1,1602 @@
+[
+  {
+    "id": 31,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x"
+    ],
+    "props": {
+      "metadata.name": "settings"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "clock.rate",
+        "type": "",
+        "value": 48000
+      },
+      {
+        "subject": 0,
+        "key": "clock.allowed-rates",
+        "type": "",
+        "value": "[ 48000 ]"
+      },
+      {
+        "subject": 0,
+        "key": "clock.quantum",
+        "type": "",
+        "value": 1024
+      },
+      {
+        "subject": 0,
+        "key": "clock.min-quantum",
+        "type": "",
+        "value": 32
+      },
+      {
+        "subject": 0,
+        "key": "clock.max-quantum",
+        "type": "",
+        "value": 2048
+      },
+      {
+        "subject": 0,
+        "key": "clock.force-quantum",
+        "type": "",
+        "value": 0
+      },
+      {
+        "subject": 0,
+        "key": "clock.force-rate",
+        "type": "",
+        "value": 0
+      }
+    ]
+  },
+  {
+    "id": 33,
+    "type": "PipeWire:Interface:Client",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "props": {
+        "application.name": "WirePlumber",
+        "module.id": 2,
+        "object.serial": 33,
+        "pipewire.protocol": "protocol-native",
+        "pipewire.sec.gid": 1000,
+        "pipewire.sec.pid": 10033,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 47,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x"
+    ],
+    "props": {
+      "metadata.name": "default"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "default.audio.sink",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Speaker__sink"
+        }
+      },
+      {
+        "subject": 0,
+        "key": "default.audio.source",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "alsa_input.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Mic__source"
+        }
+      }
+    ]
+  },
+  {
+    "id": 54,
+    "type": "PipeWire:Interface:Client",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "props": {
+        "application.name": "WirePlumber [client]",
+        "module.id": 2,
+        "object.serial": 54,
+        "pipewire.protocol": "protocol-native",
+        "pipewire.sec.gid": 1000,
+        "pipewire.sec.pid": 10054,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 58,
+    "type": "PipeWire:Interface:Device",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "props": {
+        "client.id": 54,
+        "device.api": "alsa",
+        "device.bus": "pci",
+        "device.description": "sof-soundwire",
+        "device.icon-name": "audio-card-analog-pci",
+        "device.name": "alsa_card.pci-0000_00_1f.3-platform-sof_sdw",
+        "device.nick": "sof-soundwire",
+        "device.product.id": "0x4d28",
+        "device.string": 0,
+        "device.vendor.id": "0x8086",
+        "device.vendor.name": "Intel Corporation",
+        "factory.id": 15,
+        "media.class": "Audio/Device",
+        "object.path": "alsa:acp:sofsoundwire",
+        "object.serial": 58
+      }
+    }
+  },
+  {
+    "id": 69,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL, FR ]",
+        "client.id": 33,
+        "device.api": "alsa",
+        "device.id": 58,
+        "factory.id": 19,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "sof-soundwire Speaker",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Speaker__sink",
+        "node.nick": "Speaker",
+        "object.path": "alsa:acp:sofsoundwire:0:playback",
+        "object.serial": 69,
+        "priority.driver": 721,
+        "priority.session": 721
+      }
+    }
+  },
+  {
+    "id": 70,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL, FR ]",
+        "client.id": 33,
+        "device.api": "alsa",
+        "device.id": 58,
+        "factory.id": 19,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "sof-soundwire Headphones",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Headphones__sink",
+        "node.nick": "Headphones",
+        "object.path": "alsa:acp:sofsoundwire:1:playback",
+        "object.serial": 70,
+        "priority.driver": 1009,
+        "priority.session": 1009
+      }
+    }
+  },
+  {
+    "id": 71,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL, FR ]",
+        "client.id": 33,
+        "device.api": "alsa",
+        "device.id": 58,
+        "factory.id": 19,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "sof-soundwire HDMI / DisplayPort 1 Output (Stereo)",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__HDMI1__sink",
+        "node.nick": "HDMI 1",
+        "object.path": "alsa:acp:sofsoundwire:2:playback",
+        "object.serial": 71,
+        "priority.driver": 673,
+        "priority.session": 673
+      }
+    }
+  },
+  {
+    "id": 72,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL, FR ]",
+        "client.id": 33,
+        "device.api": "alsa",
+        "device.id": 58,
+        "factory.id": 19,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "sof-soundwire HDMI / DisplayPort 2 Output (Stereo)",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__HDMI2__sink",
+        "node.nick": "HDMI 2",
+        "object.path": "alsa:acp:sofsoundwire:3:playback",
+        "object.serial": 72,
+        "priority.driver": 657,
+        "priority.session": 657
+      }
+    }
+  },
+  {
+    "id": 73,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL, FR ]",
+        "client.id": 33,
+        "device.api": "alsa",
+        "device.id": 58,
+        "factory.id": 19,
+        "factory.name": "api.alsa.pcm.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "sof-soundwire HDMI / DisplayPort 3 Output (Stereo)",
+        "node.name": "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__HDMI3__sink",
+        "node.nick": "HDMI 3",
+        "object.path": "alsa:acp:sofsoundwire:4:playback",
+        "object.serial": 73,
+        "priority.driver": 641,
+        "priority.session": 641
+      }
+    }
+  },
+  {
+    "id": 74,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 129,
+      "n-input-ports": 0,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL, FR ]",
+        "client.id": 33,
+        "device.api": "alsa",
+        "device.id": 58,
+        "factory.id": 19,
+        "factory.name": "api.alsa.pcm.source",
+        "media.class": "Audio/Source",
+        "node.description": "sof-soundwire SoundWire microphones",
+        "node.name": "alsa_input.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Mic__source",
+        "node.nick": "SoundWire microphones",
+        "object.path": "alsa:acp:sofsoundwire:5:capture",
+        "object.serial": 74,
+        "priority.driver": 1680,
+        "priority.session": 1680
+      }
+    }
+  },
+  {
+    "id": 75,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 129,
+      "n-input-ports": 0,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL, FR ]",
+        "client.id": 33,
+        "device.api": "alsa",
+        "device.id": 58,
+        "factory.id": 19,
+        "factory.name": "api.alsa.pcm.source",
+        "media.class": "Audio/Source",
+        "node.description": "sof-soundwire Headset Microphone",
+        "node.name": "alsa_input.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Headset__source",
+        "node.nick": "Headset Microphone",
+        "object.path": "alsa:acp:sofsoundwire:6:capture",
+        "object.serial": 75,
+        "priority.driver": 1728,
+        "priority.session": 1728
+      }
+    }
+  },
+  {
+    "id": 76,
+    "type": "PipeWire:Interface:Client",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "props": {
+        "application.name": "pipewire",
+        "module.id": 2,
+        "object.serial": 76,
+        "pipewire.protocol": "protocol-native",
+        "pipewire.sec.gid": 1000,
+        "pipewire.sec.pid": 10076,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 77,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 8,
+      "n-output-ports": 8,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 8,
+        "audio.position": "[ FL FR FC LFE RL RR SL SR ]",
+        "client.id": 76,
+        "factory.id": 7,
+        "media.class": "Audio/Sink",
+        "node.description": "Virtual Surround Sink",
+        "node.group": "filter-chain-12673-8",
+        "node.link-group": "filter-chain-12673-8",
+        "node.name": "effect_input.virtual-surround-7.1-hesuvi",
+        "node.virtual": true,
+        "object.serial": 77,
+        "stream.is-live": true
+      }
+    }
+  },
+  {
+    "id": 78,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 129,
+      "n-input-ports": 0,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL FR ]",
+        "client.id": 76,
+        "factory.id": 7,
+        "media.class": "Stream/Output/Audio",
+        "node.description": "Virtual Surround Sink",
+        "node.group": "filter-chain-12673-8",
+        "node.link-group": "filter-chain-12673-8",
+        "node.name": "effect_output.virtual-surround-7.1-hesuvi",
+        "node.passive": true,
+        "node.virtual": true,
+        "object.serial": 78,
+        "stream.is-live": true
+      }
+    }
+  },
+  {
+    "id": 53,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "alsa:acp:sofsoundwire:0:playback:playback_0",
+        "object.serial": 81,
+        "port.alias": "Speaker:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 52,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "alsa:acp:sofsoundwire:0:playback:playback_1",
+        "object.serial": 82,
+        "port.alias": "Speaker:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 51,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "alsa:acp:sofsoundwire:0:playback:monitor_0",
+        "object.serial": 83,
+        "port.alias": "Speaker:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 50,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "alsa:acp:sofsoundwire:0:playback:monitor_1",
+        "object.serial": 84,
+        "port.alias": "Speaker:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 79,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 70,
+        "object.path": "alsa:acp:sofsoundwire:1:playback:playback_0",
+        "object.serial": 85,
+        "port.alias": "Headphones:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 80,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 70,
+        "object.path": "alsa:acp:sofsoundwire:1:playback:playback_1",
+        "object.serial": 86,
+        "port.alias": "Headphones:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 81,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 70,
+        "object.path": "alsa:acp:sofsoundwire:1:playback:monitor_0",
+        "object.serial": 87,
+        "port.alias": "Headphones:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 82,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 70,
+        "object.path": "alsa:acp:sofsoundwire:1:playback:monitor_1",
+        "object.serial": 88,
+        "port.alias": "Headphones:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 83,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 71,
+        "object.path": "alsa:acp:sofsoundwire:2:playback:playback_0",
+        "object.serial": 89,
+        "port.alias": "HDMI 1:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 84,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 71,
+        "object.path": "alsa:acp:sofsoundwire:2:playback:playback_1",
+        "object.serial": 90,
+        "port.alias": "HDMI 1:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 85,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 71,
+        "object.path": "alsa:acp:sofsoundwire:2:playback:monitor_0",
+        "object.serial": 91,
+        "port.alias": "HDMI 1:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 86,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 71,
+        "object.path": "alsa:acp:sofsoundwire:2:playback:monitor_1",
+        "object.serial": 92,
+        "port.alias": "HDMI 1:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 87,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 72,
+        "object.path": "alsa:acp:sofsoundwire:3:playback:playback_0",
+        "object.serial": 93,
+        "port.alias": "HDMI 2:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 88,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 72,
+        "object.path": "alsa:acp:sofsoundwire:3:playback:playback_1",
+        "object.serial": 94,
+        "port.alias": "HDMI 2:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 89,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 72,
+        "object.path": "alsa:acp:sofsoundwire:3:playback:monitor_0",
+        "object.serial": 95,
+        "port.alias": "HDMI 2:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 90,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 72,
+        "object.path": "alsa:acp:sofsoundwire:3:playback:monitor_1",
+        "object.serial": 96,
+        "port.alias": "HDMI 2:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 91,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 73,
+        "object.path": "alsa:acp:sofsoundwire:4:playback:playback_0",
+        "object.serial": 97,
+        "port.alias": "HDMI 3:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 92,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 73,
+        "object.path": "alsa:acp:sofsoundwire:4:playback:playback_1",
+        "object.serial": 98,
+        "port.alias": "HDMI 3:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 93,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 73,
+        "object.path": "alsa:acp:sofsoundwire:4:playback:monitor_0",
+        "object.serial": 99,
+        "port.alias": "HDMI 3:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 94,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 73,
+        "object.path": "alsa:acp:sofsoundwire:4:playback:monitor_1",
+        "object.serial": 100,
+        "port.alias": "HDMI 3:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 95,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 74,
+        "object.path": "alsa:acp:sofsoundwire:5:capture:capture_0",
+        "object.serial": 101,
+        "port.alias": "SoundWire microphones:capture_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.name": "capture_FL",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 96,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 74,
+        "object.path": "alsa:acp:sofsoundwire:5:capture:capture_1",
+        "object.serial": 102,
+        "port.alias": "SoundWire microphones:capture_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.name": "capture_FR",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 97,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 75,
+        "object.path": "alsa:acp:sofsoundwire:6:capture:capture_0",
+        "object.serial": 103,
+        "port.alias": "Headset Microphone:capture_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.name": "capture_FL",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 98,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 75,
+        "object.path": "alsa:acp:sofsoundwire:6:capture:capture_1",
+        "object.serial": 104,
+        "port.alias": "Headset Microphone:capture_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.name": "capture_FR",
+        "port.physical": true,
+        "port.terminal": true
+      }
+    }
+  },
+  {
+    "id": 99,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_0",
+        "object.serial": 105,
+        "port.alias": "Virtual Surround Sink:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 100,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_1",
+        "object.serial": 106,
+        "port.alias": "Virtual Surround Sink:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 101,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FC",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_2",
+        "object.serial": 107,
+        "port.alias": "Virtual Surround Sink:playback_FC",
+        "port.direction": "in",
+        "port.id": 2,
+        "port.name": "playback_FC"
+      }
+    }
+  },
+  {
+    "id": 102,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "LFE",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_3",
+        "object.serial": 108,
+        "port.alias": "Virtual Surround Sink:playback_LFE",
+        "port.direction": "in",
+        "port.id": 3,
+        "port.name": "playback_LFE"
+      }
+    }
+  },
+  {
+    "id": 103,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "RL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_4",
+        "object.serial": 109,
+        "port.alias": "Virtual Surround Sink:playback_RL",
+        "port.direction": "in",
+        "port.id": 4,
+        "port.name": "playback_RL"
+      }
+    }
+  },
+  {
+    "id": 104,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "RR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_5",
+        "object.serial": 110,
+        "port.alias": "Virtual Surround Sink:playback_RR",
+        "port.direction": "in",
+        "port.id": 5,
+        "port.name": "playback_RR"
+      }
+    }
+  },
+  {
+    "id": 105,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "SL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_6",
+        "object.serial": 111,
+        "port.alias": "Virtual Surround Sink:playback_SL",
+        "port.direction": "in",
+        "port.id": 6,
+        "port.name": "playback_SL"
+      }
+    }
+  },
+  {
+    "id": 106,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "SR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:playback_7",
+        "object.serial": 112,
+        "port.alias": "Virtual Surround Sink:playback_SR",
+        "port.direction": "in",
+        "port.id": 7,
+        "port.name": "playback_SR"
+      }
+    }
+  },
+  {
+    "id": 107,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_0",
+        "object.serial": 113,
+        "port.alias": "Virtual Surround Sink:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 108,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_1",
+        "object.serial": 114,
+        "port.alias": "Virtual Surround Sink:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 109,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FC",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_2",
+        "object.serial": 115,
+        "port.alias": "Virtual Surround Sink:monitor_FC",
+        "port.direction": "out",
+        "port.id": 2,
+        "port.monitor": true,
+        "port.name": "monitor_FC"
+      }
+    }
+  },
+  {
+    "id": 110,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "LFE",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_3",
+        "object.serial": 116,
+        "port.alias": "Virtual Surround Sink:monitor_LFE",
+        "port.direction": "out",
+        "port.id": 3,
+        "port.monitor": true,
+        "port.name": "monitor_LFE"
+      }
+    }
+  },
+  {
+    "id": 111,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "RL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_4",
+        "object.serial": 117,
+        "port.alias": "Virtual Surround Sink:monitor_RL",
+        "port.direction": "out",
+        "port.id": 4,
+        "port.monitor": true,
+        "port.name": "monitor_RL"
+      }
+    }
+  },
+  {
+    "id": 112,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "RR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_5",
+        "object.serial": 118,
+        "port.alias": "Virtual Surround Sink:monitor_RR",
+        "port.direction": "out",
+        "port.id": 5,
+        "port.monitor": true,
+        "port.name": "monitor_RR"
+      }
+    }
+  },
+  {
+    "id": 113,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "SL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_6",
+        "object.serial": 119,
+        "port.alias": "Virtual Surround Sink:monitor_SL",
+        "port.direction": "out",
+        "port.id": 6,
+        "port.monitor": true,
+        "port.name": "monitor_SL"
+      }
+    }
+  },
+  {
+    "id": 114,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "SR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 77,
+        "object.path": "effect_input.virtual-surround-7.1-hesuvi:monitor_7",
+        "object.serial": 120,
+        "port.alias": "Virtual Surround Sink:monitor_SR",
+        "port.direction": "out",
+        "port.id": 7,
+        "port.monitor": true,
+        "port.name": "monitor_SR"
+      }
+    }
+  },
+  {
+    "id": 116,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 78,
+        "object.path": "effect_output.virtual-surround-7.1-hesuvi:output_0",
+        "object.serial": 484,
+        "port.alias": "Virtual Surround Sink:output_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.name": "output_FL"
+      }
+    }
+  },
+  {
+    "id": 118,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 78,
+        "object.path": "effect_output.virtual-surround-7.1-hesuvi:output_1",
+        "object.serial": 485,
+        "port.alias": "Virtual Surround Sink:output_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.name": "output_FR"
+      }
+    }
+  },
+  {
+    "id": 132,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 78,
+      "output-port-id": 116,
+      "input-node-id": 69,
+      "input-port-id": 53,
+      "state": "paused",
+      "props": {
+        "client.id": 33,
+        "factory.id": 21,
+        "link.input.node": 69,
+        "link.input.port": 53,
+        "link.output.node": 78,
+        "link.output.port": 116,
+        "link.passive": true,
+        "object.serial": 510
+      }
+    }
+  },
+  {
+    "id": 133,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 78,
+      "output-port-id": 118,
+      "input-node-id": 69,
+      "input-port-id": 52,
+      "state": "paused",
+      "props": {
+        "client.id": 33,
+        "factory.id": 21,
+        "link.input.node": 69,
+        "link.input.port": 52,
+        "link.output.node": 78,
+        "link.output.port": 118,
+        "link.passive": true,
+        "object.serial": 511
+      }
+    }
+  }
+]
