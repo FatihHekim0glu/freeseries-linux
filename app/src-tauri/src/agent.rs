@@ -89,12 +89,17 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(listening) = self.listening.take() {
-            if !listening.is_finished() {
-                // Wakes the blocked `accept`; the thread sees `stop` and ends. If the connect
-                // fails the thread has already gone (or the listener is dead), so joining is safe.
-                let _ = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], self.port)), Duration::from_millis(50));
+            // A connection of our own wakes the blocked `accept`; the thread sees `stop` and ends.
+            // Not `shutdown()`: std has none for a listener, and on Windows it does not wake `accept`.
+            let wake = SocketAddr::from(([127, 0, 0, 1], self.port));
+            for _ in 0..3 {
+                if listening.is_finished() || TcpStream::connect_timeout(&wake, Duration::from_millis(50)).is_ok() {
+                    let _ = listening.join();
+                    return;
+                }
             }
-            let _ = listening.join();
+            // Could not wake it (no free local port, loopback filtered): leave the thread blocked
+            // rather than hang whoever drops the server.
         }
     }
 }
@@ -168,7 +173,6 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 fn serve(mut stream: TcpStream, port: u16, token: &str, handler: &dyn Handler) -> io::Result<()> {
-    stream.set_nonblocking(false)?; // Windows hands the listener's mode down to the connection
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let (status, extra, body) = match read_request(&mut stream) {

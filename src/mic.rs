@@ -47,9 +47,13 @@ const RNNOISE_RATE: u32 = 48000;
 const RNNOISE_DELAY: usize = 480;
 /// "Hear yourself" plays the cleaned-up voice on the user's own output. Its buffer is kept this
 /// far ahead (three 10 ms periods); more than this much voice waiting for it is dropped.
+#[cfg(windows)]
 const MONITOR_BUFFER_HNS: i64 = 1_000_000;
+#[cfg(windows)]
 const CABLE_BUFFER_HNS: i64 = 400_000;
+#[cfg(windows)]
 const MONITOR_AHEAD: u32 = 3 * 480;
+#[cfg(windows)]
 const MONITOR_DROP: usize = 5 * 480;
 
 /// What the UI changes while the mic runs.
