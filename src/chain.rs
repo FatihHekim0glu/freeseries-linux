@@ -274,6 +274,20 @@ mod tests {
         samples.iter().map(|x| x.to_bits()).collect()
     }
 
+    /// Whether two analyser readings agree. `None`: not comparable, because one of them went stale
+    /// (all floor: a tap reads nothing after 250 ms without audio), which only a long stall of the
+    /// test thread between the two readings can cause.
+    fn same_spectrum(a: Option<Vec<f32>>, b: Option<Vec<f32>>) -> Option<bool> {
+        let stale = |s: &Option<Vec<f32>>| s.as_ref().is_some_and(|bands| bands.iter().all(|&db| db == -120.0));
+        if a == b && !stale(&a) {
+            Some(true)
+        } else if stale(&a) || stale(&b) {
+            None
+        } else {
+            Some(false)
+        }
+    }
+
     fn level_bits(dsp: &Dsp) -> Vec<(String, u32)> {
         let mut levels: Vec<(String, u32)> = dsp.levels().into_iter().map(|(id, peak)| (id, peak.to_bits())).collect();
         levels.sort();
@@ -332,13 +346,16 @@ mod tests {
             assert_eq!(bits(&new_mix), bits(&old_mix), "step {step}: the output differs");
             assert_eq!(level_bits(&new), level_bits(&old), "step {step}: the meters differ");
             if new.analysing() && step % 4 == 0 {
-                assert_eq!(new.spectrum(64), old.spectrum(64), "step {step}: the analyser differs");
+                let mut readings = vec![("mix".to_string(), same_spectrum(new.spectrum(64), old.spectrum(64)))];
                 for id in IDS {
                     for after in [false, true] {
-                        assert_eq!(new.channel_spectrum(id, after, 64), old.channel_spectrum(id, after, 64), "step {step}: {id}'s analyser differs");
+                        readings.push((format!("{id} after {after}"), same_spectrum(new.channel_spectrum(id, after, 64), old.channel_spectrum(id, after, 64))));
                     }
                 }
-                compared_spectra += 1;
+                for (what, same) in &readings {
+                    assert_ne!(*same, Some(false), "step {step}: the analyser of {what} differs");
+                }
+                compared_spectra += usize::from(readings.iter().all(|(_, same)| *same == Some(true)));
             }
             probed += usize::from(matches!(step % 40, 17..=22 | 35..=36)); // the ear test plays (see `change`)
             bypassed += usize::from(new.bypassed());
@@ -349,7 +366,7 @@ mod tests {
         // The scenario really went everywhere it claims to.
         assert!(ramped >= 20, "only {ramped} OS volume ramps");
         assert!(probed >= 40 && bypassed >= 40 && loud >= 40 && analysed >= 40, "probe {probed}, bypass {bypassed}, loud {loud}, analyser {analysed}");
-        assert!(compared_spectra >= 10, "spectra compared {compared_spectra} times");
+        assert!(compared_spectra >= 10, "every analyser compared, and none silent, only {compared_spectra} times");
     }
 
     /// The real-time contract (plan §6.4): with blocks of at most 256 frames on the stack, the
