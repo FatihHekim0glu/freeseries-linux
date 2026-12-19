@@ -108,7 +108,7 @@ impl AudioBackend for Native {
                 let Ok((format, _)) = format_of(&client) else { continue };
                 // A spatial renderer offers dynamic objects; with spatial sound off there are none.
                 let spatial = d.Activate::<ISpatialAudioClient>(CLSCTX_ALL, None).and_then(|c| c.GetMaxDynamicObjectCount()).is_ok_and(|objects| objects > 0);
-                found.push(DeviceInfo { id: format!("{ID_PREFIX}{id}"), name, channels: format.channels as u16, sample_rate: format.rate, spatial });
+                found.push(DeviceInfo { id: format!("{ID_PREFIX}{id}"), name, channels: format.channels as u16, sample_rate: format.rate, spatial, ..Default::default() });
             }
             Ok(found)
         }

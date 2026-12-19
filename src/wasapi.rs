@@ -86,6 +86,7 @@ impl AudioBackend for Wasapi {
                     channels: cfg.channels(),
                     sample_rate: cfg.sample_rate(),
                     spatial: false, // cpal cannot tell; the native backend can
+                    ..Default::default()
                 })
             })
             .collect())

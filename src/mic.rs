@@ -173,7 +173,7 @@ pub fn mics() -> Result<Vec<DeviceInfo>, String> {
             let name = d.OpenPropertyStore(STGM_READ).and_then(|s| s.GetValue(&PKEY_Device_FriendlyName)).map(|v| v.to_string()).unwrap_or_default();
             let Ok(client) = d.Activate::<IAudioClient>(CLSCTX_ALL, None) else { continue };
             let Ok((format, _)) = format_of(&client) else { continue };
-            found.push(DeviceInfo { id: format!("{ID_PREFIX}{id}"), name, channels: format.channels as u16, sample_rate: format.rate, spatial: false });
+            found.push(DeviceInfo { id: format!("{ID_PREFIX}{id}"), name, channels: format.channels as u16, sample_rate: format.rate, spatial: false, ..Default::default() });
         }
         Ok(found)
     }

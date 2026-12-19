@@ -15,7 +15,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceInfo {
     pub id: String,
@@ -24,6 +24,53 @@ pub struct DeviceInfo {
     pub sample_rate: u32,
     /// Spatial sound (Atmos, DTS, Sonic) is switched on for this endpoint in Windows.
     pub spatial: bool,
+    /// What one of our own devices is for. `None` for everything else, and for every device on
+    /// Windows, where the UI tells ours apart by name. Left out of the JSON when `None`, so what
+    /// Windows sends the UI is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<DeviceRole>,
+    /// USB (vendor, product) of the hardware behind the device, for `Presence`. `Some((0, 0))`: known
+    /// not to be USB (Bluetooth, PCI), so a USB headset's state never applies to it. `None`: not
+    /// known (Windows), so it is matched by name. Never sent to the UI.
+    #[serde(skip)]
+    pub usb: Option<(u16, u16)>,
+}
+
+/// What one of our own devices is for. The channels' roles are spelled like their keys
+/// (`Channel::id`): "main", "media", "chat".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceRole {
+    /// The channel apps play into by default: plain "FreeSeries".
+    Main,
+    Media,
+    Chat,
+    /// "FreeSeries Mic", what voice apps record.
+    Mic,
+    /// Where the mic's processed signal goes in, on its way to `Mic`.
+    MicFeed,
+}
+
+impl DeviceRole {
+    pub const ALL: [DeviceRole; 5] = [DeviceRole::Main, DeviceRole::Media, DeviceRole::Chat, DeviceRole::Mic, DeviceRole::MicFeed];
+
+    /// As it is spelled in JSON, and in a channel's key.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeviceRole::Main => "main",
+            DeviceRole::Media => "media",
+            DeviceRole::Chat => "chat",
+            DeviceRole::Mic => "mic",
+            DeviceRole::MicFeed => "micFeed",
+        }
+    }
+}
+
+impl std::str::FromStr for DeviceRole {
+    type Err = ();
+    fn from_str(name: &str) -> Result<Self, ()> {
+        DeviceRole::ALL.into_iter().find(|r| r.as_str() == name).ok_or(())
+    }
 }
 
 /// What one audio session does: capture everything played into each source, mix, play on `to`.
@@ -668,7 +715,7 @@ mod tests {
                 let _ = looks.send(std::thread::current().name().map(String::from));
             }
             drop(self.gate.lock().unwrap());
-            Ok(["headset", "monitor"].map(|id| DeviceInfo { id: id.into(), name: id.into(), channels: 2, sample_rate: 48000, spatial: false }).into())
+            Ok(["headset", "monitor"].map(|id| DeviceInfo { id: id.into(), name: id.into(), channels: 2, sample_rate: 48000, spatial: false, ..Default::default() }).into())
         }
         fn open(&self, mix: &Mix, _: Arc<Dsp>, on_lost: Lost) -> Result<(), String> {
             self.results.lock().unwrap().pop_front().unwrap_or(Ok(()))?;
@@ -995,5 +1042,196 @@ mod tests {
         assert_eq!(next(), Status::Stopped);
         engine.poke();
         quiet();
+    }
+
+    /// Just enough of a JSON writer to see what the UI gets, without a JSON crate in this one.
+    mod json {
+        use serde::ser::{self, Impossible, Serialize, SerializeStruct, Serializer};
+
+        #[derive(Debug)]
+        pub struct Error(String);
+        impl std::fmt::Display for Error {
+            fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+        impl std::error::Error for Error {}
+        impl ser::Error for Error {
+            fn custom<T: std::fmt::Display>(message: T) -> Self {
+                Error(message.to_string())
+            }
+        }
+
+        pub fn to_string<T: Serialize>(value: &T) -> String {
+            let mut writer = Writer(String::new());
+            value.serialize(&mut writer).unwrap();
+            writer.0
+        }
+
+        pub struct Writer(String);
+        pub struct Fields<'a>(&'a mut Writer, bool);
+        type No = Impossible<(), Error>;
+        type R<T = ()> = Result<T, Error>;
+
+        fn unsupported<T>(what: &str) -> R<T> {
+            Err(ser::Error::custom(format!("{what} not supported")))
+        }
+
+        impl<'a> Serializer for &'a mut Writer {
+            type Ok = ();
+            type Error = Error;
+            type SerializeSeq = No;
+            type SerializeTuple = No;
+            type SerializeTupleStruct = No;
+            type SerializeTupleVariant = No;
+            type SerializeMap = No;
+            type SerializeStruct = Fields<'a>;
+            type SerializeStructVariant = No;
+            fn serialize_bool(self, v: bool) -> R {
+                self.0.push_str(if v { "true" } else { "false" });
+                Ok(())
+            }
+            fn serialize_i8(self, v: i8) -> R {
+                self.serialize_i64(v.into())
+            }
+            fn serialize_i16(self, v: i16) -> R {
+                self.serialize_i64(v.into())
+            }
+            fn serialize_i32(self, v: i32) -> R {
+                self.serialize_i64(v.into())
+            }
+            fn serialize_i64(self, v: i64) -> R {
+                self.0.push_str(&v.to_string());
+                Ok(())
+            }
+            fn serialize_u8(self, v: u8) -> R {
+                self.serialize_u64(v.into())
+            }
+            fn serialize_u16(self, v: u16) -> R {
+                self.serialize_u64(v.into())
+            }
+            fn serialize_u32(self, v: u32) -> R {
+                self.serialize_u64(v.into())
+            }
+            fn serialize_u64(self, v: u64) -> R {
+                self.0.push_str(&v.to_string());
+                Ok(())
+            }
+            fn serialize_f32(self, _: f32) -> R {
+                unsupported("f32")
+            }
+            fn serialize_f64(self, _: f64) -> R {
+                unsupported("f64")
+            }
+            fn serialize_char(self, v: char) -> R {
+                self.serialize_str(v.encode_utf8(&mut [0; 4]))
+            }
+            fn serialize_str(self, v: &str) -> R {
+                self.0.push('"');
+                for c in v.chars() {
+                    if c == '"' || c == '\\' {
+                        self.0.push('\\');
+                    }
+                    self.0.push(c);
+                }
+                self.0.push('"');
+                Ok(())
+            }
+            fn serialize_bytes(self, _: &[u8]) -> R {
+                unsupported("bytes")
+            }
+            fn serialize_none(self) -> R {
+                self.0.push_str("null");
+                Ok(())
+            }
+            fn serialize_some<T: ?Sized + Serialize>(self, v: &T) -> R {
+                v.serialize(self)
+            }
+            fn serialize_unit(self) -> R {
+                self.serialize_none()
+            }
+            fn serialize_unit_struct(self, _: &'static str) -> R {
+                self.serialize_none()
+            }
+            fn serialize_unit_variant(self, _: &'static str, _: u32, variant: &'static str) -> R {
+                self.serialize_str(variant)
+            }
+            fn serialize_newtype_struct<T: ?Sized + Serialize>(self, _: &'static str, v: &T) -> R {
+                v.serialize(self)
+            }
+            fn serialize_newtype_variant<T: ?Sized + Serialize>(self, _: &'static str, _: u32, _: &'static str, _: &T) -> R {
+                unsupported("newtype variants")
+            }
+            fn serialize_seq(self, _: Option<usize>) -> R<No> {
+                unsupported("sequences")
+            }
+            fn serialize_tuple(self, _: usize) -> R<No> {
+                unsupported("tuples")
+            }
+            fn serialize_tuple_struct(self, _: &'static str, _: usize) -> R<No> {
+                unsupported("tuple structs")
+            }
+            fn serialize_tuple_variant(self, _: &'static str, _: u32, _: &'static str, _: usize) -> R<No> {
+                unsupported("tuple variants")
+            }
+            fn serialize_map(self, _: Option<usize>) -> R<No> {
+                unsupported("maps")
+            }
+            fn serialize_struct(self, _: &'static str, _: usize) -> R<Fields<'a>> {
+                self.0.push('{');
+                Ok(Fields(self, true))
+            }
+            fn serialize_struct_variant(self, _: &'static str, _: u32, _: &'static str, _: usize) -> R<No> {
+                unsupported("struct variants")
+            }
+        }
+
+        impl SerializeStruct for Fields<'_> {
+            type Ok = ();
+            type Error = Error;
+            fn serialize_field<T: ?Sized + Serialize>(&mut self, key: &'static str, value: &T) -> R {
+                if !std::mem::replace(&mut self.1, false) {
+                    self.0.0.push(',');
+                }
+                self.0.serialize_str(key)?;
+                self.0.0.push(':');
+                value.serialize(&mut *self.0)
+            }
+            fn end(self) -> R {
+                self.0.0.push('}');
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn device_info_json_is_unchanged_without_a_role() {
+        /// `DeviceInfo` as it was before it had a role and a USB id.
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Before {
+            id: String,
+            name: String,
+            channels: u16,
+            sample_rate: u32,
+            spatial: bool,
+        }
+        let (id, name) = ("wasapi:{0.0.0.00000000}.{9d1e}", "Headphones (Arctis Nova Pro Wireless)");
+        let before = Before { id: id.into(), name: name.into(), channels: 2, sample_rate: 48000, spatial: true };
+        let now = DeviceInfo { id: id.into(), name: name.into(), channels: 2, sample_rate: 48000, spatial: true, role: None, usb: Some((0x1038, 0x12e0)) };
+        let expected = r#"{"id":"wasapi:{0.0.0.00000000}.{9d1e}","name":"Headphones (Arctis Nova Pro Wireless)","channels":2,"sampleRate":48000,"spatial":true}"#;
+        assert_eq!(json::to_string(&before), expected);
+        assert_eq!(json::to_string(&now), expected, "no role: the same JSON; the USB id is never sent");
+
+        let spelled = DeviceRole::ALL.map(|role| {
+            assert_eq!(role.as_str().parse(), Ok(role));
+            let with = json::to_string(&DeviceInfo { role: Some(role), ..now.clone() });
+            assert_eq!(with, format!(r#"{},"role":"{}"}}"#, &expected[..expected.len() - 1], role.as_str()));
+            role.as_str()
+        });
+        assert_eq!(spelled, ["main", "media", "chat", "mic", "micFeed"]);
+        assert_eq!("Main".parse::<DeviceRole>(), Err(()));
+        let blank = DeviceInfo { id: String::new(), name: String::new(), channels: 0, sample_rate: 0, spatial: false, role: None, usb: None };
+        assert_eq!(DeviceInfo::default(), blank);
     }
 }
