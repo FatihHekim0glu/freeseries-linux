@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "check": "node src/eqmath.check.ts",
     "tauri:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
-    "upgrade": "pwsh -NoProfile -File scripts/upgrade.ps1"
+    "upgrade": "node -e \"const w=process.platform==='win32';const a=process.argv.slice(1);const r=require('child_process').spawnSync(w?'pwsh':'bash',w?['-NoProfile','-File','scripts/upgrade.ps1',...a]:['../scripts/upgrade.sh',...a],{stdio:'inherit'});process.exit(r.status??1)\" --"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

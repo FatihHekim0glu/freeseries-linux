@@ -1,27 +1,33 @@
 import type { Device } from "./api";
+import { platform } from "./platform.ts";
+
+// On Linux the daemon says what each of our own devices is for (`role`), and nothing else is ours:
+// names are never looked at. On Windows there is no role and our devices are found by name.
+const byRole = (device: Device): boolean => platform === "linux" || device.role !== undefined;
+const isRole = (device: Device, ...roles: string[]): boolean => device.role !== undefined && roles.includes(device.role);
 
 // freeseries only works through a virtual device apps can play into: the FxSound driver it
 // installs. Found by name so nobody has to pick it.
 const VIRTUAL = /fxsound/i;
 
 /** Something apps play into, not something you can listen on. */
-export const isVirtualDevice = (device: Device): boolean => VIRTUAL.test(device.name);
+export const isVirtualDevice = (device: Device): boolean => (byRole(device) ? isRole(device, "main", "media", "chat") : VIRTUAL.test(device.name));
 
 /** An end of VB-CABLE, the virtual microphone, under VB-Audio's name ("CABLE Input") or ours ("FreeSeries Mic"). */
-export const isCable = (device: Device): boolean => /vb-audio virtual cable/i.test(device.name);
+export const isCable = (device: Device): boolean => (byRole(device) ? isRole(device, "mic", "micFeed") : /vb-audio virtual cable/i.test(device.name));
 
 /** The end the cleaned-up mic goes into (Mic page). Not an output to listen on, not a channel. Its 16-channel twin is hidden by setup. */
-export const isCableInput = (device: Device): boolean => isCable(device) && !/16ch/i.test(device.name);
+export const isCableInput = (device: Device): boolean => (byRole(device) ? isRole(device, "micFeed") : isCable(device) && !/16ch/i.test(device.name));
 
 /** Still under VB-Audio's names: setup hasn't named the cable yet. */
-export const isCableUnnamed = (device: Device): boolean => /^cable /i.test(device.name);
+export const isCableUnnamed = (device: Device): boolean => !byRole(device) && /^cable /i.test(device.name);
 
 // With more than one instance of the driver installed (channels), the main one is the endpoint
 // setup named plain "freeseries"; "freeseries Media" and the like are not what apps play into by default.
 const MAIN = /^freeseries \(/i;
 
 export const findVirtualDevice = (devices: Device[]): Device | undefined =>
-  devices.find((d) => MAIN.test(d.name)) ?? devices.find((d) => VIRTUAL.test(d.name) && !/^freeseries /i.test(d.name));
+  devices.find((d) => (byRole(d) ? isRole(d, "main") : MAIN.test(d.name))) ?? devices.find((d) => !byRole(d) && VIRTUAL.test(d.name) && !/^freeseries /i.test(d.name));
 
 /** "Headphones (8- Arctis Nova Pro Wireless)" -> "Arctis Nova Pro Wireless": the bracketed part tells devices apart. */
 export const shortName = (name: string): string => name.match(/\((?:\d+- )?(.+)\)$/)?.[1] ?? name;
@@ -41,6 +47,10 @@ export function virtualChannels(devices: Device[]): VirtualChannel[] {
   const extras = devices
     .filter((d) => d.id !== main.id && isVirtualDevice(d))
     .map((device) => {
+      if (byRole(device)) {
+        const label = device.role === "media" ? "Media" : device.role === "chat" ? "Chat" : shortName(device.name);
+        return { key: device.role ?? device.id, label, device };
+      }
       const label = device.name.match(/^freeseries (\w+) \(/i)?.[1];
       return { key: label?.toLowerCase() ?? device.id, label: label ?? shortName(device.name), device };
     });
