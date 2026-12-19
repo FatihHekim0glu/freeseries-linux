@@ -133,16 +133,30 @@ impl PresetCell {
         self.preset.lock().unwrap().clone()
     }
 
-    /// For the audio callback: the preset, if it changed since the last call.
+    /// For the audio callback: the preset, if it changed since the last call. Allocates a copy of
+    /// the bands; on a real-time thread use `take_changed_into`.
     pub fn take_changed(&self) -> Option<Preset> {
+        let mut preset = Preset::default();
+        self.take_changed_into(&mut preset).then_some(preset)
+    }
+
+    /// For the audio callback: copies the preset into `into` if it changed since the last call.
+    /// Never blocks, and never allocates while `into.bands` has room for it (reserve
+    /// `eq::MAX_BANDS`). `false`: nothing new, `into` is untouched.
+    pub fn take_changed_into(&self, into: &mut Preset) -> bool {
         if !self.dirty.swap(false, Relaxed) {
-            return None;
+            return false;
         }
         match self.preset.try_lock() {
-            Ok(p) => Some(p.clone()),
+            Ok(p) => {
+                into.preamp_db = p.preamp_db;
+                into.bands.clear();
+                into.bands.extend_from_slice(&p.bands);
+                true
+            }
             Err(_) => {
                 self.dirty.store(true, Relaxed); // UI holds the lock right now, pick it up next callback
-                None
+                false
             }
         }
     }
@@ -479,10 +493,84 @@ impl Drop for Engine {
     }
 }
 
+/// A test-only allocator that counts what a thread allocates, to hold the audio callbacks to their
+/// contract: they never allocate or free. Counted per thread, so tests running alongside don't
+/// disturb each other; nothing is counted outside `counted`.
+#[cfg(test)]
+pub(crate) mod counting {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub(crate) struct Counts {
+        /// Allocations, reallocations included.
+        pub allocs: usize,
+        pub frees: usize,
+        pub bytes: usize,
+        pub freed_bytes: usize,
+    }
+
+    impl std::ops::AddAssign for Counts {
+        fn add_assign(&mut self, other: Counts) {
+            *self = Counts { allocs: self.allocs + other.allocs, frees: self.frees + other.frees, bytes: self.bytes + other.bytes, freed_bytes: self.freed_bytes + other.freed_bytes };
+        }
+    }
+
+    thread_local! {
+        static ARMED: Cell<bool> = const { Cell::new(false) };
+        static COUNTS: Cell<Counts> = const { Cell::new(Counts { allocs: 0, frees: 0, bytes: 0, freed_bytes: 0 }) };
+    }
+
+    fn note(allocs: usize, frees: usize, bytes: usize, freed_bytes: usize) {
+        if ARMED.with(Cell::get) {
+            COUNTS.with(|c| {
+                let n = c.get();
+                c.set(Counts { allocs: n.allocs + allocs, frees: n.frees + frees, bytes: n.bytes + bytes, freed_bytes: n.freed_bytes + freed_bytes });
+            });
+        }
+    }
+
+    struct Counting;
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            note(1, 0, layout.size(), 0);
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            note(1, 0, layout.size(), 0);
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            note(1, 0, new_size, layout.size());
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            note(0, 1, 0, layout.size());
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// What this thread allocated and freed while running `f`.
+    pub(crate) fn counted<R>(f: impl FnOnce() -> R) -> (R, Counts) {
+        let before = COUNTS.with(Cell::get);
+        ARMED.with(|a| a.set(true));
+        let result = f();
+        ARMED.with(|a| a.set(false));
+        let after = COUNTS.with(Cell::get);
+        (result, Counts { allocs: after.allocs - before.allocs, frees: after.frees - before.frees, bytes: after.bytes - before.bytes, freed_bytes: after.freed_bytes - before.freed_bytes })
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::counting::counted;
     use super::*;
-    use crate::eq::{Band, Kind};
+    use crate::eq::{Band, Eq, Kind, Limiter, MAX_BANDS};
+    use crate::probe::Tone;
 
     #[test]
     fn meters_report_the_loudest_sample_once() {
@@ -640,5 +728,85 @@ mod tests {
         let before = fake.opened.lock().unwrap().len();
         (fake.opened.lock().unwrap()[before - 1].1)();
         wait_for("a new session after the loss", || fake.opened.lock().unwrap().len() > before);
+    }
+
+    /// `n` bands of every kind, spread over the audible range.
+    fn bands(n: usize, gain_db: f64) -> Preset {
+        let kinds = [Kind::Peak, Kind::LowShelf, Kind::HighShelf];
+        Preset { preamp_db: -gain_db.abs(), bands: (0..n).map(|i| Band { kind: kinds[i % 3], fc: 30.0 * 1.2f64.powi(i as i32), gain_db, q: 0.7 + 0.05 * i as f64 }).collect() }
+    }
+
+    /// The real-time contract: what an audio callback calls never allocates or frees, for presets of
+    /// up to `MAX_BANDS` bands, while the UI changes presets, Loud, the analyser and the ear test.
+    #[test]
+    fn the_audio_paths_never_allocate() {
+        let rate = 48_000f32;
+        let dsp = Dsp::default();
+        let channel = dsp.channel("media");
+        let (mut channel_eq, mut master) = (Eq::new(&Preset::default(), rate.into(), 2), Eq::new(&Preset::default(), rate.into(), 2));
+        let mut limiter = Limiter::new(rate.into());
+        // Where a changed preset is copied: what each audio callback keeps for that.
+        let mut spare = Preset { preamp_db: 0.0, bands: Vec::with_capacity(MAX_BANDS) };
+        let tone = Tone { hz: 250.0, db: -20.0, reference_db: -25.0 };
+        let mut block = vec![0f32; 2 * 256];
+        let (mut total, mut retunes) = (counting::Counts::default(), 0);
+        for step in 0..400 {
+            // The UI's side, which may allocate.
+            let n = (step * 7) % (MAX_BANDS + 1);
+            channel.eq.set(bands(n, 3.0));
+            dsp.eq.set(bands(MAX_BANDS - n, -2.0));
+            match step % 10 {
+                1 => dsp.set_analysing(true),
+                4 => dsp.set_probe(Some(tone)),
+                6 => dsp.set_probe(None),
+                8 => dsp.set_analysing(false),
+                _ => {}
+            }
+            dsp.set_loud(step % 3 == 0);
+            block.iter_mut().enumerate().for_each(|(i, s)| *s = 0.4 * ((step * 512 + i) as f32 * 0.03).sin());
+            let at = if step % 50 == 49 { 44_100.0 } else { rate }; // the ear test follows a new rate
+
+            // The audio callback's side.
+            let (retuned, counts) = counted(|| {
+                let mut retuned = 0;
+                if channel.eq.take_changed_into(&mut spare) {
+                    channel_eq.retune(&spare);
+                    retuned += 1;
+                }
+                let analysing = dsp.analysing();
+                if analysing {
+                    channel.tap(false, &block, 2, rate);
+                }
+                channel_eq.set_loud(dsp.loud());
+                channel_eq.process(&mut block);
+                if analysing {
+                    channel.tap(true, &block, 2, rate);
+                }
+                channel.meter.feed(&block);
+                dsp.probe_into(&mut block, 2, at);
+                if dsp.eq.take_changed_into(&mut spare) {
+                    master.retune(&spare);
+                    retuned += 1;
+                }
+                master.set_loud(dsp.loud());
+                master.process(&mut block);
+                limiter.process(&mut block, 2);
+                crate::eq::limit(&mut block);
+                dsp.meter.feed(&block);
+                dsp.tap(&block, 2, rate);
+                retuned
+            });
+            total += counts;
+            retunes += retuned;
+        }
+        assert_eq!(retunes, 800, "every block picked up both new presets");
+        assert_eq!(total, counting::Counts::default(), "the audio side allocated or freed");
+        assert_eq!(spare, bands(MAX_BANDS - (399 * 7) % (MAX_BANDS + 1), -2.0), "the last preset arrived whole");
+
+        // The counter does count: the old `take_changed` copies the bands into a new Vec.
+        channel.eq.set(bands(3, 1.0));
+        let (taken, counts) = counted(|| channel.eq.take_changed());
+        assert_eq!((taken, counts.allocs), (Some(bands(3, 1.0)), 1));
+        assert_eq!(channel.eq.take_changed(), None, "taken once");
     }
 }

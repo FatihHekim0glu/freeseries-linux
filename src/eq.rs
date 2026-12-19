@@ -57,6 +57,11 @@ pub fn parse(text: &str) -> Preset {
     preset
 }
 
+/// Presets of up to this many bands are retuned without allocating, so a live edit is safe on the
+/// audio thread (`Eq::retune`, `PresetCell::take_changed_into`). More still work; the first such
+/// retune grows the buffers once.
+pub const MAX_BANDS: usize = 32;
+
 /// Normalised biquad coefficients (a0 = 1).
 #[derive(Clone, Copy)]
 struct Coeffs {
@@ -169,19 +174,23 @@ pub struct Eq {
 
 impl Eq {
     pub fn new(preset: &Preset, sample_rate: f64, channels: usize) -> Self {
-        let mut eq = Eq { channels, sample_rate, preamp: 1.0, preamp_db: 0.0, loud: false, coeffs: Vec::new(), state: Vec::new() };
+        // Room for MAX_BANDS up front: `retune` then never allocates on the audio thread.
+        let room = preset.bands.len().max(MAX_BANDS);
+        let mut eq = Eq { channels, sample_rate, preamp: 1.0, preamp_db: 0.0, loud: false, coeffs: Vec::with_capacity(room), state: Vec::with_capacity(room * channels) };
         eq.retune(preset);
         eq
     }
 
     /// Applies new settings while audio runs. Filter state survives as long as the band count
-    /// doesn't change, so dragging a band doesn't click.
+    /// doesn't change, so dragging a band doesn't click. Allocates nothing up to `MAX_BANDS` bands.
     pub fn retune(&mut self, preset: &Preset) {
         self.preamp_db = preset.preamp_db;
         self.set_loud(self.loud);
-        self.coeffs = preset.bands.iter().map(|&b| coeffs(b, self.sample_rate)).collect();
+        self.coeffs.clear();
+        self.coeffs.extend(preset.bands.iter().map(|&b| coeffs(b, self.sample_rate)));
         if self.state.len() != self.coeffs.len() * self.channels {
-            self.state = vec![[0.0; 2]; self.coeffs.len() * self.channels];
+            self.state.clear();
+            self.state.resize(self.coeffs.len() * self.channels, [0.0; 2]);
         }
     }
 
@@ -336,6 +345,30 @@ mod tests {
                     *sample = x as f32;
                 }
             }
+        }
+    }
+
+    #[test]
+    fn retune_reuses_its_buffers_up_to_max_bands() {
+        use crate::engine::counting::counted;
+        let preset = |n: usize| Preset { preamp_db: -1.0, bands: (0..n).map(|i| Band { kind: Kind::Peak, fc: 40.0 * 1.2f64.powi(i as i32), gain_db: 2.0, q: 1.0 }).collect() };
+        let presets: Vec<Preset> = (0..=MAX_BANDS).chain((0..=MAX_BANDS).rev()).map(preset).collect();
+        for channels in [1, 2] {
+            let mut eq = Eq::new(&Preset::default(), 48000.0, channels);
+            let mut buf = vec![0.1f32; 64 * channels];
+            let (_, counts) = counted(|| {
+                for p in &presets {
+                    eq.retune(p);
+                    eq.process(&mut buf);
+                }
+            });
+            assert_eq!((counts.allocs, counts.frees), (0, 0), "{channels} channels");
+            // More bands than that still play; the buffers grow once.
+            let more = preset(MAX_BANDS + 8);
+            let (_, grown) = counted(|| eq.retune(&more));
+            assert_eq!(grown.allocs, 2, "coefficients and state");
+            let (_, again) = counted(|| eq.retune(&more));
+            assert_eq!(again.allocs, 0);
         }
     }
 
