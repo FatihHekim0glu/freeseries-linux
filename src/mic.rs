@@ -4,23 +4,41 @@
 //! capture on every wake. Noise suppression is RNNoise (`nnnoiseless`), 10 ms frames.
 
 #![allow(unsafe_op_in_unsafe_fn)]
+// Until the Linux engine takes over Voice (WP03), the Windows-only run loop is the sole user of these.
+#![cfg_attr(not(windows), allow(dead_code))]
 
-use crate::engine::{DeviceInfo, PeakMeter, PresetCell};
+use crate::engine::{PeakMeter, PresetCell};
+#[cfg(windows)]
+use crate::engine::DeviceInfo;
+#[cfg(windows)]
 use crate::eq::{self, Eq};
+#[cfg(windows)]
 use crate::native::{at_rate, device, enumerator, format_of, CAPTURE_BUFFER_HNS, ID_PREFIX};
 use crate::spectrum::Tap;
+#[cfg(windows)]
 use crate::wasapi::{join_pro_audio, Feed, Tuning};
 use nnnoiseless::DenoiseState;
+#[cfg(windows)]
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+#[cfg(windows)]
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
 use std::time::Instant;
+#[cfg(windows)]
 use windows::core::{Interface, PCWSTR};
+#[cfg(windows)]
 use windows::Win32::Devices::FunctionDiscovery::{PKEY_DeviceInterface_FriendlyName, PKEY_Device_FriendlyName};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::*;
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 const FRAME: usize = DenoiseState::FRAME_SIZE; // 480 samples, 10 ms at 48 kHz
@@ -139,6 +157,7 @@ impl Drop for Session {
     }
 }
 
+#[cfg(windows)]
 /// The microphones Windows has, in the same id form as the outputs.
 pub fn mics() -> Result<Vec<DeviceInfo>, String> {
     unsafe {
@@ -156,6 +175,7 @@ pub fn mics() -> Result<Vec<DeviceInfo>, String> {
     }
 }
 
+#[cfg(windows)]
 /// Starts the mic: `from` is a microphone (or an output, whose loopback then stands in for one:
 /// that is how the delay is measured), `into` the cable's input, `monitor` an output to also play
 /// the voice on, so the user hears what the settings do. `on_lost` is called if the stream dies,
@@ -187,6 +207,7 @@ pub fn start(from: &str, into: &str, monitor: Option<&str>, settings: Arc<Settin
     Ok(Session { stop, thread: Some(thread) })
 }
 
+#[cfg(windows)]
 struct Running {
     capture: IAudioClient,
     reader: IAudioCaptureClient,
@@ -202,6 +223,7 @@ struct Running {
     virtual_mic: Option<IAudioEndpointVolume>,
 }
 
+#[cfg(windows)]
 /// The recording end of the cable `into` plays into: the capture endpoint of the same driver.
 unsafe fn virtual_mic(into: &IMMDevice) -> Option<IAudioEndpointVolume> {
     let driver = |d: &IMMDevice| d.OpenPropertyStore(STGM_READ).and_then(|s| s.GetValue(&PKEY_DeviceInterface_FriendlyName)).map(|v| v.to_string()).ok();
@@ -211,6 +233,7 @@ unsafe fn virtual_mic(into: &IMMDevice) -> Option<IAudioEndpointVolume> {
     d.Activate(CLSCTX_ALL, None).ok()
 }
 
+#[cfg(windows)]
 /// Windows' level on the virtual mic cuts the voice after all our processing: Discord's automatic
 /// gain control left it at 40 %, -14 dB (2026-12-18). The level belongs on the real mic, so the
 /// virtual one is held at 0 dB. Says whether it had to be put back.
@@ -223,6 +246,7 @@ unsafe fn hold_at_unity(v: &IAudioEndpointVolume) -> bool {
     low
 }
 
+#[cfg(windows)]
 /// The user's own output, playing the voice back ("hear yourself").
 struct Monitor {
     client: IAudioClient,
@@ -231,6 +255,7 @@ struct Monitor {
     size: u32,
 }
 
+#[cfg(windows)]
 unsafe fn open(from: &str, into: &str, monitor: Option<&str>) -> Result<Running, String> {
     let source = device(from)?;
     let capture: IAudioClient = source.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())?;
@@ -266,6 +291,7 @@ unsafe fn open(from: &str, into: &str, monitor: Option<&str>) -> Result<Running,
     Ok(Running { capture, reader, in_ch: input.channels, render, writer, event, out_size, out_ch: output.channels, rate: RNNOISE_RATE, monitor, virtual_mic })
 }
 
+#[cfg(windows)]
 unsafe fn open_monitor(id: &str) -> Result<Monitor, String> {
     let client: IAudioClient = device(id)?.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())?;
     let (info, format) = format_of(&client)?;
@@ -277,6 +303,7 @@ unsafe fn open_monitor(id: &str) -> Result<Monitor, String> {
     Ok(Monitor { client, writer, ch: info.channels, size })
 }
 
+#[cfg(windows)]
 unsafe fn run(s: Running, settings: &Settings, stop: &AtomicBool) -> Result<(), String> {
     join_pro_audio();
     let started = Instant::now();
@@ -467,6 +494,7 @@ unsafe fn run(s: Running, settings: &Settings, stop: &AtomicBool) -> Result<(), 
     result
 }
 
+#[cfg(windows)]
 /// Writes what the monitor has room for, keeping its buffer MONITOR_AHEAD at most. The monitor runs
 /// on its own clock: when it is slower, voice piles up and is dropped (ponytail: a drop every few
 /// minutes instead of a resampler); when faster, a wake without voice leaves a short gap.

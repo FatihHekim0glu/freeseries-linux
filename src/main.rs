@@ -1,12 +1,18 @@
 //! CLI for the engine, for development and soak testing. The app lives in `src-tauri`.
 
+#[cfg(windows)]
 use freeseries::engine::{AlwaysOn, AudioBackend, Channel, Engine, Output, Plan};
+#[cfg(windows)]
 use freeseries::{eq, wasapi::Wasapi};
+#[cfg(windows)]
 use std::error::Error;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 /// The engine logs through the `log` facade; the CLI just prints it.
 struct Stderr;
+#[cfg(windows)]
 impl log::Log for Stderr {
     fn enabled(&self, _: &log::Metadata) -> bool {
         true
@@ -17,10 +23,12 @@ impl log::Log for Stderr {
     fn flush(&self) {}
 }
 
+#[cfg(windows)]
 fn device_id(devices: &[freeseries::engine::DeviceInfo], number: &str) -> Result<String, Box<dyn Error>> {
     Ok(devices.get(number.parse::<usize>()?).ok_or("no such device")?.id.clone())
 }
 
+#[cfg(windows)]
 fn main() -> Result<(), Box<dyn Error>> {
     log::set_logger(&Stderr).map_err(|e| e.to_string())?;
     log::set_max_level(log::LevelFilter::Info);
@@ -118,6 +126,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 }
 
+#[cfg(windows)]
 fn serve(engine: Engine, args: &[String], devices: &[freeseries::engine::DeviceInfo], preset: eq::Preset) -> Result<(), Box<dyn Error>> {
     let device = |arg: &str| Ok::<_, Box<dyn Error>>(devices.get(arg.parse::<usize>()?).ok_or("no such device")?.id.clone());
     // Several sources ("0,1") are mixed, the way the app's channels are.
@@ -131,4 +140,11 @@ fn serve(engine: Engine, args: &[String], devices: &[freeseries::engine::DeviceI
     loop {
         std::thread::sleep(Duration::from_secs(3600));
     }
+}
+
+/// The Linux engine is the `freeseriesd` daemon (linux/freeseriesd); this development CLI drives the Windows backends only.
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("this development CLI is Windows-only; on Linux use `freeseriesd ctl <cmd> [json]`");
+    std::process::exit(2);
 }
