@@ -7,14 +7,20 @@
 //! methods we don't use, then Set / Get / ClearAll. Windows 10 before 21H2 has the same layout
 //! under a different IID. Windows remembers a pin per app, across restarts, by itself.
 
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use windows::core::{Interface, GUID, HRESULT, HSTRING, PWSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::CloseHandle;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     eConsole, eMultimedia, eRender, AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
     DEVICE_STATE_ACTIVE,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -58,24 +64,37 @@ pub fn release(routing: &dyn AppRouting, devices: &[String]) -> Result<Vec<Strin
     Ok(released)
 }
 
+#[cfg(windows)]
 pub struct WindowsRouting;
 
+#[cfg(windows)]
 const DEVICE_ID_PREFIX: &str = "wasapi:"; // how cpal spells a device id; Windows' own id follows
+#[cfg(windows)]
 const MMDEVAPI: &str = r"\\?\SWD#MMDEVAPI#";
+#[cfg(windows)]
 const RENDER_INTERFACE: &str = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
+#[cfg(windows)]
 const POLICY_CLASS: &str = "Windows.Media.Internal.AudioPolicyConfig";
+#[cfg(windows)]
 const IID_21H2: GUID = GUID::from_u128(0xab3d4648_e242_459f_b02f_541c70306324);
+#[cfg(windows)]
 const IID_DOWNLEVEL: GUID = GUID::from_u128(0x2a59116d_6c4f_45e0_a74f_707e3fef9258);
+#[cfg(windows)]
 /// IUnknown (3) + IInspectable (3) + 19 unused methods.
 const SET_PERSISTED: usize = 25;
+#[cfg(windows)]
 const GET_PERSISTED: usize = 26;
 
+#[cfg(windows)]
 type SetFn = unsafe extern "system" fn(*mut c_void, u32, i32, i32, *mut c_void) -> HRESULT;
+#[cfg(windows)]
 type GetFn = unsafe extern "system" fn(*mut c_void, u32, i32, i32, *mut *mut c_void) -> HRESULT;
 
+#[cfg(windows)]
 /// The policy object, released on drop.
 struct Policy(windows::core::IUnknown);
 
+#[cfg(windows)]
 impl Policy {
     fn open() -> Result<Policy, String> {
         unsafe {
@@ -101,6 +120,7 @@ impl Policy {
     }
 }
 
+#[cfg(windows)]
 /// `RoGetActivationFactory` with an IID chosen at run time (the generated binding fixes it at compile time).
 unsafe fn roget(class: *mut c_void, iid: &GUID, out: *mut *mut c_void) -> windows::core::Result<()> {
     #[link(name = "combase", kind = "raw-dylib")] // no import library needed: this toolchain has no combase.lib
@@ -111,6 +131,7 @@ unsafe fn roget(class: *mut c_void, iid: &GUID, out: *mut *mut c_void) -> window
     unsafe { raw(class, iid, out).ok() }
 }
 
+#[cfg(windows)]
 fn executable_of(pid: u32) -> Option<String> {
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -123,6 +144,7 @@ fn executable_of(pid: u32) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 impl AppRouting for WindowsRouting {
     fn apps(&self) -> Result<Vec<AudioApp>, String> {
         let policy = Policy::open()?;
@@ -185,6 +207,7 @@ impl AppRouting for WindowsRouting {
     }
 }
 
+#[cfg(windows)]
 /// The "File description" of an executable's version resource: what Task Manager shows as the app's name.
 fn description_of(path: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
@@ -211,6 +234,7 @@ fn description_of(path: &str) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 fn pinned_device(policy: &Policy, pid: u32) -> Option<String> {
     unsafe {
         let get: GetFn = policy.method(GET_PERSISTED);
@@ -224,6 +248,7 @@ fn pinned_device(policy: &Policy, pid: u32) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 /// The shell's large (32 px) icon for a file, read out of GDI as top-down RGBA.
 fn icon_of(path: &str) -> Option<Icon> {
     use windows::Win32::Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
@@ -310,12 +335,14 @@ mod tests {
     }
 
     /// The app asks for every icon at once, from worker threads.
+    #[cfg(windows)]
     #[test]
     fn apps_go_by_the_name_they_give_themselves() {
         assert_eq!(super::description_of(r"C:\Windows\explorer.exe").as_deref(), Some("Windows Explorer"));
         assert_eq!(super::description_of(r"C:\Windows\no-such.exe"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn icons_survive_being_fetched_in_parallel() {
         let exes = ["explorer.exe", "notepad.exe", "regedit.exe", r"System32\cmd.exe", r"System32\taskmgr.exe", r"System32\control.exe", r"System32\calc.exe"];

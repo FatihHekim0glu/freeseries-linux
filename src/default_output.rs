@@ -9,9 +9,13 @@
 //! control panel itself uses, unchanged since Windows 7 apart from two early Windows 10 builds.
 //! GUIDs and method order as used by EarTrumpet (`Interop/MMDeviceAPI/IPolicyConfig.cs`).
 
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use windows::core::{Interface, GUID, HRESULT, HSTRING, PCWSTR};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia, eRender, ERole, IMMDeviceEnumerator, MMDeviceEnumerator};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 
 /// What a default can be the default for. Windows keeps three and its own Settings page moves them together.
@@ -46,15 +50,22 @@ pub fn take_back(defaults: &dyn DefaultOutput, moved: &[Role], fallback: &str, m
     still_there.into_iter().filter(|&role| defaults.set(role, main).is_ok()).collect()
 }
 
+#[cfg(windows)]
 pub struct WindowsDefaults;
 
+#[cfg(windows)]
 const DEVICE_ID_PREFIX: &str = "wasapi:"; // how cpal spells a device id; Windows' own id follows
+#[cfg(windows)]
 const POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+#[cfg(windows)]
 const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+#[cfg(windows)]
 /// IUnknown (3), eight methods about formats and share modes, GetPropertyValue, SetPropertyValue.
 const SET_DEFAULT_ENDPOINT: usize = 13;
+#[cfg(windows)]
 type SetDefaultFn = unsafe extern "system" fn(*mut c_void, PCWSTR, ERole) -> HRESULT;
 
+#[cfg(windows)]
 fn erole(role: Role) -> ERole {
     match role {
         Role::Console => eConsole,
@@ -63,6 +74,7 @@ fn erole(role: Role) -> ERole {
     }
 }
 
+#[cfg(windows)]
 impl DefaultOutput for WindowsDefaults {
     fn get(&self, role: Role) -> Option<String> {
         unsafe {
@@ -90,6 +102,7 @@ impl DefaultOutput for WindowsDefaults {
     }
 }
 
+#[cfg(windows)]
 /// Blocks until that process has exited. One that can't be opened has already gone.
 pub fn wait_for_exit(pid: u32) {
     use windows::Win32::Foundation::CloseHandle;

@@ -386,13 +386,16 @@ impl Presence for Headset {
     }
 }
 
+#[cfg(windows)]
 /// USB HID through hidapi.
 #[derive(Default)]
 pub struct Usb;
 
+#[cfg(windows)]
 /// The command collection first, then the ones that only talk.
 pub struct UsbLink(Vec<hidapi::HidDevice>);
 
+#[cfg(windows)]
 impl HidLink for UsbLink {
     fn write(&mut self, message: &[u8]) -> Result<(), String> {
         self.0[0].write(message).map(|_| ()).map_err(|e| e.to_string())
@@ -412,6 +415,7 @@ impl HidLink for UsbLink {
     }
 }
 
+#[cfg(windows)]
 impl HidTransport for Usb {
     type Link = UsbLink;
     fn open(&mut self, models: &'static [&'static Model]) -> Option<(&'static Model, UsbLink)> {
