@@ -4,6 +4,7 @@
 //! for a spectrum, never on the audio thread.
 
 use std::f32::consts::PI;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// 8192 points at 48 kHz: 5.9 Hz per bin, enough to tell 40 Hz from 50 Hz, ~170 ms of audio.
@@ -74,6 +75,44 @@ impl Tap {
     }
 }
 
+/// A `Tap` that holds its ring (32 KiB) only while it is switched on: the analyser costs no memory
+/// while nobody looks. Shared between the audio callback, which only ever `push`es, and whoever
+/// switches it and reads the spectrum.
+#[derive(Default)]
+pub struct LazyTap(Mutex<Option<Tap>>);
+
+impl LazyTap {
+    /// Allocates the ring, or frees it. Not for the audio thread.
+    pub fn set_on(&self, on: bool) {
+        let mut tap = self.0.lock().unwrap();
+        if on {
+            tap.get_or_insert_with(Tap::default);
+        } else {
+            let freed = tap.take();
+            drop(tap); // the audio callback may want the lock back before the ring is freed
+            drop(freed);
+        }
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.0.lock().unwrap().is_some()
+    }
+
+    /// For the audio callback, like `Tap::push`. Never blocks and never allocates: while switched
+    /// off, or while someone reads the spectrum, the block is skipped.
+    pub fn push(&self, interleaved: &[f32], channels: usize, sample_rate: f32) {
+        let Ok(mut tap) = self.0.try_lock() else { return };
+        if let Some(tap) = tap.as_mut() {
+            tap.push(interleaved, channels, sample_rate);
+        }
+    }
+
+    /// Like `Tap::spectrum`; `None` while switched off.
+    pub fn spectrum(&self, bands: usize) -> Option<Vec<f32>> {
+        self.0.lock().unwrap().as_ref().map(|tap| tap.spectrum(bands))
+    }
+}
+
 /// In-place radix-2 FFT. `re.len()` must be a power of two.
 fn fft(re: &mut [f32], im: &mut [f32]) {
     let n = re.len();
@@ -140,5 +179,32 @@ mod tests {
         let loudest = spectrum.iter().cloned().fold(FLOOR_DB, f32::max);
         assert!(loudest > -6.0, "a full-scale 40 Hz tone should be near 0 dBFS somewhere, loudest band is {loudest}");
         assert!((0..96).max_by(|a, b| spectrum[*a].total_cmp(&spectrum[*b])).unwrap().abs_diff(band_of(40.0, 96)) <= 1);
+    }
+
+    #[test]
+    fn a_lazy_tap_reads_bit_for_bit_like_a_tap_and_holds_nothing_while_off() {
+        use crate::engine::counting::counted;
+        // The vectors of the two tests above: stereo 1 kHz in 441-frame blocks, mono 40 Hz in one.
+        let treble: Vec<f32> = (0..FFT_SIZE * 2).flat_map(|n| [0.5 * (2.0 * PI * 1000.0 * n as f32 / 48_000.0).sin(); 2]).collect();
+        let bass: Vec<f32> = (0..FFT_SIZE * 2).map(|n| (2.0 * PI * 40.0 * n as f32 / 48_000.0).sin()).collect();
+        for (samples, channels, block) in [(&treble, 2, 441), (&bass, 1, FFT_SIZE * 2)] {
+            let (mut tap, lazy) = (Tap::default(), LazyTap::default());
+            let (_, off) = counted(|| samples.chunks(block * channels).for_each(|b| lazy.push(b, channels, 48_000.0)));
+            assert_eq!((off.allocs, lazy.is_on(), lazy.spectrum(96)), (0, false, None), "switched off: no ring, nothing kept");
+
+            lazy.set_on(true);
+            let (_, pushing) = counted(|| {
+                for b in samples.chunks(block * channels) {
+                    tap.push(b, channels, 48_000.0);
+                    lazy.push(b, channels, 48_000.0);
+                }
+            });
+            assert_eq!((pushing.allocs, pushing.frees), (0, 0), "push is for the audio thread");
+            let bits = |s: Vec<f32>| s.into_iter().map(f32::to_bits).collect::<Vec<_>>();
+            assert_eq!(bits(lazy.spectrum(96).unwrap()), bits(tap.spectrum(96)));
+
+            let (_, freed) = counted(|| lazy.set_on(false));
+            assert_eq!((freed.frees, freed.freed_bytes, lazy.spectrum(96)), (1, FFT_SIZE * 4, None));
+        }
     }
 }

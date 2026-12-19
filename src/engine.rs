@@ -8,7 +8,7 @@
 
 use crate::eq::Preset;
 use crate::probe::{Probe, Tone};
-use crate::spectrum::Tap;
+use crate::spectrum::LazyTap;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -184,9 +184,10 @@ pub struct ChannelDsp {
     pub eq: PresetCell,
     volume: AtomicU32,
     pub meter: PeakMeter,
-    /// What the channel captured, before its EQ, and the same after it (before its volume).
-    before: Mutex<Tap>,
-    after: Mutex<Tap>,
+    /// What the channel captured, before its EQ, and the same after it (before its volume). They
+    /// hold their rings only while the analyser is on (`Dsp::set_analysing`).
+    before: LazyTap,
+    after: LazyTap,
 }
 
 impl Default for ChannelDsp {
@@ -195,8 +196,8 @@ impl Default for ChannelDsp {
             eq: PresetCell::default(),
             volume: AtomicU32::new(1f32.to_bits()),
             meter: PeakMeter::default(),
-            before: Mutex::default(),
-            after: Mutex::default(),
+            before: LazyTap::default(),
+            after: LazyTap::default(),
         }
     }
 }
@@ -212,9 +213,12 @@ impl ChannelDsp {
 
     /// For the audio callback, like `Dsp::tap`: `after_eq` picks which of the two taps.
     pub fn tap(&self, after_eq: bool, interleaved: &[f32], channels: usize, sample_rate: f32) {
-        if let Ok(mut tap) = (if after_eq { &self.after } else { &self.before }).try_lock() {
-            tap.push(interleaved, channels, sample_rate);
-        }
+        (if after_eq { &self.after } else { &self.before }).push(interleaved, channels, sample_rate);
+    }
+
+    fn set_taps(&self, on: bool) {
+        self.before.set_on(on);
+        self.after.set_on(on);
     }
 }
 
@@ -227,7 +231,7 @@ pub struct Dsp {
     /// Presets play without their headroom cut; the limiter keeps the peaks in (see `eq::Limiter`).
     loud: AtomicBool,
     analysing: AtomicBool,
-    tap: Mutex<Tap>,
+    tap: LazyTap,
     /// The finished mix, after the output EQ and the limiter.
     pub meter: PeakMeter,
     channels: Mutex<HashMap<String, Arc<ChannelDsp>>>,
@@ -259,7 +263,16 @@ impl Dsp {
 
     /// The settings of one channel, created on first use.
     pub fn channel(&self, id: &str) -> Arc<ChannelDsp> {
-        self.channels.lock().unwrap().entry(id.to_string()).or_default().clone()
+        let mut channels = self.channels.lock().unwrap();
+        if let Some(channel) = channels.get(id) {
+            return channel.clone();
+        }
+        let channel = Arc::new(ChannelDsp::default());
+        if self.analysing() {
+            channel.set_taps(true); // under the lock `set_analysing` takes too
+        }
+        channels.insert(id.to_string(), channel.clone());
+        channel
     }
 
     /// Peak level per channel since the last call, for the mixer's meters. "out" is the finished mix.
@@ -285,28 +298,40 @@ impl Dsp {
         self.loud.load(Relaxed)
     }
 
-    /// The analyser only costs anything while someone is looking at it.
+    /// The analyser only costs anything while someone is looking at it: its taps hold their rings
+    /// (32 KiB each, one for the mix and two per channel) only while it is on. Not for the audio thread.
     pub fn set_analysing(&self, on: bool) {
+        // Under the channel list's lock, so a channel created meanwhile gets its taps too.
+        let channels = self.channels.lock().unwrap();
+        if on {
+            self.tap.set_on(true);
+            channels.values().for_each(|c| c.set_taps(true));
+        }
         self.analysing.store(on, Relaxed);
+        if !on {
+            self.tap.set_on(false);
+            channels.values().for_each(|c| c.set_taps(false));
+        }
     }
 
     pub fn analysing(&self) -> bool {
         self.analysing.load(Relaxed)
     }
 
-    /// For the audio callback: hands the processed audio to the analyser. Never blocks; a block
-    /// that arrives while the UI is reading is simply skipped.
+    /// For the audio callback: hands the processed audio to the analyser. Never blocks and never
+    /// allocates; a block that arrives while the UI is reading is simply skipped.
     pub fn tap(&self, interleaved: &[f32], channels: usize, sample_rate: f32) {
         if self.analysing.load(Relaxed) {
-            if let Ok(mut tap) = self.tap.try_lock() {
-                tap.push(interleaved, channels, sample_rate);
-            }
+            self.tap.push(interleaved, channels, sample_rate);
         }
     }
 
     /// dBFS per log-spaced band of what is playing, or `None` while the analyser is off.
     pub fn spectrum(&self, bands: usize) -> Option<Vec<f32>> {
-        self.analysing.load(Relaxed).then(|| self.tap.lock().unwrap().spectrum(bands))
+        if !self.analysing.load(Relaxed) {
+            return None;
+        }
+        self.tap.spectrum(bands)
     }
 
     /// One channel's spectrum before or after its own EQ. `None` while the analyser is off or the
@@ -316,9 +341,7 @@ impl Dsp {
             return None;
         }
         let channel = self.channels.lock().unwrap().get(id)?.clone();
-        let tap = if after_eq { &channel.after } else { &channel.before };
-        let spectrum = tap.lock().unwrap().spectrum(bands);
-        Some(spectrum)
+        (if after_eq { &channel.after } else { &channel.before }).spectrum(bands)
     }
 }
 
@@ -808,5 +831,41 @@ mod tests {
         let (taken, counts) = counted(|| channel.eq.take_changed());
         assert_eq!((taken, counts.allocs), (Some(bands(3, 1.0)), 1));
         assert_eq!(channel.eq.take_changed(), None, "taken once");
+    }
+
+    const RING_BYTES: usize = 8192 * 4;
+
+    #[test]
+    fn taps_hold_no_memory_while_the_analyser_is_off() {
+        let block = [0.25f32; 2 * 441];
+        let ((dsp, channels), off) = counted(|| {
+            let dsp = Dsp::default();
+            let channels = ["main", "media", "chat"].map(|id| dsp.channel(id));
+            for c in &channels {
+                c.tap(false, &block, 2, 48_000.0);
+                c.tap(true, &block, 2, 48_000.0);
+            }
+            dsp.tap(&block, 2, 48_000.0);
+            (dsp, channels)
+        });
+        assert!(off.bytes < RING_BYTES, "a mix and three channels, analyser off, took {} bytes", off.bytes);
+        assert_eq!((dsp.spectrum(64), dsp.channel_spectrum("media", false, 64)), (None, None));
+
+        // On: the mix's tap and two per channel get their rings, and read what plays.
+        let ((), on) = counted(|| dsp.set_analysing(true));
+        assert!(on.bytes >= 7 * RING_BYTES && on.bytes < 8 * RING_BYTES, "{on:?}");
+        let late = dsp.channel("extra"); // set up while the analyser is on: its taps come at once
+        for c in channels.iter().chain([&late]) {
+            c.tap(true, &block, 2, 48_000.0);
+        }
+        dsp.tap(&block, 2, 48_000.0);
+        assert!(dsp.spectrum(64).is_some());
+        assert!(["main", "media", "chat", "extra"].iter().all(|id| dsp.channel_spectrum(id, true, 64).is_some()));
+        assert_eq!(dsp.channel_spectrum("nobody", true, 64), None);
+
+        // Off again: every ring is freed.
+        let ((), freed) = counted(|| dsp.set_analysing(false));
+        assert!(freed.freed_bytes >= 9 * RING_BYTES && freed.bytes == 0, "{freed:?}");
+        assert_eq!((dsp.spectrum(64), dsp.channel_spectrum("extra", true, 64)), (None, None));
     }
 }
