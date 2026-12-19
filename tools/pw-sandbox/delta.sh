@@ -16,11 +16,15 @@ pw-cli < "$fifo" > "$SANDBOX_DIR/delta.log" 2>&1 & c=$!
 trap 'kill $c $h 2>/dev/null || true' EXIT
 {
   for i in $(seq "$n"); do
-    cls=Audio/Sink; [ "$i" = "$n" ] && cls=Audio/Source/Virtual
-    echo "create-node adapter { factory.name=support.null-audio-sink node.name=delta.$i node.description=\"Delta $i\" media.class=$cls audio.position=[FL FR] object.linger=false monitor.channel-volumes=false priority.driver=0 }"
+    cls=Audio/Sink; pos="[FL FR]"; [ "$i" = "$n" ] && { cls=Audio/Source/Virtual; pos="[MONO]"; }
+    echo "create-node adapter { factory.name=support.null-audio-sink node.name=delta.$i node.description=\"Delta $i\" media.class=$cls audio.position=$pos object.linger=false monitor.channel-volumes=false priority.driver=0 }"
   done
 } > "$fifo" &
 for _ in $(seq 50); do [ "$(pw-dump | jq '[.[]|select(.info.props["node.name"]//""|startswith("delta."))]|length')" = "$n" ] && break; sleep 0.1; done
+for _ in $(seq 50); do
+  [ "$(pw-dump 2>/dev/null | jq '[.[]|select((.info.props["node.name"]//"")|startswith("delta."))|select(.info["n-input-ports"]+.info["n-output-ports"]>0)]|length')" = "$n" ] && break; sleep 0.1; done
+unported=$(pw-dump 2>/dev/null | jq -r '[.[]|select((.info.props["node.name"]//"")|startswith("delta."))|select(.info["n-input-ports"]+.info["n-output-ports"]==0)|.info.props["node.name"]]|join(" ")')
+[ -z "$unported" ] || { echo "FAIL: delta nodes without ports (WirePlumber not configuring them): $unported" >&2; exit 1; }
 sleep 3; after=$(snap after)
 echo "nodes present: $(pw-dump | jq "[.[]|select((.info.props[\"node.name\"]//\"\")|startswith(\"delta.\"))]|length")"
 printf 'N=%s null nodes\n%-16s %10s %10s %10s %10s\n' "$n" process "Rss before" "Rss after" "Pss before" "Pss after"

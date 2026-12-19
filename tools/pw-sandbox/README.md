@@ -15,7 +15,7 @@ Private PipeWire + WirePlumber for FreeSeries tests (docs/linux-port.md section 
 - `delta.sh`: server-side RSS/PSS cost of N null nodes (`SANDBOX_PULSE=1 run.sh delta.sh`).
 - `../budget.sh <pid> [secs] [--check key=max ...]`: smaps_rollup + per-thread wakeups.
 
-Known limitation: with no real device WirePlumber 0.5.21 does not publish `default.audio.sink` by itself in
-the sandbox (session items are created, but no `select-default-node` rescan fires). Tests that need a
-default set it directly:
-`pw-metadata -n default 0 default.audio.sink '{"name":"test.speakers"}' Spa:String:JSON`.
+Notes: `test.mic` must be `Audio/Source/Virtual`; a plain null `Audio/Source` stalls WirePlumber 0.5.21
+(the node stays at 0 ports and every later node is never configured). With that class WirePlumber sets
+`default.audio.sink` (test.headphones, else test.speakers) and `default.audio.source` (test.mic) by itself.
+`run.sh` waits until the test nodes have ports and fails with the WirePlumber log otherwise.

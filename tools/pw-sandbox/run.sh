@@ -23,6 +23,7 @@ if [ "$INNER" = 0 ]; then
   keep=0; [ "$1" = "--keep" ] && { keep=1; shift; }
   command -v dbus-run-session >/dev/null || { echo "dbus-run-session missing" >&2; exit 1; }
   dir=$(mktemp -d "${TMPDIR:-/tmp}/fsw.XXXXXX")
+  if [ "$keep" = 0 ]; then trap 'rm -rf "$dir"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; fi
   chmod 700 "$dir"
   mkdir -p "$dir"/{run,config,state,cache,data}
   chmod 700 "$dir/run"
@@ -36,10 +37,8 @@ if [ "$INNER" = 0 ]; then
       XDG_RUNTIME_DIR="$dir/run" PIPEWIRE_RUNTIME_DIR="$dir/run" \
       XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" \
       XDG_CACHE_HOME="$dir/cache" XDG_DATA_HOME="$dir/data" \
-      dbus-run-session -- "${BASH_SOURCE[0]}" --inner "$@"
-  rc=$?
-  [ "$keep" = 1 ] || rm -rf "$dir"
-  exit $rc
+      dbus-run-session -- "${BASH_SOURCE[0]}" --inner "$@" || rc=$?
+  exit "${rc:-0}"
 fi
 
 # ---- inner: runs inside the private D-Bus session -------------------------------
@@ -66,8 +65,18 @@ if [ -n "${SANDBOX_PULSE:-}" ]; then
 fi
 export SANDBOX_PW_PID SANDBOX_WP_PID SANDBOX_PULSE_PID
 
-# WirePlumber is ready once the "default" metadata object exists.
-for _ in $(seq 150); do pw-dump 2>/dev/null | jq -e '.[]|select(.type=="PipeWire:Interface:Metadata" and .props["metadata.name"]=="default")' >/dev/null 2>&1 && break; sleep 0.1; done
-if [ -z "${SANDBOX_NO_HEADPHONES:-}" ]; then "$here/fake-device.sh" start >/dev/null; fi
+# WirePlumber is ready once every node in the dump has ports (it configured them).
+# $1: node name regexp to wait for. Prints the WirePlumber log and exits 1 on timeout.
+wait_ports() {
+  for _ in $(seq 150); do
+    pw-dump 2>/dev/null | jq -e --arg re "$1" '[.[]|select(.type=="PipeWire:Interface:Node" and ((.info.props["node.name"]//"")|test($re)))] as $n
+      | ($n|length) > 0 and all($n[]; (.info["n-input-ports"]+.info["n-output-ports"]) > 0)' >/dev/null 2>&1 && return 0
+    sleep 0.1
+  done
+  echo "sandbox: WirePlumber did not configure nodes matching '$1' within 15 s" >&2
+  tail -n 40 "$SANDBOX_DIR/wireplumber.log" >&2; exit 1
+}
+wait_ports '^test\.(speakers|mic)$'
+if [ -z "${SANDBOX_NO_HEADPHONES:-}" ]; then "$here/fake-device.sh" start >/dev/null; wait_ports '^test\.headphones$'; fi
 
 "$@"
