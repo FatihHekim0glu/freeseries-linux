@@ -378,3 +378,135 @@ No `freeseriesd` binary exists yet (WP06 is not merged), so `tools/budget.sh` wa
 - **WP13 and WP26 (budgets):** `wakeups.headset` is 0 while absent and ≤ 1/s while present (deviation 1).
 - **WP22:** `set_dial` wakes the watcher only when the wanted value changes, so calling it again with the same value costs nothing.
 - **rustfmt is not a gate for this file.** The upstream `src/headset.rs` was not rustfmt-clean before WP04: 21 hunks at `8a617c6` with default settings, and the repo has no `rustfmt.toml`. The new code follows the file's own style.
+
+---
+
+## Wave 3: WP18 (2026-12-19)
+
+**Gate: green, with one BLOCKED item:** the Windows CI dispatch, which needs a push and the user's approval. This section covers WP18 only. No Rust changed in this merge. Toolchain: cargo, rustc and clippy 1.100.1, node v22.24.0.
+
+### What landed
+
+- **WP18** (merge `dd646b7`; commits `90f5b08`, `17be072`, which are `83b7e66` and `fb65fe2` rebased onto `7e56988`). This is the UI platform pass. All 10 changed files are WP18-owned (§18).
+  - `app/src/platform.ts` (new):
+    - `detectPlatform(search, userAgent, inTauri)`: Linux when the query has `?linux` (browser preview), or inside the Tauri webview when the user agent says Linux and not Windows. Otherwise Windows.
+    - `platform`, a live binding that only tests change, through `setPlatform`.
+    - The copy table, `copyTable.{windows,linux}` and `copy()`. It has 32 keys. The Windows values are the old strings, moved out of `views.tsx` and `agent.ts`.
+  - `app/src/api.ts`:
+    - `transport()`: Windows invokes each command by name, as before. Linux invokes `rpc` with `{cmd, args}`.
+    - New types and members: `Device.role` with `DeviceRole`, `SetupApi.makeDefault()` (`make_default`), `WindowApi.startResize` and `destroy`, and `IconReply = Icon | string` with `Icon.url`.
+    - `onConnection` listens for the `conn` event and `onQuit` for the `quit` event.
+    - On Linux, `tauriLog` takes the daemon's `log` events after `log_subscribe`, and `tauriMic().openCableSite` invokes `install_device`.
+    - Linux mocks under `?linux`: `pw:` ids and roles. `?fresh`, `?media` and `?nocable` work as they do on Windows.
+  - `app/src/devices.ts`: on Linux, and on any device that carries a role, our devices are recognised by `role` only, never by name. On Windows, devices without a role are still matched by name.
+  - `app/src/agent.ts`: the instructions, the `get_state` and `get_mic` descriptions, the spatial wording and the no-mic messages come from the copy table. `TOOLS[].description` uses getters for this.
+  - `app/src/views.tsx`:
+    - The Windows strings come through `copy()`.
+    - On Linux, Setup step 2 has a "Make it the default" button (`make_default`) plus an "Open Sound settings" link.
+    - On Linux, the Mic page has a "Create FreeSeries Mic" button with a busy state, followed by a refresh.
+    - The doubled-spatial notice has Linux text and no link on Linux.
+    - `iconUrl` accepts a data-URL string, `{url}` or Windows RGBA.
+  - `app/src/ResizeEdges.tsx` (new) and `styles.css`: eight invisible edge and corner strips on Linux that call `startResizeDragging`.
+  - `app/src/main.tsx`:
+    - It renders `ResizeEdges` on Linux.
+    - On Linux in Tauri, `conn` going from `reconnecting` back to `connected` reloads the page.
+    - `quit` destroys the window, and falls back to `close`.
+  - `app/package.json`: `npm run upgrade` is a small node dispatcher.
+    - Windows runs `pwsh -NoProfile -File scripts/upgrade.ps1`, the same command line as before.
+    - Elsewhere it runs `bash ../scripts/upgrade.sh`.
+    - Arguments are forwarded in both cases.
+  - `app/src/eqmath.check.ts`: a new `platform ok` section. It checks:
+    - platform detection;
+    - the pinned Windows copy;
+    - that the Linux copy has no Windows terms;
+    - the role predicates;
+    - the `?linux` mocks;
+    - the exact invokes on both platforms, using a fake `__TAURI_INTERNALS__`;
+    - the `log` listen-before-`log_subscribe` order and payload mapping.
+- **Review.** The verdict on `83b7e66` was "changes-required" with 7 minor findings, and `17be072` addresses all of them. The integrator checked each one in the merged code:
+  - Setup now has `makeDefault` and the Linux button, and the step-1 label comes from the copy table.
+  - `channel_spectrum` sends only `{channel, afterEq, bands}` on both platforms (`api.ts:275`).
+  - The transport is tested, and the integrator mutant below confirms the check catches a break.
+  - `iconUrl` accepts strings.
+  - `npm run upgrade` forwards arguments and uses bash.
+  - The mock ids are `pw:freeseries.main|media|mic`, and `?linux&fresh` shows Setup.
+  - The Linux doubled-spatial copy is in place, and the startup label is "Start on login".
+- **No merge conflicts and no integrator fix commit.** The rebase onto `7e56988` (WP04 plus its docs) was clean.
+  - `Cargo.toml`, `Cargo.lock`, `app/package-lock.json` and `app/src-tauri/` are unchanged.
+  - The `wp/WP18` branch and its worktree are removed.
+
+### Gate results on the merged tree (`dd646b7`)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Linux `cargo build --release --locked --lib --bins` | PASS | rc 0. No Rust changed in this merge. |
+| Linux `cargo test --release --locked --lib` | PASS | `test result: ok. 31 passed; 0 failed`. |
+| Linux clippy (`--lib --bins`) | PASS | rc 0. The 4 known upstream warnings: engine.rs:475/485 and mic.rs:108/131. |
+| Windows guard: `cargo check --release --locked --lib --target x86_64-pc-windows-gnu` | PASS | rc 0, 0 warnings. |
+| Windows guard: `git diff master -- examples/ app/src-tauri/tauri.conf.json .github/workflows/build.yml` | PASS | 0 lines. `git diff --check 7e56988 dd646b7` is clean, and the merge touches only the 10 `app/` files. |
+| `cargo tree --target x86_64-unknown-linux-gnu -e normal` | PASS | Still only `log`, `nnnoiseless` and `serde`. |
+| `app/src-tauri` for Windows (optional under §5.3) | N/A | `app/src-tauri` is untouched. |
+| UI: `cd app && npm ci` | PASS | rc 0, 31 packages. It reports the same 2 audit findings as waves 1 and 2 (1 high, 1 critical); the lock file is unchanged. |
+| UI: `npm run check` | PASS | rc 0. Prints `eqmath ok`, `agent ok`, `tray ok`, `devices ok`, `ear ok`, `platform ok`. |
+| UI: `npm run build` | PASS | `tsc` is clean, and vite transforms 37 modules in 999 ms. |
+| WP18: role-based device predicates | PASS | The `platform` section checks the role string `V--- V--- V--- -CI- -C-- ---- ---- ----`. A name that looks like a Windows device counts for nothing on Linux. `findVirtualDevice` picks the device with the main role, channels are labelled by role, and Windows still matches by name. |
+| WP18: the copy table returns the Windows strings byte-identical | PASS | The check pins 31 keys, plus the length (2258) and FNV-1a hash of the agent instructions, and checks that no key is left unpinned. As an independent check, the integrator extracted `views.tsx` and `agent.ts` from `7e56988`, folded JSX line breaks, and searched for each Windows value: 31 of 31 non-null values are found verbatim, and `agentInstructions` equals the old `INSTRUCTIONS` exactly. |
+| WP18: Linux mocks under `?linux` | PASS | The check imports `api.ts` with `?linux&media` and verifies: `pw:` ids; roles `main,media`, `micFeed` and `mic`; no Windows device names; `defaultOutput` returns `pw:freeseries.main`; `startResize` is present. |
+| Transport guard (integrator mutant) | PASS | Replacing the Linux `invoke("rpc", { cmd, args: args ?? {} })` with `invoke(cmd, args)` makes `npm run check` fail (rc 1) with `Error: Linux wraps every command in rpc: ["list_outputs",{}]|…`. With the original restored, the check prints `platform ok`. |
+| `npm run upgrade` argument forwarding | PASS (partial) | `node -e … -- --nodeps x` gives `process.argv.slice(1) = ["--nodeps","x"]`. The Linux target `scripts/upgrade.sh` does not exist until WP28, so the command itself was not run. |
+| Windows CI dispatch | **BLOCKED** | Needs a push and the user's approval. Nothing was pushed. |
+
+**Not run:** the UI in WebKitGTK or a browser. WP17 is not merged, and no window may open on the user's screen. All UI evidence above is node-only: tsc, vite and `eqmath.check.ts`.
+
+### Measurements
+
+No `freeseriesd` binary exists yet, so `tools/budget.sh` was not run. The UI bundle was built with the same `node_modules`, before (`7e56988`) and after (`dd646b7`) the merge:
+
+| Asset | Before | After |
+|---|---|---|
+| `index-*.js` | 345.41 kB (gzip 108.01 kB) | 353.26 kB (gzip 110.14 kB) |
+| `index-*.css` | 24.36 kB | 24.91 kB |
+
+Both copy tables ship on both platforms. That costs about 8 kB of JS, which is negligible next to the WebView.
+
+### Deviations from the plan
+
+1. **On Linux, creating the mic reuses `MicApi.openCableSite`, which invokes `install_device`.** There is no new `createMic`, because App.tsx (WP19) already wires `onCableSite` to it. §11.1 lists `open_cable_site` under `rpc/mic.rs`, where it "returns the docs page", but the Linux UI never calls it.
+2. **The platform is detected from the user agent (and `?linux`)**, synchronously when the module loads, not from `hello.platform`. §11.1's `hello` reply still carries it, and the UI does not use it.
+3. **The `conn` event** (`"connected"` or `"reconnecting"`) is not in §11.1's event list. It comes from the thin client, as the tauri-client pre-work emits it, not from the daemon. The UI reloads the page on reconnect instead of repairing its state.
+4. **`channel_spectrum` arguments are camelCase only, `{channel, afterEq, bands}`, on both platforms.** This follows the ipc-protocol pre-work convention and the review.
+5. **`app_icon` may return `{url}` or a bare data-URL string** (§14.12). Anything else shows no icon.
+6. **Small Windows behaviour changes that are not wording:**
+   - An error from the Setup step-2 button now appears in the page's notice. Before, it was an unhandled rejection.
+   - `npm run upgrade` now goes through node. The `pwsh` command line is the same, and arguments are now forwarded.
+
+   Both are upstream-safe.
+
+### BLOCKED items (user action needed)
+
+- **Windows CI dispatch** (`gh workflow run build.yml --ref linux-port`), still pending from waves 1–3. It now also covers this frontend change, which the Windows bundle builds into `app/dist`. Locally, `npm run build` passes and the Windows invokes are unchanged in the fake-Tauri check. Needs the user's approval to push.
+
+### What later work packages must know
+
+- **Command and event contracts the Linux UI now relies on:**
+  - **WP07 (`rpc/setup.rs`) with WP12:** the Mic page's "Create FreeSeries Mic" calls `install_device`. So `install_device` must create `freeseries.mic` as well as `freeseries.main`, as §9 says. It must also be idempotent: a second call when everything already exists succeeds and creates nothing.
+  - **WP11 (`rpc/defaults.rs`):** `make_default` takes no arguments. Setup then notices the change by polling `default_output`, which should return `pw:freeseries.main`.
+  - **WP09 (`rpc/engine.rs`):** deserialize `channel_spectrum` with `#[serde(rename_all = "camelCase")]` and **no** `alias = "after_eq"`.
+  - **WP10 (`rpc/apps.rs`):** `app_icon` returns `{url}` or a bare `data:` URL string.
+  - **WP16 (`rpc/info.rs`):**
+    - The `log` payload is `{level: "error"|"warn"|"info", message}` or a plain string. Unknown levels show as info.
+    - The UI registers its listener before it calls `log_subscribe` with `{}`, and it ignores a failing `log_subscribe`.
+  - **WP14:** on `quit`, the UI destroys its window, in both stages.
+- **WP17 (thin client):**
+  - Emit `conn` with `"connected"` or `"reconnecting"`, as the pre-work already does.
+  - Add `core:window:allow-start-resize-dragging` and `core:window:allow-destroy` to the Linux capabilities. `destroy` falls back to `close` if it is refused.
+  - Do not override the WebKitGTK user agent: platform detection needs "Linux" in it.
+- **WP19 (App.tsx):**
+  - `onCableSite={p.mic.openCableSite}` already does the right thing on Linux, so no change is needed. `conn` and `quit` are handled in `main.tsx`.
+  - Put any new platform-specific wording in `platform.ts`.
+  - Every Windows key must be pinned in `eqmath.check.ts`'s `wantWindows`, because the count check fails otherwise.
+- **WP28:** from `app/`, `npm run upgrade -- --nodeps` runs `bash ../scripts/upgrade.sh --nodeps`.
+- **Mock ids:**
+  - The `?linux` mocks use `pw:freeseries.main|media`, `pw:freeseries.mic` and, for the micFeed entry, `pw:freeseries.mic.feed`.
+  - The UI looks only at `role`, so the synthetic micFeed id is WP12's choice.
+- **Still open, with no owner in §18:** `app/package-lock.json` has 2 audit findings (1 high, 1 critical). WP18 did not touch the lock file, which is not in its file list.
