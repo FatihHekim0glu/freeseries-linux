@@ -17,13 +17,16 @@ fn main() {
 fn main() {
     use freeseriesd::{daemon, headset_host, ipc, paths};
 
-    // While this is still the only thread: the signal mask is inherited by every thread created later
-    // (pre-work C1), and the environment must not change once threads exist.
-    daemon::block_signals();
-    daemon::limit_arenas();
-    let early = daemon::take_early_env();
-
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let run = || {
+        // While this is still the only thread: the signal mask is inherited by every thread created
+        // later (pre-work C1), and the environment must not change once threads exist. Only the daemon
+        // blocks signals; Ctrl-C still stops a waiting `ctl`.
+        daemon::block_signals();
+        daemon::limit_arenas();
+        let early = daemon::take_early_env();
+        daemon::run(early)
+    };
     let socket = || -> Result<std::path::PathBuf, String> {
         let instance = paths::Instance::from_env()?;
         Ok(paths::Paths::from_env(instance)?.socket())
@@ -39,7 +42,7 @@ fn main() {
         }
     };
     let code = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] | ["run"] => daemon::run(early),
+        [] | ["run"] => run(),
         ["ctl", cmd] => ctl(cmd, Ok(serde_json::json!({}))),
         ["ctl", cmd, json] => ctl(cmd, ipc::client::parse_args(Some(json))),
         ["action", id] => ctl("action", Ok(serde_json::json!({ "id": id }))),
