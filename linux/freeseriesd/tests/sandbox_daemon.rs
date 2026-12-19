@@ -28,10 +28,24 @@ fn socket() -> PathBuf {
     PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap()).join("freeseries/daemon.sock")
 }
 
-fn start() -> Child {
+/// The daemon under test; killed if a test fails while it runs.
+struct Daemon(Child);
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+/// Starts the daemon and waits until it answers: it binds its socket before it connects to PipeWire,
+/// and answers only once the registry roundtrips are done.
+fn start() -> Daemon {
     let dir = sandbox();
     let log = std::fs::File::create(dir.join("freeseriesd.log")).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_freeseriesd"))
+    let child = Command::new(env!("CARGO_BIN_EXE_freeseriesd"))
         .arg("run")
         .env_remove("FREESERIES_INSTANCE")
         .env_remove("JOURNAL_STREAM")
@@ -40,22 +54,21 @@ fn start() -> Child {
         .stderr(log)
         .spawn()
         .unwrap();
+    let d = Daemon(child);
     let until = Instant::now() + Duration::from_secs(10);
     while Instant::now() < until {
-        if UnixStream::connect(socket()).is_ok() {
-            return child;
+        if Client::connect(&socket()).is_ok() {
+            return d;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = child.kill();
-    let _ = child.wait();
-    panic!("the daemon did not listen within 10 s");
+    panic!("the daemon did not answer within 10 s");
 }
 
-fn wait(child: &mut Child, limit: Duration) -> Option<(ExitStatus, Duration)> {
+fn wait(d: &mut Daemon, limit: Duration) -> Option<(ExitStatus, Duration)> {
     let t0 = Instant::now();
     while t0.elapsed() < limit {
-        if let Some(status) = child.try_wait().unwrap() {
+        if let Some(status) = d.0.try_wait().unwrap() {
             return Some((status, t0.elapsed()));
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -143,7 +156,7 @@ fn lists_outputs_and_ends_on_sigterm() {
     let second = Command::new(env!("CARGO_BIN_EXE_freeseriesd")).arg("run").stderr(Stdio::null()).status().unwrap();
     assert_eq!(second.code(), Some(1));
 
-    signal(d.id(), libc::SIGTERM);
+    signal(d.0.id(), libc::SIGTERM);
     let (status, took) = wait(&mut d, Duration::from_secs(1)).expect("SIGTERM: still running after 1 s");
     assert_eq!(status.code(), Some(0), "{status:?}");
     eprintln!("SIGTERM to exit: {took:?}");
