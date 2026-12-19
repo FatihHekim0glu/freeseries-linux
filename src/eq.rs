@@ -287,4 +287,116 @@ mod tests {
         assert!((gain_at(&band(Kind::LowShelf, 200.0, -4.0), 20.0) + 4.0).abs() < 0.1);
         assert!((gain_at(&band(Kind::HighShelf, 4000.0, 5.0), 18000.0) - 5.0).abs() < 0.1);
     }
+
+    /// `Eq` as it was before `retune` learned to reuse its buffers (linux-port WP02), frozen here so
+    /// the live one is held to the same output bit for bit.
+    struct Frozen {
+        channels: usize,
+        sample_rate: f64,
+        preamp: f64,
+        preamp_db: f64,
+        loud: bool,
+        coeffs: Vec<Coeffs>,
+        state: Vec<[f64; 2]>,
+    }
+
+    impl Frozen {
+        fn new(preset: &Preset, sample_rate: f64, channels: usize) -> Self {
+            let mut eq = Frozen { channels, sample_rate, preamp: 1.0, preamp_db: 0.0, loud: false, coeffs: Vec::new(), state: Vec::new() };
+            eq.retune(preset);
+            eq
+        }
+
+        fn retune(&mut self, preset: &Preset) {
+            self.preamp_db = preset.preamp_db;
+            self.set_loud(self.loud);
+            self.coeffs = preset.bands.iter().map(|&b| coeffs(b, self.sample_rate)).collect();
+            if self.state.len() != self.coeffs.len() * self.channels {
+                self.state = vec![[0.0; 2]; self.coeffs.len() * self.channels];
+            }
+        }
+
+        fn set_loud(&mut self, loud: bool) {
+            self.loud = loud;
+            let db = if loud { self.preamp_db.max(0.0) } else { self.preamp_db };
+            self.preamp = 10f64.powf(db / 20.0);
+        }
+
+        fn process(&mut self, interleaved: &mut [f32]) {
+            for frame in interleaved.chunks_exact_mut(self.channels) {
+                for (ch, sample) in frame.iter_mut().enumerate() {
+                    let mut x = *sample as f64 * self.preamp;
+                    for (i, c) in self.coeffs.iter().enumerate() {
+                        let s = &mut self.state[i * self.channels + ch];
+                        let y = c.b0 * x + s[0];
+                        s[0] = c.b1 * x - c.a1 * y + s[1];
+                        s[1] = c.b2 * x - c.a2 * y;
+                        x = y;
+                    }
+                    *sample = x as f32;
+                }
+            }
+        }
+    }
+
+    fn bits(samples: &[f32]) -> Vec<u32> {
+        samples.iter().map(|s| s.to_bits()).collect()
+    }
+
+    #[test]
+    fn output_is_bit_identical_to_the_frozen_eq_on_the_existing_vectors() {
+        let sr = 48000.0;
+        let band = |kind, fc, gain_db| Preset { preamp_db: 0.0, bands: vec![Band { kind, fc, gain_db, q: 1.0 }] };
+        // The vectors of `filters_hit_their_target_gain`: one band, a mono sine, one second.
+        for (preset, freq) in [
+            (band(Kind::Peak, 1000.0, 6.0), 1000.0),
+            (band(Kind::Peak, 1000.0, 6.0), 60.0),
+            (band(Kind::LowShelf, 200.0, -4.0), 20.0),
+            (band(Kind::HighShelf, 4000.0, 5.0), 18000.0),
+        ] {
+            let input: Vec<f32> = (0..48000).map(|n| (2.0 * PI * freq * n as f64 / sr).sin() as f32).collect();
+            let (mut live, mut frozen) = (input.clone(), input);
+            Eq::new(&preset, sr, 1).process(&mut live);
+            Frozen::new(&preset, sr, 1).process(&mut frozen);
+            assert_eq!(bits(&live), bits(&frozen), "{preset:?} at {freq} Hz");
+        }
+
+        // The vectors of `loud_drops_the_headroom_cut_...`, stereo, with retunes while it plays: the
+        // same band count keeps the filter state, another count starts it over.
+        let psense = Preset { preamp_db: -5.5, bands: vec![Band { kind: Kind::Peak, fc: 62.0, gain_db: 5.5, q: 1.41 }] };
+        let moved = Preset { preamp_db: -3.0, bands: vec![Band { kind: Kind::Peak, fc: 80.0, gain_db: 3.0, q: 0.9 }] };
+        let three = Preset {
+            preamp_db: 2.0,
+            bands: vec![
+                Band { kind: Kind::LowShelf, fc: 105.0, gain_db: 6.5, q: 0.7 },
+                Band { kind: Kind::Peak, fc: 2500.0, gain_db: -2.5, q: 1.41 },
+                Band { kind: Kind::HighShelf, fc: 10000.0, gain_db: -3.0, q: 0.7 },
+            ],
+        };
+        for loud in [false, true] {
+            for (freq, level_db) in [(1000.0, -10.0), (62.0, -0.1)] {
+                let amp = 10f64.powf(level_db / 20.0);
+                let input: Vec<f32> = (0..96000).map(|n| (amp * (2.0 * PI * freq * (n / 2) as f64 / sr).sin()) as f32).collect();
+                let (mut live, mut frozen) = (Eq::new(&psense, sr, 2), Frozen::new(&psense, sr, 2));
+                live.set_loud(loud);
+                frozen.set_loud(loud);
+                let (mut a, mut b) = (input.clone(), input);
+                let steps = [&moved, &three, &Preset::default(), &psense, &three];
+                for (i, (x, y)) in a.chunks_mut(2 * 4800).zip(b.chunks_mut(2 * 4800)).enumerate() {
+                    if i > 0 && i % 2 == 0 {
+                        let next = steps[(i / 2 - 1) % steps.len()];
+                        live.retune(next);
+                        frozen.retune(next);
+                    }
+                    if i == 7 {
+                        live.set_loud(!loud);
+                        frozen.set_loud(!loud);
+                    }
+                    live.process(x);
+                    frozen.process(y);
+                }
+                assert_eq!(bits(&a), bits(&b), "loud {loud}, {freq} Hz at {level_db} dBFS");
+            }
+        }
+    }
 }
