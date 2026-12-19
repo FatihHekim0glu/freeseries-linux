@@ -1,9 +1,11 @@
 mod agent;
 mod autostart;
+mod failing;
 mod handback;
 mod setup;
 
 use autostart::{Autostart, TaskScheduler};
+use failing::Failing;
 use setup::{ScriptSetup, Setup};
 use freeseries::headset::{Headset, Usb};
 use freeseries::engine::{AudioBackend, DeviceInfo, Engine, Plan, Status};
@@ -46,6 +48,9 @@ struct AgentRequest {
 }
 
 impl agent::Handler for UiBridge {
+    fn warn(&self, message: &str) {
+        log::warn!("{message}");
+    }
     fn handle(&self, message: String) -> agent::Reply {
         let Some(app) = self.app.get() else { return agent::Reply::Unavailable };
         let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -484,36 +489,6 @@ fn main_virtual_device(ours: &[DeviceInfo]) -> Option<String> {
 
 type WindowsHandback = handback::Handback<freeseries::default_output::WindowsDefaults, handback::FileStore>;
 
-/// How long a failure may last before it is more than a hiccup: the default is handed back, the
-/// tray says so, and Windows shows one notification.
-const HICCUP: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// One thing that can fail (the output, the mic), followed over time. Failures were found by friends
-/// in Discord calls or in the log (2026-11-20: the mic retried a missing headset 1411 times in 47
-/// minutes, and the app said nothing).
-#[derive(Default)]
-struct Failing {
-    since: Option<std::time::Instant>,
-    told: bool,
-}
-
-impl Failing {
-    /// Takes what is wrong now, if anything. Returns it once it has lasted `HICCUP`, and whether this
-    /// is the moment to tell the user (once per failure).
-    fn update(&mut self, problem: Option<String>, now: std::time::Instant) -> (Option<String>, bool) {
-        let Some(problem) = problem else {
-            *self = Failing::default();
-            return (None, false);
-        };
-        if now.duration_since(*self.since.get_or_insert(now)) < HICCUP {
-            return (None, false);
-        }
-        let tell = !self.told;
-        self.told = true;
-        (Some(problem), tell)
-    }
-}
-
 /// Keeps the Windows default where the engine is: ours while it plays, the real output when it
 /// doesn't, or when it has been reconnecting for longer than a hiccup. Apps pinned to a channel are
 /// handed back with it (the UI puts them back once audio runs). And says what is wrong, in the
@@ -826,21 +801,4 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Failing, HICCUP};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_failure_is_told_once_after_a_hiccup() {
-        let (mut f, t) = (Failing::default(), Instant::now());
-        let gone = || Some("gone".to_string());
-        assert_eq!(f.update(gone(), t), (None, false), "a hiccup says nothing");
-        assert_eq!(f.update(gone(), t + HICCUP), (gone(), true), "lasting: shown and told");
-        assert_eq!(f.update(gone(), t + HICCUP * 2), (gone(), false), "told once");
-        assert_eq!(f.update(None, t + HICCUP * 3), (None, false));
-        assert_eq!(f.update(gone(), t + HICCUP * 3 + Duration::from_secs(1)), (None, false), "a new failure starts over");
-    }
 }
