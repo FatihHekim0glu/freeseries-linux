@@ -243,9 +243,15 @@ mod tests {
             .collect()
     }
 
-    /// What the UI and the OS change, before the given packet: the same on both sides.
-    fn change(step: usize, dsp: &Dsp, own: &mut [f32; 3]) {
+    /// What the UI and the OS change, before the given packet: the same on both sides. Returns
+    /// whether the ear test plays from this packet on, at a step that starts or stops it.
+    fn change(step: usize, dsp: &Dsp, own: &mut [f32; 3]) -> Option<bool> {
         let channel = |i: usize| dsp.channel(IDS[i]);
+        let probe = |tone: Option<Tone>| {
+            let on = tone.is_some();
+            dsp.set_probe(tone);
+            Some(on)
+        };
         match step % 40 {
             0 => channel(step / 40 % 3).eq.set(bands(step % 33, 4.0)),
             3 => dsp.eq.set(bands((step * 7) % 33, -3.0)),
@@ -255,19 +261,20 @@ mod tests {
             11 => own[2] = 0.0,                      // chat muted in the OS
             13 => dsp.set_bypass(true),
             15 => dsp.set_analysing(true),
-            17 => dsp.set_probe(Some(Tone { hz: 2000.0, db: -30.0, reference_db: -25.0 })),
+            17 => return probe(Some(Tone { hz: 2000.0, db: -30.0, reference_db: -25.0 })),
             19 => own[1] = 0.25,
             21 => dsp.set_bypass(false),
-            23 => dsp.set_probe(None),
+            23 => return probe(None),
             25 => channel(1).set_volume(1.0),
             27 => *own = [1.0; 3],
             29 => channel(2).set_volume(0.0),
             31 => dsp.set_analysing(false),
             33 => channel(2).set_volume(0.8),
-            35 => dsp.set_probe(Some(Tone { hz: 125.0, db: -20.0, reference_db: -22.0 })),
-            37 => dsp.set_probe(None),
+            35 => return probe(Some(Tone { hz: 125.0, db: -20.0, reference_db: -22.0 })),
+            37 => return probe(None),
             _ => {}
         }
+        None
     }
 
     fn bits(samples: &[f32]) -> Vec<u32> {
@@ -320,12 +327,13 @@ mod tests {
         let mut own = own_at_open;
         let (mut at, mut ramped, mut compared_spectra) = (0usize, 0usize, 0usize);
         let sizes = [480usize, 441, 1, 256, 1024, 33, 480, 4096, 7];
-        let (mut probed, mut bypassed, mut loud, mut analysed) = (0, 0, 0, 0);
+        let (mut probing, mut probed, mut bypassed, mut loud, mut analysed) = (false, 0, 0, 0, 0);
         for step in 0..400 {
             let mut own_new = own;
-            change(step, &old, &mut own);
-            change(step, &new, &mut own_new);
+            let switched = change(step, &old, &mut own);
+            assert_eq!(change(step, &new, &mut own_new), switched);
             assert_eq!(own, own_new);
+            probing = switched.unwrap_or(probing);
             let frames = sizes[step % sizes.len()];
             let silent = step % 17 == 16;
 
@@ -357,7 +365,7 @@ mod tests {
                 }
                 compared_spectra += usize::from(readings.iter().all(|(_, same)| *same == Some(true)));
             }
-            probed += usize::from(matches!(step % 40, 17..=22 | 35..=36)); // the ear test plays (see `change`)
+            probed += usize::from(probing);
             bypassed += usize::from(new.bypassed());
             loud += usize::from(new.loud());
             analysed += usize::from(new.analysing());
