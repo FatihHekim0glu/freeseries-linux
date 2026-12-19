@@ -1,0 +1,283 @@
+//! What a line on the UI socket means (plan §11.1): `hello`, `quit`, and every Tauri command, each in
+//! the file of the work package that implements it (the table in §11.1). A handler answers at once
+//! (`Handled::Now`), later from any thread (`Call::later`, then `Handled::Later`), or says the command
+//! is not its own (`Handled::NotMine`), and the next file is asked.
+//!
+//! Arguments: the UI sends Tauri's camelCase names (`afterEq`); handlers ask with the Rust name
+//! (`after_eq`) and `Call::arg` tries both.
+
+pub mod agent;
+pub mod apps;
+pub mod defaults;
+pub mod desktop;
+pub mod engine;
+pub mod headset;
+pub mod info;
+pub mod input;
+pub mod mic;
+pub mod settings;
+pub mod setup;
+pub mod spatial;
+
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::daemon::{ExitReason, Main, cx};
+use crate::ipc::{self, ClientId, Peer};
+
+/// The protocol `hello` reports; the thin client refuses a daemon it does not know.
+pub const PROTOCOL: u32 = 1;
+
+/// One request.
+pub struct Call<'a> {
+    pub cmd: &'a str,
+    /// The `args` object (`Value::Null` when the request had none).
+    pub args: &'a Value,
+    pub client: ClientId,
+    id: &'a Value,
+}
+
+/// A handler's answer.
+pub enum Handled {
+    /// Not this file's command.
+    NotMine,
+    /// The reply.
+    Now(Result<Value, String>),
+    /// A `Responder` from `Call::later` will reply.
+    Later,
+}
+
+impl From<Result<Value, String>> for Handled {
+    fn from(r: Result<Value, String>) -> Handled {
+        Handled::Now(r)
+    }
+}
+
+/// `after_eq` → `afterEq`, as Tauri renames command arguments.
+pub fn camel(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut upper = false;
+    for ch in name.chars() {
+        if ch == '_' {
+            upper = true;
+        } else if upper {
+            out.extend(ch.to_uppercase());
+            upper = false;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+impl<'a> Call<'a> {
+    pub fn new(cmd: &'a str, args: &'a Value, client: ClientId, id: &'a Value) -> Call<'a> {
+        Call { cmd, args, client, id }
+    }
+
+    /// An argument by its Rust name, or by Tauri's camelCase form of it. `null` counts as absent.
+    pub fn arg(&self, name: &str) -> Option<&'a Value> {
+        let get = |k: &str| self.args.get(k).filter(|v| !v.is_null());
+        get(name).or_else(|| if name.contains('_') { get(&camel(name)) } else { None })
+    }
+
+    /// An argument converted to `T`; a missing one is an error unless `T` accepts `null` (`Option`).
+    pub fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
+        let v = self.arg(name).cloned().unwrap_or(Value::Null);
+        serde_json::from_value(v).map_err(|e| format!("{}: argument {name}: {e}", self.cmd))
+    }
+
+    /// Who sent it, and its pid.
+    pub fn peer(&self) -> Option<(Peer, u32)> {
+        ipc::peer(self.client)
+    }
+
+    /// Replies later, from any thread. Return `Handled::Later` after taking it.
+    pub fn later(&self) -> Responder {
+        Responder { main: cx().main.clone(), client: self.client, id: self.id.clone(), sent: false }
+    }
+}
+
+/// A reply that comes later. Dropping it unanswered replies with an error, so the caller never hangs.
+pub struct Responder {
+    main: Main,
+    client: ClientId,
+    id: Value,
+    sent: bool,
+}
+
+impl Responder {
+    pub fn send(mut self, result: Result<Value, String>) {
+        self.sent = true;
+        let (client, id) = (self.client, std::mem::take(&mut self.id));
+        if self.main.is_main_thread() {
+            ipc::reply(client, &id, result);
+        } else {
+            self.main.post(move || ipc::reply(client, &id, result));
+        }
+    }
+
+    pub fn ok(self, value: Value) {
+        self.send(Ok(value))
+    }
+
+    pub fn err(self, error: impl Into<String>) {
+        self.send(Err(error.into()))
+    }
+}
+
+impl Drop for Responder {
+    fn drop(&mut self) {
+        if !self.sent {
+            let (client, id) = (self.client, std::mem::take(&mut self.id));
+            let error = Err("the command was dropped without a reply".to_string());
+            if self.main.is_main_thread() {
+                ipc::reply(client, &id, error);
+            } else {
+                self.main.post(move || ipc::reply(client, &id, error));
+            }
+        }
+    }
+}
+
+/// The areas of the policy the daemon runs (§15): the UI skips its own code for these. Each flag is
+/// its work package's `OWNED` constant; Stage 1 has none.
+pub fn owns() -> Vec<&'static str> {
+    use crate::policy;
+    [
+        ("settings", policy::settings::OWNED),
+        ("plan", policy::plan::OWNED),
+        ("placement", policy::placement::OWNED),
+        ("dial", policy::dial::OWNED),
+        ("tray", policy::tray::OWNED),
+        ("hotkeys", policy::actions::OWNED),
+        ("screen", policy::screen::OWNED),
+        ("agent", policy::agent::OWNED),
+        ("autoeq", policy::autoeq::OWNED),
+    ]
+    .into_iter()
+    .filter(|(_, owned)| *owned)
+    .map(|(area, _)| area)
+    .collect()
+}
+
+/// One line from `client`. Returns the request id and the reply, or `None` when a `Responder` answers.
+pub fn dispatch_line(client: ClientId, line: &[u8]) -> Option<(Value, Result<Value, String>)> {
+    let msg: Value = match serde_json::from_slice(line) {
+        Ok(v) => v,
+        Err(e) => return Some((Value::Null, Err(format!("not JSON: {e}")))),
+    };
+    let id = msg.get("id").cloned().unwrap_or(Value::Null);
+    let Some(cmd) = msg.get("cmd").and_then(Value::as_str) else {
+        return Some((id, Err("no cmd".into())));
+    };
+    let args = msg.get("args").unwrap_or(&Value::Null);
+    let call = Call::new(cmd, args, client, &id);
+    match dispatch(&call) {
+        Handled::Now(r) => Some((id, r)),
+        Handled::Later => None,
+        Handled::NotMine => Some((id, Err(format!("unknown command: {cmd}")))),
+    }
+}
+
+/// Asks the core, then every handler file in turn.
+pub fn dispatch(call: &Call) -> Handled {
+    type Handler = fn(&Call) -> Handled;
+    const HANDLERS: [Handler; 13] = [
+        core,
+        engine::handle,
+        defaults::handle,
+        setup::handle,
+        apps::handle,
+        mic::handle,
+        headset::handle,
+        input::handle,
+        desktop::handle,
+        agent::handle,
+        info::handle,
+        settings::handle,
+        spatial::handle,
+    ];
+    for h in HANDLERS {
+        match h(call) {
+            Handled::NotMine => continue,
+            done => return done,
+        }
+    }
+    Handled::NotMine
+}
+
+/// `hello` and `quit`.
+fn core(call: &Call) -> Handled {
+    match call.cmd {
+        "hello" => hello(call).into(),
+        "quit" => {
+            cx().exit(ExitReason::Quit);
+            Handled::Now(Ok(Value::Null))
+        }
+        _ => Handled::NotMine,
+    }
+}
+
+fn hello(call: &Call) -> Result<Value, String> {
+    let peer = match call.arg("client").and_then(Value::as_str) {
+        Some("ui") => Peer::Ui,
+        Some("ctl") | None => Peer::Ctl,
+        Some(other) => return Err(format!("hello: unknown client kind {other:?}")),
+    };
+    if let Err(first) = ipc::set_peer(call.client, peer) {
+        // One window: the second launch raises the first (with the launcher's activation token).
+        let token = call.arg("token").cloned().unwrap_or(Value::Null);
+        let page = call.arg("page").cloned().unwrap_or(Value::Null);
+        ipc::send_event(first, "raise", &json!({ "token": token, "page": page }));
+        return Err("already-open".into());
+    }
+    let cx = cx();
+    Ok(json!({
+        "protocol": PROTOCOL,
+        "platform": "linux",
+        "instance": cx.instance.as_str(),
+        "version": crate::VERSION,
+        "commit": crate::COMMIT,
+        "owns": owns(),
+        "virtualMic": true,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_found_by_rust_or_tauri_name() {
+        assert_eq!(camel("after_eq"), "afterEq");
+        assert_eq!(camel("sample_rate_hz"), "sampleRateHz");
+        assert_eq!(camel("id"), "id");
+        let args = json!({ "afterEq": true, "id": "x", "gone": null, "both_ways": 1, "bothWays": 2 });
+        let id = json!(1);
+        let call = Call::new("channel_spectrum", &args, 1, &id);
+        assert_eq!(call.arg("after_eq"), Some(&json!(true)));
+        assert_eq!(call.arg("id"), Some(&json!("x")));
+        assert_eq!(call.arg("gone"), None);
+        assert_eq!(call.arg("both_ways"), Some(&json!(1)), "the exact name wins");
+        assert_eq!(call.get::<bool>("after_eq"), Ok(true));
+        assert_eq!(call.get::<Option<u32>>("missing"), Ok(None));
+        assert!(call.get::<u32>("missing").unwrap_err().contains("argument missing"));
+        let none = Value::Null;
+        assert_eq!(Call::new("x", &none, 1, &id).arg("a"), None);
+    }
+
+    #[test]
+    fn stage_one_owns_nothing() {
+        assert!(owns().is_empty());
+    }
+
+    #[test]
+    fn bad_lines_get_error_replies() {
+        let (id, r) = dispatch_line(1, b"{oops").unwrap();
+        assert_eq!(id, Value::Null);
+        assert!(r.unwrap_err().starts_with("not JSON"));
+        let (id, r) = dispatch_line(1, br#"{"id":7,"args":{}}"#).unwrap();
+        assert_eq!((id, r), (json!(7), Err("no cmd".to_string())));
+    }
+}

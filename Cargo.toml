@@ -19,3 +19,21 @@ windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com
 
 [target.'cfg(windows)'.dev-dependencies]
 wasapi = "0.24.0"
+
+# The Linux daemon is a second member; `cargo test --lib` and every other bare command at the root still
+# build only this package (default-members). The Tauri shell keeps its own workspace and lock.
+# The root package is a member without being listed: listing "." would make every path below the root
+# an explicit member, and cargo would then ignore `exclude`.
+[workspace]
+members = ["linux/freeseriesd"]
+default-members = ["."]
+exclude = ["app/src-tauri"]
+
+# Release builds for packaging (PKGBUILD). `release` itself, and with it the Windows build, is unchanged.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+debug = false
