@@ -1,3 +1,4 @@
+pub mod chain;
 pub mod default_output;
 pub mod engine;
 pub mod headset;

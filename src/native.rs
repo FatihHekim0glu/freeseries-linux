@@ -7,8 +7,8 @@
 
 #![allow(unsafe_op_in_unsafe_fn)] // whole functions are unsafe here, block by block would say nothing more
 
-use crate::engine::{AudioBackend, ChannelDsp, DeviceInfo, Dsp, Mix};
-use crate::eq::{Eq, Limiter};
+use crate::chain::{os_gain, ChannelChain, OutputChain, MAIN};
+use crate::engine::{AudioBackend, DeviceInfo, Dsp, Mix};
 use crate::wasapi::{join_pro_audio, Cushion, Feed, Tuning, CUSHION_MS, SETTLED_AFTER_MS, SILENT_AFTER_MS};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -31,8 +31,6 @@ const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 pub(crate) const CAPTURE_BUFFER_HNS: i64 = 2_000_000;
 /// We keep two 10 ms periods in the device: a wake later than that found it empty.
 const LATE_WAKE_MS: f64 = 20.0;
-/// The channel whose device is the Windows default.
-const MAIN: &str = "main";
 
 pub struct Native;
 
@@ -148,8 +146,9 @@ struct Capture {
     client: IAudioClient,
     reader: IAudioCaptureClient,
     in_ch: usize,
-    eq: Eq,
-    dsp: Arc<ChannelDsp>,
+    /// The channel's EQ and volumes (`chain.rs`). It ramps from the Windows volume last applied
+    /// when that changes, instead of clicking.
+    chain: ChannelChain,
     feed: Feed,
     scratch: Vec<f32>,
     last_packet_ms: Arc<AtomicU64>,
@@ -161,8 +160,6 @@ struct Capture {
     /// The channel device's own volume and mute in Windows. Loopback hands us the sound before
     /// Windows applies them, so muting "FreeSeries Main" or turning it down did nothing until we did.
     windows_volume: Option<IAudioEndpointVolume>,
-    /// The Windows volume last applied, to ramp from on a change instead of clicking.
-    heard: f32,
 }
 
 /// The gain Windows would apply for this endpoint: 0 when muted or at the bottom of the slider.
@@ -171,15 +168,6 @@ unsafe fn windows_gain(v: &IAudioEndpointVolume) -> f32 {
         return 0.0;
     }
     v.GetMasterVolumeLevel().map_or(1.0, |db| 10f32.powf(db / 20.0))
-}
-
-/// Scales interleaved `samples`, moving from `from` to `to` across them so a change never clicks.
-pub(crate) fn ramp(samples: &mut [f32], frame: usize, from: f32, to: f32) {
-    let frames = (samples.len() / frame).max(1) as f32;
-    for (i, f) in samples.chunks_mut(frame).enumerate() {
-        let g = from + (to - from) * (i + 1) as f32 / frames;
-        f.iter_mut().for_each(|x| *x *= g);
-    }
 }
 
 /// A stream opening or closing on an idle FreeSeries device (a notification sound, a Discord call
@@ -212,8 +200,8 @@ struct Running {
     out_ch: usize,
     rate: u32,
     captures: Vec<Capture>,
-    master: Eq,
-    limiter: Limiter,
+    /// The output's EQ and the limiter (`chain.rs`).
+    output: OutputChain,
     tuning: Tuning,
 }
 
@@ -248,11 +236,10 @@ unsafe fn start(mix: &Mix, dsp: &Arc<Dsp>) -> Result<Running, String> {
         let awake = keep_awake(&from).map_err(|e| log::warn!("channel {}: not kept awake, a sound starting on it may stall audio: {e}", source.channel)).ok();
         let windows_volume = from.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).map_err(|e| log::warn!("channel {}: Windows' volume for it is not followed: {e}", source.channel)).ok();
         captures.push(Capture {
-            heard: windows_volume.as_ref().map_or(1.0, |v| windows_gain(v)),
+            chain: ChannelChain::new(channel, rate, out_ch, windows_volume.as_ref().map_or(1.0, |v| windows_gain(v))),
             windows_volume,
             awake,
             channel: source.channel.clone(),
-            eq: Eq::new(&channel.eq.get(), rate as f64, out_ch),
             feed: Feed::new(queue, last_packet_ms.clone()),
             last_packet_ms,
             woke_ms: 0,
@@ -260,7 +247,6 @@ unsafe fn start(mix: &Mix, dsp: &Arc<Dsp>) -> Result<Running, String> {
             client,
             reader,
             in_ch: input.channels,
-            dsp: channel,
             scratch: Vec::new(),
         });
         let room = captures.last().and_then(|c: &Capture| c.client.GetBufferSize().ok()).unwrap_or(0) as usize * 1000 / rate as usize;
@@ -279,21 +265,21 @@ unsafe fn start(mix: &Mix, dsp: &Arc<Dsp>) -> Result<Running, String> {
     render.SetEventHandle(event).map_err(|e| e.to_string())?;
     let writer: IAudioRenderClient = render.GetService().map_err(|e| e.to_string())?;
     let out_size = render.GetBufferSize().map_err(|e| e.to_string())?;
-    let master = Eq::new(&dsp.eq.get(), rate as f64, out_ch);
+    let output = OutputChain::new(dsp, rate, out_ch);
     let tuning = Tuning { cushion: ms(CUSHION_MS), slack: ms(2), frame: out_ch, per_ms: ms(1) };
     for c in &captures {
         c.client.Start().map_err(|e| e.to_string())?;
     }
     render.Start().map_err(|e| e.to_string())?;
-    Ok(Running { render, writer, event, out_size, out_ch, rate, captures, master, limiter: Limiter::new(rate as f64), tuning })
+    Ok(Running { render, writer, event, out_size, out_ch, rate, captures, output, tuning })
 }
 
 /// Drains everything the device has for this channel into its queue.
 /// `master` is Main's Windows volume. Main is the Windows default, so it is what the volume keys,
 /// the taskbar slider and mute move, and they are expected to move everything you hear.
-unsafe fn drain(c: &mut Capture, dsp: &Dsp, out_ch: usize, now_ms: u64, wake_gap_ms: f64, max_queued: usize, master: f32, rate: f32) -> windows::core::Result<()> {
+unsafe fn drain(c: &mut Capture, dsp: &Dsp, out_ch: usize, now_ms: u64, wake_gap_ms: f64, max_queued: usize, master: f32) -> windows::core::Result<()> {
     let own = c.windows_volume.as_ref().map_or(1.0, |v| windows_gain(v));
-    let windows = if c.channel == MAIN { own } else { own * master };
+    let windows = os_gain(&c.channel, own, master);
     loop {
         if c.reader.GetNextPacketSize()? == 0 {
             return Ok(());
@@ -313,33 +299,12 @@ unsafe fn drain(c: &mut Capture, dsp: &Dsp, out_ch: usize, now_ms: u64, wake_gap
         c.next_position = position + got as u64;
         let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0;
         let samples = std::slice::from_raw_parts(data as *const f32, got as usize * c.in_ch);
-        if let Some(preset) = c.dsp.eq.take_changed() {
-            c.eq.retune(&preset);
-        }
         c.scratch.clear();
         for frame in samples.chunks_exact(c.in_ch) {
             // Channel mismatch keeps front L/R; a spatial endpoint always hands us stereo.
             c.scratch.extend((0..out_ch).map(|ch| if silent { 0.0 } else { frame[ch.min(c.in_ch - 1)] }));
         }
-        let analysing = dsp.analysing();
-        if analysing {
-            c.dsp.tap(false, &c.scratch, out_ch, rate);
-        }
-        if !dsp.bypassed() {
-            if c.eq.is_loud() != dsp.loud() {
-                c.eq.set_loud(dsp.loud());
-            }
-            c.eq.process(&mut c.scratch);
-        }
-        if analysing {
-            c.dsp.tap(true, &c.scratch, out_ch, rate);
-        }
-        let volume = c.dsp.volume();
-        if volume != 1.0 || windows != 1.0 || c.heard != windows {
-            ramp(&mut c.scratch, out_ch, c.heard * volume, windows * volume);
-            c.heard = windows;
-        }
-        c.dsp.meter.feed(&c.scratch);
+        c.chain.process(dsp, &mut c.scratch, windows);
         {
             let mut q = c.feed.queue.lock().unwrap();
             q.extend(c.scratch.iter());
@@ -383,7 +348,7 @@ unsafe fn run(mut s: Running, dsp: &Arc<Dsp>, stop: &AtomicBool) -> Result<(), S
         }
         // ponytail: Main is assumed to be the Windows default (FreeSeries makes it so); follow the actual default if users move it.
         let master = s.captures.iter().find(|c| c.channel == MAIN).and_then(|c| c.windows_volume.as_ref()).map_or(1.0, |v| windows_gain(v));
-        if let Some(e) = s.captures.iter_mut().find_map(|c| drain(c, dsp, s.out_ch, now_ms, gap_ms, max_queued, master, s.rate as f32).err().map(|e| format!("{} capture: {e}", c.channel))) {
+        if let Some(e) = s.captures.iter_mut().find_map(|c| drain(c, dsp, s.out_ch, now_ms, gap_ms, max_queued, master).err().map(|e| format!("{} capture: {e}", c.channel))) {
             break Err(e);
         }
 
@@ -423,19 +388,7 @@ unsafe fn run(mut s: Running, dsp: &Arc<Dsp>, stop: &AtomicBool) -> Result<(), S
             }
             late = (0, 0.0);
         }
-        dsp.probe_into(data, s.out_ch, s.rate as f32);
-        if let Some(preset) = dsp.eq.take_changed() {
-            s.master.retune(&preset);
-        }
-        if !dsp.bypassed() {
-            if s.master.is_loud() != dsp.loud() {
-                s.master.set_loud(dsp.loud());
-            }
-            s.master.process(data);
-            s.limiter.process(data, s.out_ch);
-        }
-        dsp.meter.feed(data);
-        dsp.tap(data, s.out_ch, s.rate as f32);
+        s.output.process(dsp, data);
         if let Err(e) = s.writer.ReleaseBuffer(space, 0) {
             break Err(format!("output: {e}"));
         }
@@ -446,19 +399,4 @@ unsafe fn run(mut s: Running, dsp: &Arc<Dsp>, stop: &AtomicBool) -> Result<(), S
     }
     let _ = CloseHandle(s.event);
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ramp;
-
-    #[test]
-    fn a_volume_change_ramps_across_the_packet_and_ends_on_the_new_level() {
-        let mut s = vec![1.0f32; 8]; // 4 stereo frames
-        ramp(&mut s, 2, 1.0, 0.0);
-        assert_eq!(s, [0.75, 0.75, 0.5, 0.5, 0.25, 0.25, 0.0, 0.0]);
-        let mut s = vec![1.0f32; 4];
-        ramp(&mut s, 2, 0.5, 0.5);
-        assert_eq!(s, [0.5; 4]);
-    }
 }

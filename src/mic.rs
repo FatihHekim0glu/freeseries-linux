@@ -2,19 +2,19 @@
 //! so that every app can pick the cable's output as its microphone. Same shape as `native.rs`,
 //! pointed the other way: one thread, paced by the cable's render event, draining the mic's
 //! capture on every wake. Noise suppression is RNNoise (`nnnoiseless`), 10 ms frames.
+//!
+//! The cleaning itself is `Voice`, which every platform shares: Windows' thread hands it whole
+//! 10 ms frames, the Linux engine's real-time callback whatever quantum the graph runs at.
 
 #![allow(unsafe_op_in_unsafe_fn)]
-// Until the Linux engine takes over Voice (WP03), the Windows-only run loop is the sole user of these.
-#![cfg_attr(not(windows), allow(dead_code))]
 
 use crate::engine::{PeakMeter, PresetCell};
 #[cfg(windows)]
 use crate::engine::DeviceInfo;
-#[cfg(windows)]
-use crate::eq::{self, Eq};
+use crate::eq::{self, Eq, Preset};
 #[cfg(windows)]
 use crate::native::{at_rate, device, enumerator, format_of, CAPTURE_BUFFER_HNS, ID_PREFIX};
-use crate::spectrum::Tap;
+use crate::spectrum::LazyTap;
 #[cfg(windows)]
 use crate::wasapi::{join_pro_audio, Feed, Tuning};
 use nnnoiseless::DenoiseState;
@@ -41,10 +41,11 @@ use windows::Win32::System::Com::{CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREAD
 #[cfg(windows)]
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
-const FRAME: usize = DenoiseState::FRAME_SIZE; // 480 samples, 10 ms at 48 kHz
-const RNNOISE_RATE: u32 = 48000;
+pub const FRAME: usize = DenoiseState::FRAME_SIZE; // 480 samples, 10 ms at 48 kHz
+/// The only rate RNNoise knows. At any other, `Voice` leaves it out.
+pub const RNNOISE_RATE: u32 = 48000;
 /// Samples RNNoise's output lags its input: one frame, its overlap-add window (see the test).
-const RNNOISE_DELAY: usize = 480;
+pub const RNNOISE_DELAY: usize = 480;
 /// "Hear yourself" plays the cleaned-up voice on the user's own output. Its buffer is kept this
 /// far ahead (three 10 ms periods); more than this much voice waiting for it is dropped.
 #[cfg(windows)]
@@ -65,14 +66,17 @@ pub struct Settings {
     gain: AtomicU32,
     pub eq: PresetCell,
     pub meter: PeakMeter,
-    /// The analyser (an agent's `listen_mic`) only costs anything while someone is looking.
+    /// The analyser (an agent's `listen_mic`) only costs anything while someone is looking: its
+    /// tap holds its ring (32 KiB) only while it is on.
     analysing: AtomicBool,
-    tap: Mutex<Tap>,
+    tap: LazyTap,
+    /// Held while the analyser is switched, so the flag and the tap never disagree.
+    switching: Mutex<()>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { strength: AtomicU32::new(1f32.to_bits()), gain: AtomicU32::new(1f32.to_bits()), eq: PresetCell::default(), meter: PeakMeter::default(), analysing: AtomicBool::new(false), tap: Mutex::new(Tap::default()) }
+        Settings { strength: AtomicU32::new(1f32.to_bits()), gain: AtomicU32::new(1f32.to_bits()), eq: PresetCell::default(), meter: PeakMeter::default(), analysing: AtomicBool::new(false), tap: LazyTap::default(), switching: Mutex::new(()) }
     }
 }
 
@@ -81,7 +85,8 @@ impl Settings {
         self.strength.store(strength.clamp(0.0, 1.0).to_bits(), Relaxed);
     }
 
-    fn strength(&self) -> f32 {
+    /// 0 means RNNoise is not used at all: on Linux, its state is then freed.
+    pub fn strength(&self) -> f32 {
         f32::from_bits(self.strength.load(Relaxed))
     }
 
@@ -94,26 +99,36 @@ impl Settings {
         f32::from_bits(self.gain.load(Relaxed))
     }
 
+    /// Allocates the analyser's ring before it is switched on, and frees it after it is switched
+    /// off. Not for the audio thread.
     pub fn set_analysing(&self, on: bool) {
+        let _switching = self.switching.lock().unwrap();
+        if on {
+            self.tap.set_on(true);
+        }
         self.analysing.store(on, Relaxed);
+        if !on {
+            self.tap.set_on(false);
+        }
     }
 
     /// dBFS per log-spaced band of the voice as it leaves (noise removed, EQ applied), or `None` while the analyser is off.
     pub fn spectrum(&self, bands: usize) -> Option<Vec<f32>> {
-        self.analysing.load(Relaxed).then(|| self.tap.lock().unwrap().spectrum(bands))
+        if !self.analysing.load(Relaxed) {
+            return None;
+        }
+        self.tap.spectrum(bands)
     }
 
-    /// For the mic thread. Never blocks: a frame that arrives while the UI reads is skipped.
+    /// For the mic thread. Never blocks and never allocates: a frame that arrives while the UI
+    /// reads is skipped.
     fn tap(&self, mono: &[f32], rate: u32) {
         if self.analysing.load(Relaxed) {
-            if let Ok(mut tap) = self.tap.try_lock() {
-                tap.push(mono, 1, rate as f32);
-            }
+            self.tap.push(mono, 1, rate as f32);
         }
     }
 }
 
-/// The mic stream ends when this is dropped.
 /// Turns the voice down further in the pauses, where RNNoise leaves a floor of residue and lets
 /// keyboard and mouse clicks through (its voice detector does not call them voice). Opens at once
 /// on voice, stays open `HOLD` after it so the gaps between words are left alone, then eases down.
@@ -147,6 +162,191 @@ impl Gate {
     }
 }
 
+impl Default for Gate {
+    fn default() -> Gate {
+        Gate::new()
+    }
+}
+
+/// RNNoise's state, boxed: allocate and free it off the audio thread.
+pub type Denoiser = Box<DenoiseState<'static>>;
+
+/// What `Voice::process` holds back is never more than two frames (see there).
+const OUT_CAP: usize = 2 * FRAME;
+
+/// The voice's processing, 10 ms frame by 10 ms frame: RNNoise at the strength's share, with the
+/// raw voice added back for the rest (delayed to line up with it), the gate, the volume, the mic
+/// EQ and the limiter, then the meter and the analyser.
+///
+/// Every platform runs this: Windows hands `frame` whole frames, the Linux engine's real-time
+/// callback hands `process` whatever quantum the graph runs at. Neither ever allocates, blocks on
+/// a lock (only `try_lock`) or logs, provided that the mic EQ has at most `eq::MAX_BANDS` bands and
+/// `warm_up` ran on the calling thread before the first frame with RNNoise. The one syscall the
+/// audio thread can make is a non-blocking futex wake: when the UI thread waits for the preset's
+/// or the analyser's lock just as the audio thread lets go of it.
+pub struct Voice {
+    rate: u32,
+    /// `None` on Linux while the strength is 0, which frees its memory. Always there on Windows.
+    denoiser: Option<Denoiser>,
+    gate: Gate,
+    eq: Eq,
+    /// Where a changed preset is copied (`PresetCell::take_changed_into`); room for `eq::MAX_BANDS`.
+    preset: Preset,
+    strength: f32,
+    gain: f32,
+    clean: [f32; FRAME],
+    scaled: [f32; FRAME],
+    /// The raw voice, lined up with RNNoise's output: a ring of `RNNOISE_DELAY` samples.
+    dry: [f32; RNNOISE_DELAY],
+    dry_at: usize,
+    /// For `process`: the frame being filled, and what is ready to go out (a ring).
+    input: [f32; FRAME],
+    filled: usize,
+    out: [f32; OUT_CAP],
+    out_at: usize,
+    out_len: usize,
+}
+
+impl Voice {
+    /// Not for the audio thread: allocates. `denoiser` may be `None`, which plays as strength 0.
+    pub fn new(settings: &Settings, rate: u32, denoiser: Option<Denoiser>) -> Box<Voice> {
+        Box::new(Voice {
+            rate,
+            denoiser,
+            gate: Gate::new(),
+            eq: Eq::new(&settings.eq.get(), rate as f64, 1),
+            preset: Preset { preamp_db: 0.0, bands: Vec::with_capacity(eq::MAX_BANDS) },
+            strength: settings.strength(),
+            gain: settings.gain(),
+            clean: [0.0; FRAME],
+            scaled: [0.0; FRAME],
+            dry: [0.0; RNNOISE_DELAY],
+            dry_at: 0,
+            input: [0.0; FRAME],
+            filled: 0,
+            out: [0.0; OUT_CAP],
+            out_at: 0,
+            out_len: FRAME, // a frame of silence first: the constant delay `process` adds
+        })
+    }
+
+    /// Swaps RNNoise's state in or out: only a pointer moves, so this is fine on the audio thread.
+    /// Free what comes out off it.
+    pub fn swap_denoiser(&mut self, other: &mut Option<Denoiser>) {
+        std::mem::swap(&mut self.denoiser, other);
+    }
+
+    pub fn has_denoiser(&self) -> bool {
+        self.denoiser.is_some()
+    }
+
+    /// Picks up the strength, the volume and a changed EQ. Once per wake or callback.
+    pub fn update(&mut self, settings: &Settings) {
+        self.strength = settings.strength();
+        self.gain = settings.gain();
+        if settings.eq.take_changed_into(&mut self.preset) {
+            self.eq.retune(&self.preset);
+        }
+    }
+
+    /// One whole frame of the mic, mono; returns it cleaned up.
+    pub fn frame(&mut self, frame: &[f32], settings: &Settings) -> &[f32; FRAME] {
+        self.input.copy_from_slice(frame);
+        self.run(settings);
+        &self.clean
+    }
+
+    /// `self.input` through everything, into `self.clean`.
+    fn run(&mut self, settings: &Settings) {
+        let frame = &self.input;
+        let strength = self.strength;
+        match self.denoiser.as_mut() {
+            // RNNoise only knows 48 kHz: at another rate the volume, the EQ and the limiter still run.
+            Some(denoiser) if strength > 0.0 && self.rate == RNNOISE_RATE => {
+                // RNNoise counts in 16-bit units.
+                for (s, x) in self.scaled.iter_mut().zip(frame) {
+                    *s = x * 32767.0;
+                }
+                let voice = denoiser.process_frame(&mut self.clean, &self.scaled);
+                for (c, &x) in self.clean.iter_mut().zip(frame) {
+                    let raw = self.dry[self.dry_at];
+                    self.dry[self.dry_at] = x;
+                    self.dry_at = if self.dry_at + 1 == RNNOISE_DELAY { 0 } else { self.dry_at + 1 };
+                    *c = raw + strength * (*c / 32767.0 - raw);
+                }
+                self.gate.process(&mut self.clean, voice, strength);
+            }
+            _ => self.clean.copy_from_slice(frame),
+        }
+        if self.gain != 1.0 {
+            let gain = self.gain;
+            self.clean.iter_mut().for_each(|x| *x *= gain);
+        }
+        self.eq.process(&mut self.clean);
+        eq::limit(&mut self.clean);
+        settings.meter.feed(&self.clean);
+        settings.tap(&self.clean, self.rate);
+    }
+
+    /// For a real-time callback of any size: `output.len()` samples in (from `input`, which has at
+    /// least as many; `None` is silence) and as many out, each `FRAME` samples after it went in
+    /// and cleaned up exactly as `frame` would. Picks up the settings first, like `update`.
+    ///
+    /// What waits to go out never runs dry and never outgrows `OUT_CAP`: after a chunk it holds
+    /// `FRAME - (n mod FRAME)` samples (n = all samples so far), so 1 to `FRAME`; the chunk that
+    /// completes a frame adds `FRAME` before it takes its own, at most `2 * FRAME`. A chunk never
+    /// crosses a frame's end.
+    pub fn process(&mut self, settings: &Settings, input: Option<&[f32]>, output: &mut [f32]) {
+        self.update(settings);
+        let n = output.len();
+        let mut done = 0;
+        while done < n {
+            let c = (n - done).min(FRAME - self.filled);
+            let to = &mut self.input[self.filled..self.filled + c];
+            match input {
+                Some(x) => to.copy_from_slice(&x[done..done + c]),
+                None => to.fill(0.0),
+            }
+            self.filled += c;
+            if self.filled == FRAME {
+                self.filled = 0;
+                self.run(settings);
+                let mut w = (self.out_at + self.out_len) % OUT_CAP;
+                for &x in self.clean.iter() {
+                    self.out[w] = x;
+                    w = if w + 1 == OUT_CAP { 0 } else { w + 1 };
+                }
+                self.out_len += FRAME;
+            }
+            for y in output[done..done + c].iter_mut() {
+                *y = self.out[self.out_at];
+                self.out_at = if self.out_at + 1 == OUT_CAP { 0 } else { self.out_at + 1 };
+            }
+            self.out_len -= c;
+            done += c;
+        }
+    }
+}
+
+/// RNNoise plans its FFTs (nnnoiseless 0.5, through easyfft) in thread-local caches that the first
+/// frame on each thread allocates. Run this once on the audio thread before its first frame, with a
+/// throwaway `scratch` allocated and freed elsewhere, and that first frame allocates nothing.
+pub fn warm_up(scratch: &mut DenoiseState<'static>) {
+    let mut out = [0f32; FRAME];
+    let mut noise = [0f32; FRAME];
+    let mut seed = 0x2545_f491u32;
+    for x in noise.iter_mut() {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        *x = (seed as f32 / u32::MAX as f32 - 0.5) * 2000.0;
+    }
+    for _ in 0..3 {
+        scratch.process_frame(&mut out, &noise);
+    }
+}
+
+/// The mic stream ends when this is dropped.
 pub struct Session {
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -335,12 +535,7 @@ unsafe fn run(s: Running, settings: &Settings, stop: &AtomicBool) -> Result<(), 
     // queue on its own, the cable came up 10 ms short, the mic was stretched back, every 10-30 s).
     let mut least_lead = usize::MAX;
     let mut pending: Vec<f32> = Vec::with_capacity(FRAME * 4); // mono, waiting for a whole RNNoise frame
-    let mut denoiser = DenoiseState::new();
-    let mut gate = Gate::new();
-    let mut clean = [0f32; FRAME];
-    let mut scaled = [0f32; FRAME];
-    let mut dry: VecDeque<f32> = std::iter::repeat_n(0.0, RNNOISE_DELAY).collect(); // the raw voice, lined up with RNNoise's output
-    let mut eq = Eq::new(&settings.eq.get(), s.rate as f64, 1);
+    let mut voice = Voice::new(settings, s.rate, Some(DenoiseState::new()));
     let mut monitor_q: Vec<f32> = Vec::new(); // mono, waiting for the monitor
     // Evidence for a voice that sounds wrong, once a second: packets the mic reported losing, and
     // wakes that found the cable's buffer empty (it played silence to Discord until this write).
@@ -380,39 +575,15 @@ unsafe fn run(s: Running, settings: &Settings, stop: &AtomicBool) -> Result<(), 
                 break 'session Err(format!("mic: {e}"));
             }
         }
-        // Whole frames through RNNoise (it counts in 16-bit units), the strength's share of the raw
-        // voice added back (delayed to line up), the mic EQ, then out to every cable channel.
-        let (strength, gain) = (settings.strength(), settings.gain());
-        if let Some(preset) = settings.eq.take_changed() {
-            eq.retune(&preset);
-        }
+        // Whole frames through the voice's processing (`Voice`), then out to every cable channel.
+        voice.update(settings);
         let mut q = queue.lock().unwrap();
         let mut taken = 0;
         for frame in pending.chunks_exact(FRAME) {
-            if strength > 0.0 {
-                for (s, x) in scaled.iter_mut().zip(frame) {
-                    *s = x * 32767.0;
-                }
-                let voice = denoiser.process_frame(&mut clean, &scaled);
-                for (c, &x) in clean.iter_mut().zip(frame) {
-                    dry.push_back(x);
-                    let raw = dry.pop_front().unwrap_or(0.0);
-                    *c = raw + strength * (*c / 32767.0 - raw);
-                }
-                gate.process(&mut clean, voice, strength);
-            } else {
-                clean.copy_from_slice(frame);
-            }
-            if gain != 1.0 {
-                clean.iter_mut().for_each(|x| *x *= gain);
-            }
-            eq.process(&mut clean);
-            eq::limit(&mut clean);
-            settings.meter.feed(&clean);
-            settings.tap(&clean, s.rate);
+            let clean = voice.frame(frame, settings);
             q.extend(clean.iter().flat_map(|&x| std::iter::repeat_n(x, s.out_ch)));
             if s.monitor.is_some() {
-                monitor_q.extend_from_slice(&clean);
+                monitor_q.extend_from_slice(clean);
             }
             taken += FRAME;
         }
@@ -520,6 +691,7 @@ unsafe fn play_back(m: &Monitor, voice: &mut Vec<f32>) {
     }
 }
 
+#[cfg(any(windows, test))]
 #[derive(Debug, PartialEq)]
 enum Steer {
     Hold,
@@ -533,6 +705,7 @@ enum Steer {
 }
 
 /// What to do with the least lead (cable buffer plus queue, frames) seen over a second.
+#[cfg(any(windows, test))]
 fn steer(least_lead: usize, ahead: usize, slack: usize, period: usize) -> Steer {
     if least_lead + slack < ahead {
         Steer::Stretch(ahead - least_lead)
@@ -548,6 +721,8 @@ fn steer(least_lead: usize, ahead: usize, slack: usize, period: usize) -> Steer 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::counting::counted;
+    use std::collections::VecDeque;
 
     #[test]
     fn the_gate_leaves_voice_alone_and_closes_in_pauses() {
@@ -611,5 +786,344 @@ mod tests {
         // The band gains and the pitch filter pull the peak a couple of samples off the structural delay.
         println!("rnnoise delay: {} samples (correlation {:.3e})", best.0, best.1);
         assert!((best.0 as i64 - RNNOISE_DELAY as i64).abs() <= 4, "lag {} is not near {RNNOISE_DELAY}", best.0);
+    }
+
+    /// A test voice: harmonics at 210 Hz, switching on and off, over a little white noise.
+    fn test_signal(n: usize) -> Vec<f32> {
+        let mut seed = 1u32;
+        (0..n)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed as f32 / u32::MAX as f32 - 0.5) * 0.02;
+                let t = i as f32 / RNNOISE_RATE as f32;
+                let on = (i / (FRAME * 25)) % 2 == 1;
+                let voice = if on { (1..6).map(|h| (2.0 * std::f32::consts::PI * 210.0 * h as f32 * t).sin() / h as f32).sum::<f32>() * 0.25 } else { 0.0 };
+                voice + noise
+            })
+            .collect()
+    }
+
+    fn eq_preset(gain_db: f64) -> Preset {
+        Preset { preamp_db: -1.0, bands: vec![eq::Band { kind: eq::Kind::Peak, fc: 1000.0, gain_db, q: 1.0 }, eq::Band { kind: eq::Kind::HighShelf, fc: 6000.0, gain_db: 3.0, q: 0.7 }] }
+    }
+
+    /// What the UI changes at a wake (a wake is three frames).
+    type Wake = (usize, Box<dyn Fn(&Settings)>);
+
+    /// A frozen copy of the Windows loop before `Voice` existed (src/mic.rs at 8a617c6, the state
+    /// set up at lines 337-343 and the per-wake block at 385-413), without the cable's queue and
+    /// the monitor, which do not change the voice. A wake hands it three frames. Only change:
+    /// `chunks_exact(FRAME)` is spelled `as_chunks::<FRAME>()`, the same frames.
+    fn frozen_windows(input: &[f32], settings: &Settings, wakes: &[Wake]) -> Vec<f32> {
+        let rate = RNNOISE_RATE;
+        let mut denoiser = DenoiseState::new();
+        let mut gate = Gate::new();
+        let mut clean = [0f32; FRAME];
+        let mut scaled = [0f32; FRAME];
+        let mut dry: VecDeque<f32> = std::iter::repeat_n(0.0, RNNOISE_DELAY).collect();
+        let mut eq = Eq::new(&settings.eq.get(), rate as f64, 1);
+        let mut out = Vec::new();
+        for (w, chunk) in input.chunks(FRAME * 3).enumerate() {
+            for (at, f) in wakes {
+                if *at == w {
+                    f(settings);
+                }
+            }
+            let (strength, gain) = (settings.strength(), settings.gain());
+            if let Some(preset) = settings.eq.take_changed() {
+                eq.retune(&preset);
+            }
+            for frame in chunk.as_chunks::<FRAME>().0 {
+                if strength > 0.0 {
+                    for (s, x) in scaled.iter_mut().zip(frame) {
+                        *s = x * 32767.0;
+                    }
+                    let voice = denoiser.process_frame(&mut clean, &scaled);
+                    for (c, &x) in clean.iter_mut().zip(frame) {
+                        dry.push_back(x);
+                        let raw = dry.pop_front().unwrap_or(0.0);
+                        *c = raw + strength * (*c / 32767.0 - raw);
+                    }
+                    gate.process(&mut clean, voice, strength);
+                } else {
+                    clean.copy_from_slice(frame);
+                }
+                if gain != 1.0 {
+                    clean.iter_mut().for_each(|x| *x *= gain);
+                }
+                eq.process(&mut clean);
+                eq::limit(&mut clean);
+                settings.meter.feed(&clean);
+                settings.tap(&clean, rate);
+                out.extend_from_slice(&clean);
+            }
+        }
+        out
+    }
+
+    /// What the UI changes, and at which wake.
+    fn wakes() -> Vec<Wake> {
+        vec![
+            (0, Box::new(|s: &Settings| {
+                s.set_strength(1.0);
+                s.set_volume_db(4.0);
+                s.eq.set(eq_preset(6.0));
+            })),
+            (20, Box::new(|s: &Settings| s.set_strength(0.5))),
+            (35, Box::new(|s: &Settings| {
+                s.eq.set(eq_preset(-6.0));
+                s.set_volume_db(-3.0);
+            })),
+            (50, Box::new(|s: &Settings| s.set_strength(0.0))),
+            (60, Box::new(|s: &Settings| s.set_strength(1.0))),
+        ]
+    }
+
+    /// The Windows loop, now `Voice::update` once per wake and `Voice::frame` per frame, sounds
+    /// exactly as it did: through strength, volume and EQ changes, and strength 0 and back.
+    #[test]
+    fn voice_is_bit_identical_to_the_windows_loop() {
+        let input = test_signal(FRAME * 3 * 80);
+        let old = Settings::default();
+        let golden = frozen_windows(&input, &old, &wakes());
+        let settings = Settings::default();
+        let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
+        let mut out = Vec::new();
+        let w = wakes();
+        for (i, chunk) in input.chunks(FRAME * 3).enumerate() {
+            for (at, f) in &w {
+                if *at == i {
+                    f(&settings);
+                }
+            }
+            voice.update(&settings);
+            for frame in chunk.as_chunks::<FRAME>().0 {
+                out.extend_from_slice(voice.frame(frame, &settings));
+            }
+        }
+        assert_eq!(out.len(), golden.len());
+        let first_diff = out.iter().zip(&golden).position(|(a, b)| a.to_bits() != b.to_bits());
+        assert_eq!(first_diff, None, "Voice differs from the frozen Windows loop");
+        let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert_eq!((settings.meter.take(), old.meter.take()), (peak, peak), "the meter reads what leaves");
+    }
+
+    /// Any quantum the graph runs at gives the frame-wise result, exactly `FRAME` samples later:
+    /// 128, 256, 480 and 1024, and odd ones.
+    #[test]
+    fn any_quantum_equals_framewise_processing_480_later() {
+        let input = test_signal(FRAME * 200);
+        let reference = {
+            let settings = Settings::default();
+            settings.eq.set(eq_preset(6.0));
+            let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
+            voice.update(&settings);
+            let mut out = vec![0f32; FRAME];
+            for frame in input.as_chunks::<FRAME>().0 {
+                out.extend_from_slice(voice.frame(frame, &settings));
+            }
+            out
+        };
+        for quantum in [128usize, 256, 480, 1024, 1, 479, 481, 8192] {
+            let settings = Settings::default();
+            settings.eq.set(eq_preset(6.0));
+            let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
+            let mut out = vec![0f32; input.len()];
+            for (i, o) in input.chunks(quantum).zip(out.chunks_mut(quantum)) {
+                voice.process(&settings, Some(i), o);
+            }
+            let same = out.iter().zip(&reference).all(|(a, b)| a.to_bits() == b.to_bits());
+            assert!(same, "quantum {quantum}: differs from frame-wise processing delayed by {FRAME}");
+        }
+    }
+
+    /// `process` picks up the strength, the volume and the EQ once per callback, exactly as
+    /// frame-wise processing does when it calls `update` before the frames that complete in that
+    /// callback. Without this, a `process` that never looked at the settings passed every test.
+    #[test]
+    fn process_picks_up_setting_changes_once_per_callback() {
+        let input = test_signal(FRAME * 3 * 80);
+        // Sample positions at which the UI changes something (the golden test's wakes).
+        let at = |w: usize| w * FRAME * 3;
+        for quantum in [480usize, 1024, 256, 1440] {
+            let online = {
+                let settings = Settings::default();
+                let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
+                let (w, mut next) = (wakes(), 0);
+                let mut out = vec![0f32; input.len()];
+                for (k, (i, o)) in input.chunks(quantum).zip(out.chunks_mut(quantum)).enumerate() {
+                    while next < w.len() && at(w[next].0) <= k * quantum {
+                        (w[next].1)(&settings);
+                        next += 1;
+                    }
+                    voice.process(&settings, Some(i), o);
+                }
+                out
+            };
+            let framewise = {
+                let settings = Settings::default();
+                let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
+                let (w, mut next) = (wakes(), 0);
+                let mut out = vec![0f32; FRAME];
+                for (j, frame) in input.as_chunks::<FRAME>().0.iter().enumerate() {
+                    let callback = ((j + 1) * FRAME - 1) / quantum; // the callback in which frame j completes
+                    while next < w.len() && at(w[next].0) <= callback * quantum {
+                        (w[next].1)(&settings);
+                        next += 1;
+                    }
+                    voice.update(&settings);
+                    out.extend_from_slice(voice.frame(frame, &settings));
+                }
+                out
+            };
+            let first_diff = online.iter().zip(&framewise).position(|(a, b)| a.to_bits() != b.to_bits());
+            assert_eq!(first_diff, None, "quantum {quantum}: process() missed or mistimed a setting change");
+        }
+    }
+
+    /// At strength 0, flat, at 0 dB and under the limiter's knee, the voice is the mic `FRAME` later.
+    #[test]
+    fn strength_zero_is_gain_eq_limit_delayed_exactly_480() {
+        let settings = Settings::default();
+        settings.set_strength(0.0);
+        let mut voice = Voice::new(&settings, RNNOISE_RATE, None);
+        let input = test_signal(FRAME * 20);
+        let mut out = vec![0f32; input.len()];
+        for (i, o) in input.chunks(1024).zip(out.chunks_mut(1024)) {
+            voice.process(&settings, Some(i), o);
+        }
+        assert!(out[..FRAME].iter().all(|&x| x == 0.0));
+        assert!(out[FRAME..].iter().zip(&input).all(|(a, b)| a.to_bits() == b.to_bits()), "flat EQ, 0 dB, under the knee: identity");
+    }
+
+    /// At a graph rate RNNoise does not know, the voice is not denoised, but the volume still applies.
+    #[test]
+    fn rnnoise_sits_out_another_rate() {
+        let settings = Settings::default();
+        settings.set_volume_db(-6.0);
+        let mut voice = Voice::new(&settings, 44_100, Some(DenoiseState::new()));
+        let input = test_signal(FRAME * 4);
+        let mut out = vec![0f32; input.len()];
+        voice.process(&settings, Some(&input), &mut out);
+        let gain = 10f32.powf(-6.0 / 20.0);
+        assert!(out[FRAME..].iter().zip(&input).all(|(a, b)| a.to_bits() == (b * gain).to_bits()));
+    }
+
+    /// The analyser's ring exists only while it is on, and it hears the voice as it leaves.
+    #[test]
+    fn the_mic_analyser_holds_no_memory_while_off() {
+        let (settings, made) = counted(Settings::default);
+        assert!(made.bytes < 1024, "{made:?}");
+        assert_eq!(settings.spectrum(64), None);
+        let ((), on) = counted(|| settings.set_analysing(true));
+        assert!(on.bytes >= 8192 * 4, "{on:?}");
+        let mut voice = Voice::new(&settings, RNNOISE_RATE, None);
+        let input = test_signal(FRAME * 4);
+        let mut out = vec![0f32; input.len()];
+        voice.process(&settings, Some(&input), &mut out);
+        assert!(settings.spectrum(64).is_some_and(|bands| bands.iter().any(|&db| db > -120.0)));
+        let ((), off) = counted(|| settings.set_analysing(false));
+        assert!(off.freed_bytes >= 8192 * 4 && off.bytes == 0, "{off:?}");
+        assert_eq!(settings.spectrum(64), None);
+    }
+
+    fn on_fresh_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+        std::thread::spawn(f).join().unwrap()
+    }
+
+    fn bands(n: usize, gain_db: f64) -> Preset {
+        Preset { preamp_db: -3.0, bands: (0..n).map(|i| eq::Band { kind: eq::Kind::Peak, fc: 40.0 * 1.2f64.powi(i as i32), gain_db, q: 1.2 }).collect() }
+    }
+
+    /// Why `warm_up` exists: RNNoise's FFTs are planned in thread-local caches that the first
+    /// frame on a thread allocates. After that, nothing, not even for a second state.
+    #[test]
+    fn the_first_rnnoise_frame_on_a_thread_allocates_then_never_again() {
+        let (first, later) = on_fresh_thread(|| {
+            let mut d = DenoiseState::new();
+            let input: Vec<f32> = test_signal(FRAME).iter().map(|x| x * 32767.0).collect();
+            let mut out = [0f32; FRAME];
+            let (_, first) = counted(|| d.process_frame(&mut out, &input));
+            let (_, later) = counted(|| {
+                for _ in 0..200 {
+                    d.process_frame(&mut out, &input);
+                }
+            });
+            let mut d2 = DenoiseState::new();
+            let (_, second_state) = counted(|| d2.process_frame(&mut out, &input));
+            (first.allocs, later.allocs + later.frees + second_state.allocs + second_state.frees)
+        });
+        assert!(first > 0, "expected RNNoise's lazy thread-local allocation on first use");
+        assert_eq!(later, 0);
+    }
+
+    /// The real-time contract: after `warm_up` on the thread, `process` never allocates or frees,
+    /// at any quantum, with silent (`None`) callbacks, while the strength, the volume, the EQ (up
+    /// to `MAX_BANDS` bands) and the analyser change.
+    #[test]
+    fn voice_process_never_allocates_after_warm_up() {
+        let (counts, callbacks) = on_fresh_thread(|| {
+            let settings = Settings::default();
+            settings.eq.set(bands(10, 3.0));
+            let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
+            let mut scratch = DenoiseState::new();
+            warm_up(&mut scratch);
+            drop(scratch);
+            let input = test_signal(8192);
+            let mut out = vec![0f32; 8192];
+            let mut total = crate::engine::counting::Counts::default();
+            let mut callbacks = 0;
+            for (step, quantum) in [128usize, 256, 480, 1024, 8192, 1, 479, 481, 32, 2048].iter().cycle().take(400).enumerate() {
+                // The UI's side, outside the count.
+                match step % 9 {
+                    0 => settings.eq.set(bands(eq::MAX_BANDS, -2.0)),
+                    1 => settings.set_strength(0.5),
+                    2 => settings.set_volume_db(6.0),
+                    3 => settings.set_analysing(true),
+                    4 => settings.eq.set(bands(1, 4.0)),
+                    5 => settings.set_strength(0.0),
+                    6 => settings.set_strength(1.0),
+                    7 => settings.set_analysing(false),
+                    _ => settings.eq.set(bands(10, 3.0)),
+                }
+                let silent = step % 13 == 0;
+                let ((), counts) = counted(|| voice.process(&settings, if silent { None } else { Some(&input[..*quantum]) }, &mut out[..*quantum]));
+                total += counts;
+                callbacks += 1;
+            }
+            (total, callbacks)
+        });
+        assert_eq!(callbacks, 400);
+        assert_eq!((counts.allocs, counts.frees), (0, 0), "{counts:?}");
+    }
+
+    /// The hazard `warm_up` removes, measured: without it, the first callback with RNNoise allocates.
+    #[test]
+    fn without_warm_up_the_first_callback_allocates() {
+        let allocs = on_fresh_thread(|| {
+            let settings = Settings::default();
+            let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
+            let input = test_signal(1024);
+            let mut out = vec![0f32; 1024];
+            counted(|| voice.process(&settings, Some(&input), &mut out)).1.allocs
+        });
+        assert!(allocs > 0);
+    }
+
+    /// Handing RNNoise's state in and out moves a pointer; it is freed wherever the caller drops it.
+    #[test]
+    fn swapping_the_denoiser_does_not_allocate_or_free() {
+        let counts = on_fresh_thread(|| {
+            let settings = Settings::default();
+            let mut voice = Voice::new(&settings, RNNOISE_RATE, None);
+            let mut slot: Option<Denoiser> = Some(DenoiseState::new());
+            let ((), mut counts) = counted(|| voice.swap_denoiser(&mut slot));
+            assert!(voice.has_denoiser() && slot.is_none());
+            let ((), back) = counted(|| voice.swap_denoiser(&mut slot));
+            assert!(!voice.has_denoiser() && slot.is_some());
+            counts += back;
+            counts
+        });
+        assert_eq!((counts.allocs, counts.frees), (0, 0));
     }
 }
