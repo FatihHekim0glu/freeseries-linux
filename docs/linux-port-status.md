@@ -273,3 +273,108 @@ No `freeseriesd` binary exists yet. A scratch harness measured the engine alone:
 - **WP11 (`follow.rs`):** register with `engine.on_status(...)`, then read `engine.status()` once for the initial state; the listener hears only later transitions. It runs on the `engine` thread, so post to the main loop (for example with `pw_loop_signal_event`) instead of doing D-Bus or PipeWire work inside it.
 - **WP18 (UI):** `list_outputs` JSON gains an optional `"role"` field with exactly `"main"`, `"media"`, `"chat"`, `"mic"` or `"micFeed"`. It is absent on Windows, where the bytes are unchanged. `usb` is never sent.
 - **Scratch space:** `/tmp` (and with it the session scratchpad) is a **12 GB tmpfs, so it uses RAM**. It filled to 100 % during this gate, mostly with scratch cargo target dirs from earlier agents: about 2.1 GB each in `appwin` and `app-target`, 1.1 GB in `fresh-resolve`. Put scratch `CARGO_TARGET_DIR`s on the home disk (for example under `~/.cache/`), not in the scratchpad, and delete them when done. The integrator removed only its own dirs; the others were left in place because other agents may still use them.
+
+---
+
+## Wave 3: WP04 (2026-12-19)
+
+**Gate: green, with one BLOCKED item:** the Windows CI dispatch, which needs a push and the user's approval. Wave 3 has four work packages (WP03, WP04, WP06, WP18). Their integrators merge one at a time under the merge lock, and this section covers WP04 only. Toolchain: cargo, rustc and clippy 1.100.1.
+
+### What landed
+
+- **WP04** (merge `51c6878`; commits `4c8c91c`, `d9aa066`): the headset hooks in `src/headset.rs`. They are adopted from the verified pre-work (`prework/hid-headset/patches/wp04-headset-hooks.patch`), plus the review fixes.
+  - `pub type Interrupter = Arc<dyn Fn() + Send + Sync>`.
+  - `HidTransport` gains two default methods:
+    - `interrupter(&self) -> Option<Interrupter>`, default `None`;
+    - `idle(&mut self, stop: &AtomicBool)`, whose default is today's `sleep_unless_stopped(stop, POLL)`.
+  - `set`, `draw`, `release_display`, `set_dial` (only when the wanted value changes) and `stop` call the interrupter.
+  - With an interrupter, `converse` reads with a deadline from `due_in(asked, dial_said)`. That is the nearer of the next status question (`POLL`, 2 s) and, while the dial is ours, the next `REASSERT` (30 s). Without an interrupter it reads for `LISTEN` (100 ms), as before.
+  - `pub fn interface_number(&str) -> Option<u8>`: `"mi_04&col01"` gives 4.
+  - `Presence::is_on` goes by `DeviceInfo.usb`:
+    - `Some(ids)` matches the model's vendor and products;
+    - `Some((0, 0))` never matches, so that output is always on;
+    - `None` falls back to the name match.
+  - The `headset` thread stack is 128 KiB, `#[cfg(not(windows))]`.
+  - 4 new tests: `interface_numbers_from_windows_collection_names`, `with_an_interrupter_it_sleeps_until_due_and_wakes_at_once`, `due_in_picks_the_nearest_deadline` and `presence_by_usb_id_then_by_name`.
+- **Review.** The verdict on `4c8c91c` was "changes-required" with minor findings. `d9aa066` addresses all of them, and the integrator checked each one in the merged code:
+  - Test gap: the interrupter test now also checks the POLL wake, and `due_in` has its own unit test, which covers REASSERT.
+  - Orders lock: `converse` binds the orders vector before its loop, so the mutex is no longer held through paced sends.
+  - Windows reopen spin: a back-off when there is no interrupter (deviation 2).
+  - Wakeup rate: decided (deviation 1).
+- **No merge conflicts and no integrator fix commit.** `wp/WP04` already sat on `8a617c6`, so the rebase was a no-op.
+  - Only `src/headset.rs` changed (`git diff --stat 8a617c6 51c6878`: 1 file, +204/−9).
+  - `Cargo.toml`, `Cargo.lock` and `app/` are unchanged, and every cargo run used `--locked`.
+  - The `wp/WP04` branch and its worktree are removed.
+
+### Gate results on the merged tree (`51c6878`)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Linux `cargo build --release --locked --lib --bins` | PASS | rc 0, 0 warnings after a forced recompile. |
+| Linux `cargo test --release --locked --lib` | PASS | `test result: ok. 31 passed; 0 failed`: wave 2's 27 plus the 4 new headset tests. Debug `cargo test --locked --lib` also gives 31 passed, and so does `--test-threads=1`. |
+| Flakiness of the timing tests | PASS | The release test binary's headset tests ran 20 times in a row at load average 23 (other integrators' builds plus the app check below): 20/20. The full suite ran 5 rounds of 4 parallel copies at load 25: 20/20. The 5 ms wake bound held every time. |
+| Linux clippy (`--lib --bins`, `--lib --bins --tests`) | PASS | Same warnings as wave 2. lib has 4: engine.rs:475/485, mic.rs:108/131. lib-test adds 3 `chunks_exact`, at mic.rs:602 and probe.rs:138/147. None is in `src/headset.rs`. |
+| Windows guard: `cargo check --release --locked --lib --target x86_64-pc-windows-gnu` | PASS | rc 0, 0 warnings. `--lib --bins --tests --examples` gives rc 0, with only the upstream `fundamental` warning in `examples/lowlat.rs`. |
+| Windows clippy | PASS | lib 8, bin 1, lib-test adds 4: identical to wave 2. None is in `src/headset.rs`. |
+| Windows guard: `git diff master -- examples/ app/src-tauri/tauri.conf.json .github/workflows/build.yml` | PASS | 0 lines. `git diff --check 8a617c6 51c6878` is clean. |
+| `app/src-tauri` for Windows, checked locally (optional under §5.3) | PASS | Run on a `git archive 51c6878` copy with the wave-1 workaround. The first check fails in tauri-build as expected; after the symlink, `cargo check --locked --target x86_64-pc-windows-gnu --all-targets` gives rc 0 and 0 warnings, and `cargo clippy --all-targets` gives rc 0 and 0 warnings. A `-W clippy::pedantic` run reports warnings in the app's `src/lib.rs`, `agent.rs`, `autostart.rs`, `setup.rs`, `main.rs` and `build.rs`. That shows the app crate is really checked, and it uses `freeseries::headset::{Headset, Usb}`, against the new `headset.rs`. `cargo metadata --offline` gives rc 0. |
+| `cargo tree --target x86_64-unknown-linux-gnu -e normal` | PASS | Still only `log`, `nnnoiseless` and `serde`. |
+| UI check (`npm ci && npm run check`) | N/A | `app/` is untouched in this merge. |
+| WP04: the existing headset test passes | PASS | `headset::tests::follows_a_headset_and_hands_the_dial_back ... ok`. |
+| WP04: with an interrupter, converse sleeps until the next POLL or REASSERT deadline and wakes within 5 ms on set, draw or stop | PASS | `with_an_interrupter_it_sleeps_until_due_and_wakes_at_once`: at most 1 read in 1.5 s while online, and the second status question within [POLL, POLL + 100 ms). set, draw, dial and stop each reach the link in under 5 ms, and stop returns in under 50 ms. `due_in_picks_the_nearest_deadline` covers REASSERT: said 29 s ago, it is due in 1 s or less. Integrator mutants on a scratch copy: with an hour instead of POLL in `due_in`, both tests fail; with the `nudge()` removed from `set()`, the interrupter test fails. |
+| WP04: Presence for `Some(model)`, `Some((0,0))` and `None` | PASS | `presence_by_usb_id_then_by_name`. |
+| WP04: `interface_number("mi_04&col01") == Some(4)` | PASS | `interface_numbers_from_windows_collection_names`: `mi_04&col01` → 4, `mi_0a` → 10, `""` and `col01` → None, and the Nova Pro's own table entry → 4. |
+| WP04: Windows guard | PASS | See the Windows rows above. |
+| Reopen back-off without an interrupter (review finding; no repo test) | PASS (scratch) | A scratch test on a copy uses a transport with no interrupter and a link that fails every call. It gets 2 opens in 3.1 s, and `stop` takes 4.4 ms. With the back-off removed: 40,298,070 opens in 3.1 s. The scratch test is not in the repo. |
+| Windows CI dispatch | **BLOCKED** | `gh workflow run build.yml --ref linux-port` needs a push and the user's approval. Nothing was pushed. |
+
+### Measurements
+
+No `freeseriesd` binary exists yet (WP06 is not merged), so `tools/budget.sh` was not run. Instead, the pre-work harness `prework/hid-headset/proto/examples/measure.rs` was rebuilt against the merged `src/headset.rs`, with the pre-work `hid.rs`, a fixture tree and a mock station. Nothing opened a real hidraw node. Run: 10 s absent, then 20 s present.
+
+| | Merged WP04 | Pre-work numbers |
+|---|---|---|
+| `headset` thread wakeups, no device | 0 in 10 s | 0 in 60 s |
+| `headset` thread wakeups, station present | 19 in 20 s (**0.95/s**) | 18 in 20 s (0.90/s) |
+| Plugged → first status decoded | 59 ms (50 ms of it is the pace) | 61–74 ms |
+| `set()` → bytes at the station | median 0.069 ms, max 19 ms (load average about 10) | median 0.05–0.06 ms, max 3.7 ms |
+| `draw()` → first and second strip | 0.14 ms | 0.06–0.08 ms |
+| `stop()` → first byte / returns | 0.12 ms / 150.7 ms (3 commands × 50 ms pace) | 0.05 ms / 150–167 ms |
+| Test process VmRSS, before start → end | 2712 → 3104 kB, 2 threads | 2744 → 3080 kB |
+| `holders()` scan of live /proc | median 3.5 ms (502 processes) | 7.6–10.6 ms |
+
+### Deviations from the plan
+
+1. **Headset present costs about 1 wakeup/s, not 0.5/s (§10, §13).** WP04 decided to keep the shared `send()` as it is. It sleeps the 50 ms pace after every command, including the lone status question, so each 2 s status cycle costs two wakeups. Measured: 0.90/s (pre-work) and 0.95/s (merged, mock).
+   - Pacing by time since the last write might reach about 0.5/s. The gain cannot be measured without hardware, though, and on a real station waiting for the reply may cost a wakeup anyway (reasoned, not measured).
+   - **The `wakeups.headset` budget for WP13 and WP26 is therefore ≤ 1/s while a station is present**, and 0 while absent.
+   - The plan file itself was not edited.
+2. **Reopen back-off in the shared loop; upstream has none.** This applies when the transport has no interrupter (Windows, hidapi) and `converse` fails within `POLL` (2 s) of opening. The watcher then publishes the default state and sleeps `POLL` before it opens again. It sleeps in `sleep_unless_stopped`, so `stop` still ends the wait within 100 ms. Upstream reopens at once, so a station that opens but fails every write would re-enumerate hidapi in a spin. Linux has an interrupter, so this path does not apply there; `hid.rs` has its own `REOPEN` back-off (WP13). This is a small Windows behaviour change and should go upstream with the hooks.
+3. **The orders lock is no longer held across paced sends.** Windows behaves the same, except that `set`, `draw` and `release_display` no longer block for up to N × 50 ms while the watcher sends a batch. This is upstream-first.
+4. **§5.2's `HidLink::interrupter()` is `HidTransport::interrupter()`, plus `HidTransport::idle()`** (PLAN-CORRECTIONS, hid-headset 1). The interrupter also ends `idle()`, so `stop()` and `set_dial()` work while no link exists.
+5. **`due_in` is an addition the plan does not name:** a private pure function, split out so the deadline logic is unit-tested.
+
+### BLOCKED items (user action needed)
+
+- **Windows CI dispatch** (`gh workflow run build.yml --ref linux-port`), still pending from waves 1 and 2. It now also covers the 4 new headset tests and the Windows back-off. The tests use only std (mpsc channels with timeouts), but they have not run on a real Windows runner. Needs the user's approval to push.
+- **Hardware** (not a gate item for WP04): no base station is attached. The real reply time, and so the real present-state wakeup rate, is for WP13's live check.
+
+### What later work packages must know
+
+- **WP13 (`hid.rs`, `headset_host.rs`):**
+  - Return one eventfd-backed `Interrupter` from `HidTransport::interrupter()`, shared by `idle()` and every link's `read()`.
+  - `idle()` blocks in `poll()` with no timeout, except during `hid.rs`'s own `REOPEN` back-off.
+  - Without an interrupter, the shared loop falls back to `LISTEN` polling (10 wakeups/s) and to the no-interrupter back-off.
+  - `read()` can be called with `Duration::ZERO` when a deadline is already due (a narrow race). Treat it as a non-blocking poll.
+  - Pick the hidraw node by `interface_number(model.interface)`.
+  - Take `src/headset.rs` from the repo, not `proto/src/headset.rs`. Proto's copy lacks `due_in`, the lock fix and the back-off.
+  - The adoption steps in `prework/hid-headset/NOTES.md` ("How each work package adopts this") otherwise apply unchanged.
+- **WP13, WP22 and WP24 (`on_change` callbacks):** they run on the `headset` thread, whose stack is 128 KiB on Linux. Keep them small: no large stack buffers, no deep recursion.
+- **WP06 and WP09 (`outputs()`):** fill `DeviceInfo.usb` as §6.3 says:
+  - `Some((vid, pid))` from `device.vendor.id`/`device.product.id` for USB devices;
+  - `Some((0, 0))` for Bluetooth and PCI.
+
+  The base station's "offline" then gates only its own USB output, never the headset's Bluetooth sink.
+- **WP13 and WP26 (budgets):** `wakeups.headset` is 0 while absent and ≤ 1/s while present (deviation 1).
+- **WP22:** `set_dial` wakes the watcher only when the wanted value changes, so calling it again with the same value costs nothing.
+- **rustfmt is not a gate for this file.** The upstream `src/headset.rs` was not rustfmt-clean before WP04: 21 hunks at `8a617c6` with default settings, and the repo has no `rustfmt.toml`. The new code follows the file's own style.
