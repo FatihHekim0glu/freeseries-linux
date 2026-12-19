@@ -869,7 +869,7 @@ mod tests {
         let mut spare = Preset { preamp_db: 0.0, bands: Vec::with_capacity(MAX_BANDS) };
         let tone = Tone { hz: 250.0, db: -20.0, reference_db: -25.0 };
         let mut block = vec![0f32; 2 * 256];
-        let (mut total, mut retunes) = (counting::Counts::default(), 0);
+        let (mut total, mut retunes, mut rebuilt) = (counting::Counts::default(), 0, 0);
         for step in 0..400 {
             // The UI's side, which may allocate.
             let n = (step * 7) % (MAX_BANDS + 1);
@@ -884,7 +884,8 @@ mod tests {
             }
             dsp.set_loud(step % 3 == 0);
             block.iter_mut().enumerate().for_each(|(i, s)| *s = 0.4 * ((step * 512 + i) as f32 * 0.03).sin());
-            let at = if step % 50 == 49 { 44_100.0 } else { rate }; // the ear test follows a new rate
+            // The ear test follows a new rate: the tone plays from step % 10 == 4 to 5, so this rebuilds it.
+            let at = if step % 50 == 45 { 44_100.0 } else { rate };
 
             // The audio callback's side.
             let (retuned, counts) = counted(|| {
@@ -918,8 +919,12 @@ mod tests {
             });
             total += counts;
             retunes += retuned;
+            if at != rate {
+                rebuilt += usize::from(dsp.probe.lock().unwrap().1.as_ref().map(Probe::rate) == Some(at));
+            }
         }
         assert_eq!(retunes, 800, "every block picked up both new presets");
+        assert_eq!(rebuilt, 8, "the ear test was rebuilt at 44.1 kHz inside the counted callback");
         assert_eq!(total, counting::Counts::default(), "the audio side allocated or freed");
         assert_eq!(spare, bands(MAX_BANDS - (399 * 7) % (MAX_BANDS + 1), -2.0), "the last preset arrived whole");
 
