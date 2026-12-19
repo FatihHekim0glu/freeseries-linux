@@ -204,6 +204,23 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+/// Removes the temp files `write_atomic` leaves when a writer is killed between create and rename
+/// (`.settings.json.<pid>.tmp`, mode 0600; pre-work policy-settings-tray finding 10). Call once at start,
+/// before the first write: the daemon is the only writer of its instance's files.
+pub fn sweep_temps(path: &Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return };
+    let prefix = format!(".{}.", name.to_string_lossy());
+    let Ok(entries) = fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }) else { return };
+    for e in entries.flatten() {
+        let n = e.file_name();
+        let n = n.to_string_lossy();
+        let pid = n.strip_prefix(&prefix).and_then(|rest| rest.strip_suffix(".tmp"));
+        if pid.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Coalesces bursts of changes into at most one write per `interval` (plan: 500 ms, so 30 patches/s cost
 /// 2 writes/s). Pure bookkeeping: the daemon arms one main-loop timer for `deadline()`; no thread.
 #[derive(Debug)]
@@ -263,6 +280,45 @@ mod tests {
         assert_eq!((Instance::Release.node_name("main"), Instance::Dev.node_name("mic")), ("freeseries.main".into(), "freeseries-dev.mic".into()));
         assert_eq!(settings_path_with(&e, Instance::Dev), Some(dev.settings()));
         assert_eq!(autoeq_index_path_with(&e, Instance::Release), Some(release.autoeq_index()));
+    }
+
+    #[test]
+    fn atomic_writes_are_private_and_leftovers_are_swept() {
+        let dir = std::env::temp_dir().join(format!("fsd-paths-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let file = dir.join("sub").join("settings.json");
+        write_atomic(&file, b"{}").unwrap();
+        write_atomic(&file, b"{\"a\":1}").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"{\"a\":1}");
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(file.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        for leftover in [".settings.json.123.tmp", ".settings.json.9.tmp"] {
+            fs::write(file.with_file_name(leftover), b"secret").unwrap();
+        }
+        fs::write(file.with_file_name(".settings.json.x.tmp"), b"not ours").unwrap();
+        fs::write(file.with_file_name(".state.json.5.tmp"), b"another file's").unwrap();
+        sweep_temps(&file);
+        let mut left: Vec<String> = fs::read_dir(file.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, [".settings.json.x.tmp", ".state.json.5.tmp", "settings.json"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_throttle_writes_at_most_once_per_interval() {
+        let t0 = Instant::now();
+        let mut w = WriteThrottle::new(Duration::from_millis(500));
+        assert_eq!(w.deadline(), None);
+        for i in 0..30 {
+            w.touch(t0 + Duration::from_millis(i * 33));
+        }
+        assert_eq!(w.deadline(), Some(t0 + Duration::from_millis(500)), "the first change of a burst sets the time");
+        assert!(!w.take_due(t0 + Duration::from_millis(499)));
+        assert!(w.take_due(t0 + Duration::from_millis(500)));
+        assert!(!w.take_due(t0 + Duration::from_millis(501)), "once");
+        w.touch(t0 + Duration::from_millis(600));
+        assert!(w.take_pending());
+        assert!(!w.take_pending());
     }
 
     #[test]
