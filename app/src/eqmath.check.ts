@@ -215,7 +215,7 @@ if (detectPlatform("", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15", t
 
 // Windows words: the strings the UI always had, as they read once JSX has folded its line breaks.
 const W = copyTable.windows;
-const wantWindows: Record<string, string> = {
+const wantWindows: Record<string, string | null> = {
   agentGetState: "Channels with their sound (bands, preamp, loudest point) and volume; the output device, its headphone correction and whether Windows spatial sound (Atmos, DTS, Sonic) is on for it and for the FreeSeries device; the connected headset and what FreeSeries set on it; the names of all presets.",
   agentGetMic: "Whether the virtual microphone exists (VB-CABLE) and runs, which microphone feeds it, the noise removal strength and the mic EQ.",
   agentSpatialOn: "on (Atmos, DTS or Windows Sonic: Windows doesn't say which)",
@@ -234,6 +234,11 @@ const wantWindows: Record<string, string> = {
   setupDefaultTitle: "Make it your default output",
   setupDefaultBody: "In Sound settings, under Output, choose the FreeSeries device. This page notices when you've done it.",
   setupDefaultDone: "Windows is playing into FreeSeries",
+  setupInstallButton: "Install",
+  setupDefaultButton: "Open Sound settings",
+  setupDefaultLink: null,
+  doubledFix: "Set Spatial sound to Off for {it}.",
+  doubledLink: "Open Sound settings",
   setupOutputsBody: "Pick your headphones and anything else you listen on. For surround in games, turn spatial sound on for the FreeSeries device and off for your headphones, so it's only applied once. Dolby Atmos and DTS Headphone:X work if you own them; Windows Sonic for Headphones is built in and free.",
   channelPermission: " Windows asks for permission once.",
   channelBusy: "Waiting for Windows…",
@@ -254,13 +259,15 @@ for (const [key, text] of Object.entries(copyTable.linux)) {
   if (/windows|vb-?cable|vb-audio|driver|atmos|sonic|dts|microsoft|restart/i.test(text as string)) throw new Error(`Linux copy mentions a Windows thing: ${key}: ${text}`);
   if (text === (W as Record<string, unknown>)[key] && !/^(setupDefaultTitle)$/.test(key)) throw new Error(`Linux copy not written: ${key}`);
 }
-if (copyTable.linux.micCableButton !== null) throw new Error("there is no cable to get on Linux");
+if (!copyTable.linux.micCableButton || !/create/i.test(copyTable.linux.micCableButton)) throw new Error("the Linux Mic page needs its Create FreeSeries Mic button");
+if (/service/i.test(copyTable.linux.micNeedsCable + copyTable.linux.micCableAfter + copyTable.linux.agentNoMic)) throw new Error("a missing mic is not a dead service");
+if (copyTable.linux.setupDefaultLink === null || copyTable.linux.doubledLink !== null) throw new Error("Linux: make-default button, no Sound-settings spatial link");
 
 // Role-based devices (Linux): the daemon says what is ours; names, even ones that look like a Windows driver, count for nothing.
 const dev = (id: string, name: string, role?: Device["role"]): Device => ({ id, name, channels: 2, sampleRate: 48000, ...(role && { role }) });
 const linuxList = [
   dev("pw:freeseries.chat", "FreeSeries Chat", "chat"),
-  dev("pw:freeseries", "Anything at all", "main"),
+  dev("pw:freeseries.main", "Anything at all", "main"),
   dev("pw:freeseries.media", "FreeSeries Media", "media"),
   dev("pw:freeseries.mic.feed", "x", "micFeed"),
   dev("pw:freeseries.mic", "FreeSeries Mic", "mic"),
@@ -271,7 +278,7 @@ const linuxList = [
 setPlatform("linux");
 const roles = linuxList.map((d) => `${isVirtualDevice(d) ? "V" : "-"}${isCable(d) ? "C" : "-"}${isCableInput(d) ? "I" : "-"}${isCableUnnamed(d) ? "U" : "-"}`).join(" ");
 if (roles !== "V--- V--- V--- -CI- -C-- ---- ---- ----") throw new Error(`role predicates: ${roles}`);
-if (findVirtualDevice(linuxList)?.id !== "pw:freeseries") throw new Error("the main device is the one with the main role");
+if (findVirtualDevice(linuxList)?.id !== "pw:freeseries.main") throw new Error("the main device is the one with the main role");
 if (findVirtualDevice(linuxList.filter((d) => d.role !== "main"))) throw new Error("no main role, no virtual device, whatever the names say");
 const chans = virtualChannels(linuxList).map((c) => `${c.key}:${c.label}`).join(",");
 if (chans !== "main:Game,chat:Chat,media:Media") throw new Error(`channels by role: ${chans}`);
@@ -290,7 +297,46 @@ const mics = await mocks.mockMic().listMics();
 if (!outs.every((d) => d.id.startsWith("pw:")) || !mics.every((d) => d.id.startsWith("pw:"))) throw new Error("Linux ids are pw:<node.name>");
 if (outs.filter(isVirtualDevice).map((d) => d.role).join() !== "main,media" || outs.filter(isCableInput).map((d) => d.role).join() !== "micFeed" || mics.filter(isCable).map((d) => d.role).join() !== "mic") throw new Error(`preview roles: ${JSON.stringify([outs, mics])}`);
 if (outs.some((d) => d.spatial) || /wasapi|fxsound|vb-audio|realtek/i.test(JSON.stringify([outs, mics]))) throw new Error("the Linux preview shows no Windows devices");
-if ((await mocks.mockSetup().defaultOutput()) !== "pw:freeseries" || findVirtualDevice(outs)?.id !== "pw:freeseries") throw new Error("the preview plays into the main device");
+if ((await mocks.mockSetup().defaultOutput()) !== "pw:freeseries.main" || findVirtualDevice(outs)?.id !== "pw:freeseries.main") throw new Error("the preview plays into the main device");
 if (!mocks.mockWindow().startResize) throw new Error("the Linux preview has resize edges");
+
+// Transport: a fake Tauri runtime records what the UI invokes. Windows: the command by name; Linux: rpc(cmd, args).
+const calls: unknown[][] = [];
+const handlers: Record<string, (e: { payload: unknown }) => void> = {};
+(globalThis as Record<string, unknown>).window = globalThis;
+(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+  invoke: async (cmd: string, args?: unknown) => (calls.push([cmd, args]), cmd === "plugin:event|listen" ? 1 : null),
+  transformCallback: (cb: (e: { payload: unknown }) => void) => { const id = Object.keys(handlers).length + 1; handlers[id] = cb; return id; },
+};
+(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+const drive = async () => {
+  const e = await mocks.tauriEngine();
+  await e.listOutputs();
+  await e.setBypass(true);
+  await e.channelSpectrum("main", true, 8);
+  await (await mocks.tauriSetup()).installDevice();
+  await (await mocks.tauriSetup()).makeDefault();
+  await (await mocks.tauriMic()).openCableSite();
+  return calls.splice(0).map((c) => JSON.stringify(c)).join("|");
+};
+setPlatform("windows");
+const wantWin = '["list_outputs",{}]|["set_bypass",{"bypass":true}]|["channel_spectrum",{"channel":"main","afterEq":true,"bands":8}]|["install_device",{}]|["make_default",{}]|["open_cable_site",{}]';
+const gotWin = await drive();
+if (gotWin !== wantWin) throw new Error(`Windows invokes commands by name: ${gotWin}`);
+setPlatform("linux");
+const gotLin = await drive();
+const wantLin = '["rpc",{"cmd":"list_outputs","args":{}}]|["rpc",{"cmd":"set_bypass","args":{"bypass":true}}]|["rpc",{"cmd":"channel_spectrum","args":{"channel":"main","afterEq":true,"bands":8}}]|["rpc",{"cmd":"install_device","args":{}}]|["rpc",{"cmd":"make_default","args":{}}]|["rpc",{"cmd":"install_device","args":{}}]';
+if (gotLin !== wantLin) throw new Error(`Linux wraps every command in rpc: ${gotLin}`);
+// The daemon's log: the listener is registered before log_subscribe; {level,message} and plain strings both arrive.
+const got: string[] = [];
+const un = await (await mocks.tauriLog()).subscribe((en) => got.push(`${en.level}:${en.message}`));
+const order = calls.splice(0).map((c) => (c[0] === "plugin:event|listen" ? "listen" : JSON.stringify(c))).join(",");
+if (order !== 'listen,["rpc",{"cmd":"log_subscribe","args":{}}]') throw new Error(`log: listen first, then log_subscribe: ${order}`);
+const logHandler = Object.values(handlers).pop()!;
+const fire = (payload: unknown) => logHandler({ payload });
+fire({ level: "warn", message: "xrun" }); fire("plain line"); fire({ level: "weird", message: "m" });
+if (got.join("|") !== "warn:xrun|info:plain line|info:m") throw new Error(`log payloads: ${got.join("|")}`);
+void un;
+// ?linux without ?nocable shows the mic; creating it is install_device, and ?nocable starts without it.
 setPlatform("windows");
 console.log("platform ok");

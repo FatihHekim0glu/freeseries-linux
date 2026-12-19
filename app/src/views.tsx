@@ -3,7 +3,7 @@ import type { About, HeadsetFeatures, HeadsetState, AppsApi, AudioApp, AutoEqApi
 import EqGraph from "./EqGraph";
 import { DB_RANGE, F_MAX, F_MIN, clamp, combine, formatDb, formatHz, formatPreset, frequencies, totalGainDb } from "./eqmath";
 import { isCable, isCableInput, isVirtualDevice, shortName } from "./devices";
-import { copy } from "./platform";
+import { copy, platform } from "./platform";
 import { EAR_BANDS, REFERENCE_DB, answer, earPreset, startEar } from "./eartest";
 import type { EarAnswer, EarPoint } from "./eartest";
 import type { NamedPreset, SavedChannel, SavedMic, SavedOutput } from "./store";
@@ -938,10 +938,12 @@ export function Devices(p: {
       {doubled.length > 0 && (
         <p className="notice">
           Spatial sound is also switched on for {doubled.join(" and ")}. Sound that was already made spatial on the FreeSeries device goes
-          through it a second time there, and comes out hollow. Set Spatial sound to Off for {doubled.length === 1 ? "it" : "them"}.
-          <button className="link" onClick={p.setup.openSoundSettings}>
-            Open Sound settings
-          </button>
+          through it a second time there, and comes out hollow. {copy().doubledFix.replace("{it}", doubled.length === 1 ? "it" : "them")}
+          {copy().doubledLink && (
+            <button className="link" onClick={p.setup.openSoundSettings}>
+              {copy().doubledLink}
+            </button>
+          )}
         </p>
       )}
       {p.outputs.length > 1 && (
@@ -1259,7 +1261,7 @@ export function Setup(p: { setup: SetupApi; detected: Device | undefined; hasOut
               <p className="step-state">Installed as {p.detected!.name}</p>
             ) : (
               <button className="button button-primary" onClick={install} disabled={installing}>
-                {installing ? copy().setupInstallBusy : "Install"}
+                {installing ? copy().setupInstallBusy : copy().setupInstallButton}
               </button>
             )}
             {error && <p className="notice">{error}</p>}
@@ -1273,9 +1275,16 @@ export function Setup(p: { setup: SetupApi; detected: Device | undefined; hasOut
             {isDefault ? (
               <p className="step-state">{copy().setupDefaultDone}</p>
             ) : (
-              <button className="button" onClick={() => p.setup.openSoundSettings()} disabled={!installed}>
-                Open Sound settings
-              </button>
+              <>
+                <button className="button" onClick={() => (copy().setupDefaultLink ? p.setup.makeDefault() : p.setup.openSoundSettings()).catch((e) => setError(String(e)))} disabled={!installed}>
+                  {copy().setupDefaultButton}
+                </button>
+                {copy().setupDefaultLink && (
+                  <button className="link" onClick={() => p.setup.openSoundSettings()}>
+                    {copy().setupDefaultLink}
+                  </button>
+                )}
+              </>
             )}
           </>,
         )}
@@ -1311,7 +1320,8 @@ function iconUrl(apps: AppsApi, path: string): Promise<string | null> {
       apps.icon(path).then(
         (icon) => {
           if (!icon) return null;
-          if (icon.url) return icon.url; // Linux: the daemon sends a data URL
+          if (typeof icon === "string") return icon; // Linux: a data URL
+          if (icon.url) return icon.url; // Linux: `{ url }`
           if (!icon.rgba || !icon.width || !icon.height) return null;
           const canvas = Object.assign(document.createElement("canvas"), { width: icon.width, height: icon.height });
           canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(icon.rgba), icon.width, icon.height), 0, 0);
@@ -1798,7 +1808,7 @@ export function Mic(p: {
   level(): Promise<number>;
   onMic(mic: SavedMic): void;
   onRefresh(): void;
-  onCableSite(): void;
+  onCableSite(): void | Promise<void>;
   /** The outgoing voice, for the Mic EQ's analyser. */
   spectrum(): Promise<number[] | null>;
   onAnalysing(on: boolean): void;
@@ -1807,6 +1817,7 @@ export function Mic(p: {
   const missing = p.mic.device !== null && !mics.some((d) => d.id === p.mic.device);
   const running = p.mic.on && p.status.running && !p.status.error;
   const [peak, setPeak] = useState(0);
+  const [creating, setCreating] = useState(false);
   useEffect(() => {
     if (!running) return void setPeak(0);
     const poll = setInterval(() => p.level().then((v) => setPeak((held) => Math.max(v, held * 0.8)), () => {}), 50);
@@ -1815,6 +1826,14 @@ export function Mic(p: {
   const db = Math.max(METER_FLOOR_DB, 20 * Math.log10(Math.max(peak, 1e-6)));
 
   if (!p.cable) {
+    const createMic = () => {
+      if (platform !== "linux") return void p.onCableSite(); // Windows: opens the VB-CABLE site
+      setCreating(true);
+      Promise.resolve(p.onCableSite()).catch(() => {}).finally(() => {
+        setCreating(false);
+        p.onRefresh();
+      });
+    };
     return (
       <div className="page">
         <h2>Virtual microphone</h2>
@@ -1823,8 +1842,8 @@ export function Mic(p: {
         </p>
         <div className="actions">
           {copy().micCableButton && (
-            <button className="button button-primary" onClick={p.onCableSite}>
-              {copy().micCableButton}
+            <button className="button button-primary" onClick={createMic} disabled={creating}>
+              {creating ? copy().channelBusy : copy().micCableButton}
             </button>
           )}
           <button className="button" onClick={p.onRefresh}>

@@ -63,6 +63,8 @@ export interface SetupApi {
   /** Installs the virtual device for one more channel (Media, then Chat). Windows asks for permission. */
   addChannelDevice(): Promise<string[]>;
   openSoundSettings(): Promise<void>;
+  /** Linux: makes the FreeSeries device the default output. */
+  makeDefault(): Promise<void>;
   /** Id of the output Windows plays to by default. */
   defaultOutput(): Promise<string | null>;
 }
@@ -142,6 +144,8 @@ export interface TrayApi {
 /** An app with an audio session. `device` is where it is pinned; null means it follows the Windows default. */
 /** Raw pixels of an app icon: `width * height * 4` RGBA bytes. */
 export interface Icon { width?: number; height?: number; rgba?: number[]; /** Linux: a `data:image/png|svg+xml;base64,…` URL. */ url?: string }
+/** What `app_icon` may return: Windows raw pixels, Linux an `{ url }` object or the data URL itself. */
+export type IconReply = Icon | string
 
 export interface AudioApp { pid: number; name: string; path: string; device: string | null }
 
@@ -151,7 +155,7 @@ export interface AppsApi {
   /** Pins an app to a device; `null` lets it follow the default again. Windows remembers it per app. */
   assign(pid: number, device: string | null): Promise<void>;
   /** The icon Windows shows for that executable, or null. */
-  icon(path: string): Promise<Icon | null>;
+  icon(path: string): Promise<IconReply | null>;
 }
 
 export interface StartupApi {
@@ -196,6 +200,7 @@ export interface MicApi {
   snapshot(): Promise<MicSnapshot>;
   /** Peak of the cleaned-up voice since the last call, linear: 1 is full scale. */
   level(): Promise<number>;
+  /** Windows: opens the VB-CABLE site. Linux: creates the FreeSeries Mic (`install_device`). */
   openCableSite(): Promise<void>;
 }
 
@@ -237,7 +242,7 @@ type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<any>;
  * one command, `rpc(cmd, args)`, that relays to the daemon over its socket; the daemon's commands and
  * events keep the Tauri names, so everything below is the same on both. Events come through `listen`
  * on both. Arguments are passed as given: Tauri turns camelCase into snake_case for Rust, the daemon
- * gets what is sent, so the one multi-word argument (`afterEq`) is sent both ways.
+ * gets what is sent, so the one multi-word argument (`afterEq`) is camelCase on both.
  */
 export async function transport(): Promise<Invoke> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -267,7 +272,7 @@ export async function tauriEngine(): Promise<EngineApi> {
     setLoud: (loud) => invoke("set_loud", { loud }),
     setAnalysing: (on) => invoke("set_analysing", { on }),
     spectrum: (bands) => invoke("spectrum", { bands }),
-    channelSpectrum: (channel, afterEq, bands) => invoke("channel_spectrum", platform === "linux" ? { channel, afterEq, after_eq: afterEq, bands } : { channel, afterEq, bands }),
+    channelSpectrum: (channel, afterEq, bands) => invoke("channel_spectrum", { channel, afterEq, bands }),
     setProbe: (tone) => invoke("set_probe", { tone }),
     levels: () => invoke("levels"),
     parsePreset: (text) => invoke("parse_preset", { text }),
@@ -281,6 +286,7 @@ export async function tauriSetup(): Promise<SetupApi> {
     nameDevice: () => invoke("name_device"),
     addChannelDevice: () => invoke("add_channel_device"),
     openSoundSettings: () => invoke("open_sound_settings"),
+    makeDefault: () => invoke("make_default"),
     defaultOutput: () => invoke("default_output"),
   };
 }
@@ -385,33 +391,34 @@ export async function tauriWindow(): Promise<WindowApi> {
 }
 
 // Browser preview state. `?fresh` previews a PC where nothing is set up yet.
-const preview = { installed: !location.search.includes("fresh"), isDefault: !location.search.includes("fresh"), media: location.search.includes("media") };
+const preview = { micCreated: !location.search.includes("nocable"), installed: !location.search.includes("fresh"), isDefault: !location.search.includes("fresh"), media: location.search.includes("media") };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** `?linux` preview: what the daemon lists. Its own devices carry a role, the rest do not. `?nocable` leaves out the mic. */
 const linuxOutputs = (): Device[] => [
-  { id: "pw:freeseries", name: "FreeSeries", channels: 2, sampleRate: 48000, role: "main" },
-  ...(preview.media ? [{ id: "pw:freeseries.media", name: "FreeSeries Media", channels: 2, sampleRate: 48000, role: "media" as const }] : []),
+  ...(preview.installed ? [{ id: "pw:freeseries.main", name: "FreeSeries", channels: 2, sampleRate: 48000, role: "main" as const }] : []),
+  ...(preview.installed && preview.media ? [{ id: "pw:freeseries.media", name: "FreeSeries Media", channels: 2, sampleRate: 48000, role: "media" as const }] : []),
   { id: "pw:alsa_output.pci-0000_00_1f.3.analog-stereo", name: "Built-in Audio Analog Stereo", channels: 2, sampleRate: 48000 },
   { id: "pw:alsa_output.pci-0000_01_00.1.hdmi-stereo", name: "Navi 21/23 HDMI/DP Audio Controller Digital Stereo (HDMI)", channels: 2, sampleRate: 48000 },
   { id: "pw:alsa_output.usb-SteelSeries_Arctis_Nova_Pro_Wireless.analog-stereo", name: "Arctis Nova Pro Wireless Analog Stereo", channels: 2, sampleRate: 48000 },
-  ...(location.search.includes("nocable") ? [] : [{ id: "pw:freeseries.mic.feed", name: "FreeSeries Mic Feed", channels: 2, sampleRate: 48000, role: "micFeed" as const }]),
+  ...(!preview.micCreated ? [] : [{ id: "pw:freeseries.mic.feed", name: "FreeSeries Mic Feed", channels: 2, sampleRate: 48000, role: "micFeed" as const }]),
 ];
 
 export const mockSetup = (): SetupApi => ({
   installDevice: async () => {
     await wait(1400);
     preview.installed = true;
-    return ["driver installed", "endpoint: 'Speakers' -> 'FreeSeries'"];
+    return platform === "linux" ? ["created FreeSeries (freeseries.main)"] : ["driver installed", "endpoint: 'Speakers' -> 'FreeSeries'"];
   },
   nameDevice: async () => ["endpoint: 'Speakers' -> 'FreeSeries'"],
   addChannelDevice: async () => {
     await wait(1400);
     preview.media = true;
-    return ["driver installed", "endpoint: 'Speakers' -> 'FreeSeries Media'"];
+    return platform === "linux" ? ["created FreeSeries Media (freeseries.media)"] : ["driver installed", "endpoint: 'Speakers' -> 'FreeSeries Media'"];
   },
+  makeDefault: async () => void (preview.isDefault = true),
   openSoundSettings: async () => void wait(2500).then(() => (preview.isDefault = true)), // "the user" picks it
-  defaultOutput: async () => (platform === "linux" ? "pw:freeseries" : preview.installed && preview.isDefault ? "wasapi:fx" : "wasapi:rtk"),
+  defaultOutput: async () => (platform === "linux" ? (preview.installed && preview.isDefault ? "pw:freeseries.main" : "pw:alsa_output.pci-0000_00_1f.3.analog-stereo") : preview.installed && preview.isDefault ? "wasapi:fx" : "wasapi:rtk"),
 });
 
 /** Browser preview: a fake engine with the devices of a typical setup. */
@@ -569,7 +576,7 @@ export async function tauriMic(): Promise<MicApi> {
     spectrum: (bands) => invoke("mic_spectrum", { bands }),
     snapshot: () => invoke("mic_snapshot"),
     level: () => invoke("mic_level"),
-    openCableSite: () => invoke("open_cable_site"),
+    openCableSite: () => (platform === "linux" ? invoke("install_device").then(() => {}) : invoke("open_cable_site")),
   };
 }
 
@@ -578,7 +585,7 @@ export function mockMic(): MicApi {
   let running = false;
   return {
     listMics: async () => platform === "linux" ? [
-      ...(location.search.includes("nocable") ? [] : [{ id: "pw:freeseries.mic", name: "FreeSeries Mic", channels: 1, sampleRate: 48000, role: "mic" as const }]),
+      ...(!preview.micCreated ? [] : [{ id: "pw:freeseries.mic", name: "FreeSeries Mic", channels: 1, sampleRate: 48000, role: "mic" as const }]),
       { id: "pw:alsa_input.usb-SteelSeries_Arctis_Nova_Pro_Wireless.mono-fallback", name: "Arctis Nova Pro Wireless Mono", channels: 1, sampleRate: 48000 },
       { id: "pw:alsa_input.pci-0000_00_1f.3.analog-stereo", name: "Built-in Audio Analog Stereo", channels: 2, sampleRate: 48000 },
     ] : [
@@ -595,6 +602,10 @@ export function mockMic(): MicApi {
     spectrum: async (bands) => (running ? Array.from({ length: bands }, (_, i) => -70 + 30 * Math.exp(-(((i / bands) * 10 - 4) ** 2) / 4) + 6 * Math.sin(i * 1.3 + performance.now() / 150)) : null),
     snapshot: async () => ({ running, error: null }),
     level: async () => (running ? 0.03 + 0.6 * Math.abs(Math.sin(performance.now() / 300)) * Math.abs(Math.sin(performance.now() / 1700)) : 0),
-    openCableSite: async () => void window.open("https://vb-audio.com/Cable/", "_blank"),
+    openCableSite: async () => {
+      if (platform !== "linux") return void window.open("https://vb-audio.com/Cable/", "_blank");
+      await wait(800);
+      preview.micCreated = true;
+    },
   };
 }
