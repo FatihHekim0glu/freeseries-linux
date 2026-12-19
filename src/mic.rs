@@ -880,7 +880,8 @@ mod tests {
     #[test]
     fn voice_is_bit_identical_to_the_windows_loop() {
         let input = test_signal(FRAME * 3 * 80);
-        let golden = frozen_windows(&input, &Settings::default(), &wakes());
+        let old = Settings::default();
+        let golden = frozen_windows(&input, &old, &wakes());
         let settings = Settings::default();
         let mut voice = Voice::new(&settings, RNNOISE_RATE, Some(DenoiseState::new()));
         let mut out = Vec::new();
@@ -899,6 +900,8 @@ mod tests {
         assert_eq!(out.len(), golden.len());
         let first_diff = out.iter().zip(&golden).position(|(a, b)| a.to_bits() != b.to_bits());
         assert_eq!(first_diff, None, "Voice differs from the frozen Windows loop");
+        let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert_eq!((settings.meter.take(), old.meter.take()), (peak, peak), "the meter reads what leaves");
     }
 
     /// Any quantum the graph runs at gives the frame-wise result, exactly `FRAME` samples later:
