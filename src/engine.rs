@@ -10,7 +10,7 @@ use crate::eq::Preset;
 use crate::probe::{Probe, Tone};
 use crate::spectrum::LazyTap;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::AcqRel, Ordering::Relaxed};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -349,13 +349,25 @@ enum Cmd {
     Plan(Option<Plan>),
     Preset(Preset),
     Lost(u64),
+    /// Look at the outputs now instead of at the next `Timing` tick.
+    Poke,
     Quit,
+}
+
+type Listener = Box<dyn FnMut(&Status) + Send>;
+
+/// The status, and who wants to hear when it changes.
+struct Shared {
+    status: Mutex<Status>,
+    listeners: Mutex<Vec<Listener>>,
+    /// A `Cmd::Poke` is on its way: a burst of pokes runs one tick, not one each.
+    poked: AtomicBool,
 }
 
 pub struct Engine {
     cmd: mpsc::Sender<Cmd>,
     pub dsp: Arc<Dsp>,
-    status: Arc<Mutex<Status>>,
+    shared: Arc<Shared>,
 }
 
 impl Engine {
@@ -366,10 +378,11 @@ impl Engine {
     pub fn start_with<B: AudioBackend, P: Presence>(backend: B, presence: P, timing: Timing) -> Engine {
         let (tx, rx) = mpsc::channel();
         let dsp = Arc::new(Dsp::default());
-        let status = Arc::new(Mutex::new(Status::Stopped));
-        let engine = Engine { cmd: tx.clone(), dsp: dsp.clone(), status: status.clone() };
+        let shared = Arc::new(Shared { status: Mutex::new(Status::Stopped), listeners: Mutex::default(), poked: AtomicBool::new(false) });
+        let engine = Engine { cmd: tx.clone(), dsp: dsp.clone(), shared: shared.clone() };
 
-        std::thread::spawn(move || {
+        // Named, so it can be told apart in a profiler or a per-thread wakeup count.
+        let spawned = std::thread::Builder::new().name("engine".into()).spawn(move || {
             let mut plan: Option<Plan> = None;
             // The live session and the id of the output it plays on.
             let mut session: Option<(B::Session, String)> = None;
@@ -432,11 +445,15 @@ impl Engine {
                     }
                     Some(Cmd::Lost(g)) if g == live => session = None,
                     Some(Cmd::Lost(_)) => continue,
+                    Some(Cmd::Poke) => {
+                        // Acquire: whatever changed before a poke this one stands for is seen below.
+                        let _ = shared.poked.swap(false, AcqRel);
+                    }
                     None => {}
                 }
                 let Some(p) = &plan else {
                     session = None;
-                    set_status(&status, Status::Stopped);
+                    set_status(&shared, Status::Stopped);
                     continue;
                 };
 
@@ -468,7 +485,7 @@ impl Engine {
                     }
                 }
                 set_status(
-                    &status,
+                    &shared,
                     match &session {
                         Some((_, active)) => Status::Running { output: active.clone() },
                         None => Status::Reconnecting { error },
@@ -476,6 +493,7 @@ impl Engine {
                 );
             }
         });
+        spawned.expect("failed to spawn the engine thread");
         engine
     }
 
@@ -490,7 +508,23 @@ impl Engine {
     }
 
     pub fn status(&self) -> Status {
-        self.status.lock().unwrap().clone()
+        self.shared.status.lock().unwrap().clone()
+    }
+
+    /// Something about the outputs changed (one appeared or vanished, a headset was switched on or
+    /// off): look now rather than at the next `Timing` tick. Cheap; a burst of pokes runs one look.
+    pub fn poke(&self) {
+        if !self.shared.poked.swap(true, AcqRel) {
+            let _ = self.cmd.send(Cmd::Poke);
+        }
+    }
+
+    /// Calls `listener` with the new status after every change, once per change. It runs on the
+    /// engine thread once the new status is stored, so it may read `status` or send the engine
+    /// commands; it must return quickly and must not call `on_status`. Read `status` after this for
+    /// the current state: the listener only hears what comes next.
+    pub fn on_status(&self, listener: impl FnMut(&Status) + Send + 'static) {
+        self.shared.listeners.lock().unwrap().push(Box::new(listener));
     }
 }
 
@@ -498,15 +532,20 @@ fn sources(plan: &Plan) -> Vec<Source> {
     plan.channels.iter().map(|c| Source { channel: c.id.clone(), from: c.from.clone() }).collect()
 }
 
-/// Logs transitions only, so a device that stays gone doesn't write a line every retry.
-fn set_status(status: &Mutex<Status>, next: Status) {
-    let mut current = status.lock().unwrap();
-    if *current != next {
-        match &next {
-            Status::Reconnecting { error } => log::warn!("audio is down, retrying: {error}"),
-            other => log::info!("engine {other:?}"),
-        }
-        *current = next;
+/// Logs and announces transitions only, so a device that stays gone doesn't write a line every retry.
+fn set_status(shared: &Shared, next: Status) {
+    let mut current = shared.status.lock().unwrap();
+    if *current == next {
+        return;
+    }
+    match &next {
+        Status::Reconnecting { error } => log::warn!("audio is down, retrying: {error}"),
+        other => log::info!("engine {other:?}"),
+    }
+    *current = next.clone();
+    drop(current); // a listener may read the status
+    for listener in shared.listeners.lock().unwrap().iter_mut() {
+        listener(&next);
     }
 }
 
@@ -616,11 +655,19 @@ mod tests {
         opened: Arc<Mutex<Vec<(String, Lost)>>>,
         mixes: Arc<Mutex<Vec<Mix>>>,
         off: Arc<Mutex<HashSet<String>>>,
+        /// Hears every look at the outputs, with the name of the thread that looked.
+        looks: Arc<Mutex<Option<mpsc::Sender<Option<String>>>>>,
+        /// Held by a test to keep a look from finishing.
+        gate: Arc<Mutex<()>>,
     }
 
     impl AudioBackend for Fake {
         type Session = ();
         fn outputs(&self) -> Result<Vec<DeviceInfo>, String> {
+            if let Some(looks) = &*self.looks.lock().unwrap() {
+                let _ = looks.send(std::thread::current().name().map(String::from));
+            }
+            drop(self.gate.lock().unwrap());
             Ok(["headset", "monitor"].map(|id| DeviceInfo { id: id.into(), name: id.into(), channels: 2, sample_rate: 48000, spatial: false }).into())
         }
         fn open(&self, mix: &Mix, _: Arc<Dsp>, on_lost: Lost) -> Result<(), String> {
@@ -753,6 +800,9 @@ mod tests {
         wait_for("a new session after the loss", || fake.opened.lock().unwrap().len() > before);
     }
 
+    /// Nothing ticks on its own for an hour: every look at the outputs below comes from a command.
+    const SLOW: Timing = Timing { retry: Duration::from_secs(3600), watch: Duration::from_secs(3600) };
+
     /// `n` bands of every kind, spread over the audible range.
     fn bands(n: usize, gain_db: f64) -> Preset {
         let kinds = [Kind::Peak, Kind::LowShelf, Kind::HighShelf];
@@ -867,5 +917,83 @@ mod tests {
         let ((), freed) = counted(|| dsp.set_analysing(false));
         assert!(freed.freed_bytes >= 9 * RING_BYTES && freed.bytes == 0, "{freed:?}");
         assert_eq!((dsp.spectrum(64), dsp.channel_spectrum("extra", true, 64)), (None, None));
+    }
+
+    #[test]
+    fn a_poke_looks_at_the_outputs_at_once_on_the_engine_thread() {
+        let fake = Fake::default();
+        let (tx, looks) = mpsc::channel();
+        *fake.looks.lock().unwrap() = Some(tx);
+        let engine = Engine::start_with(fake.clone(), fake.clone(), SLOW);
+        engine.set_plan(Some(plan()));
+        assert_eq!(looks.recv_timeout(Duration::from_secs(3)).unwrap().as_deref(), Some("engine"), "the engine's thread is named");
+        wait_for("running", || engine.status() == running("headset"));
+
+        // The headset is switched off. Nothing looks for an hour, except when poked.
+        fake.off.lock().unwrap().insert("headset".into());
+        assert!(looks.recv_timeout(Duration::from_millis(100)).is_err(), "looked without a poke");
+        let poked = Instant::now();
+        engine.poke();
+        looks.recv_timeout(Duration::from_millis(50)).expect("a poke looks within 50 ms");
+        let took = poked.elapsed();
+        wait_for("moved to the monitor", || engine.status() == running("monitor"));
+        assert!(took <= Duration::from_millis(50), "{took:?}");
+
+        // A burst of pokes while a look is under way: one more look after it, not one each.
+        let gate = fake.gate.lock().unwrap();
+        engine.poke();
+        looks.recv_timeout(Duration::from_secs(3)).expect("the look the burst waits behind");
+        for _ in 0..100 {
+            engine.poke();
+        }
+        drop(gate);
+        looks.recv_timeout(Duration::from_secs(3)).expect("one look for the burst");
+        assert!(looks.recv_timeout(Duration::from_millis(100)).is_err(), "a burst of pokes looked more than once");
+    }
+
+    #[test]
+    fn on_status_hears_each_change_once() {
+        let fake = Fake::default();
+        fake.off.lock().unwrap().insert("monitor".into()); // only the headset
+        fake.results.lock().unwrap().push_back(Err("device busy".into()));
+        let engine = Engine::start_with(fake.clone(), fake.clone(), SLOW);
+        let (tx, heard) = mpsc::channel();
+        let (tx2, heard_too) = mpsc::channel();
+        engine.on_status(move |s| tx.send((s.clone(), std::thread::current().name().map(String::from))).unwrap());
+        engine.on_status(move |s| tx2.send(s.clone()).unwrap());
+        let next = || {
+            let (status, thread) = heard.recv_timeout(Duration::from_secs(3)).expect("a status change");
+            assert_eq!(thread.as_deref(), Some("engine"));
+            assert_eq!(heard_too.recv_timeout(Duration::from_secs(3)).as_ref(), Ok(&status), "every listener hears it");
+            status
+        };
+        let quiet = || {
+            assert!(heard.recv_timeout(Duration::from_millis(100)).is_err(), "heard a change that wasn't one");
+            assert!(heard_too.try_recv().is_err());
+        };
+
+        engine.set_plan(Some(plan()));
+        assert_eq!(next(), Status::Reconnecting { error: "device busy".into() });
+        engine.poke(); // the retry
+        assert_eq!(next(), running("headset"));
+        assert_eq!(engine.status(), running("headset"), "stored before it is announced");
+
+        // Nothing changes: the same plan again, a volume change, looks.
+        engine.set_plan(Some(plan()));
+        let mut quieter = plan();
+        quieter.channels[0].volume = 0.5;
+        engine.set_plan(Some(quieter));
+        engine.poke();
+        quiet();
+
+        fake.off.lock().unwrap().insert("headset".into());
+        engine.poke();
+        assert_eq!(next(), Status::Reconnecting { error: "none of your outputs is available".into() });
+        engine.poke();
+        quiet();
+        engine.set_plan(None);
+        assert_eq!(next(), Status::Stopped);
+        engine.poke();
+        quiet();
     }
 }
