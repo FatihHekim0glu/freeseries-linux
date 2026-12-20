@@ -991,3 +991,17 @@ Applied the verified plan (`prework/mem-trim/TRIM-PLAN.md`): items 1-5 (mmap thr
 - Windows: `Timing::default().absent == retry`, so behaviour is unchanged; `tools/ci-linux.sh windows` passes.
 - Behaviour change: the headset `on_state` poke also makes the engine fail over at once when a headset is switched off during playback (base waited for the 30 s watch; Windows notices within 2 s via `Timing::default`). Reviewer re-measurement on a clean dist build (Private_Dirty): S0 900-904, S1 1576-1584, S2 1796-1800 kB, a little better than the figures above. The S0 limit (940) is tight on purpose.
 - Open: the S1 CPU row (0.5 %) still fails on this loaded host on base and trimmed alike (0.57-0.69 %). The headset-online poke path (`headset_host::on_state` -> `engine.poke()`) is untested on real hidraw hardware. Not built: a safe form of p2, removing rustfft/JSON codecs (page cache), a re-attribution of the remaining heap.
+
+## Memory trim (2026-12-20): merged, gate on linux-port
+
+Merge of wp/TRIM (details in the TRIM section above). Gate (CARGO_TARGET_DIR gate-target): root lib, freeseriesd tests, clippy -D warnings, Windows check and unchanged-files diff all pass; sandbox, one per sandbox, dist profile: 83 of 86 pass. The 3 known non-failures of the code: `soak_eq_edits...` needs the rt-alloc-guard feature (passes with it, reviewer ran 180 s), `pulse_apps_with_one_process_id_stay_separate` needs SANDBOX_PULSE=1 (passes), and `s1_s2_and_analyser` fails only the S1 CPU row (0.61-0.66 % > 0.5 %, same on base).
+
+Before (base 4e9cd55) -> after, dist, sandbox, forced policy areas:
+
+| State | RSS kB | PSS kB | Private_Dirty kB | Pss_Shmem kB |
+|---|---|---|---|---|
+| S0 | 8716-8784 -> 8156 | 4344-4412 -> 3936 | 960-964 -> 916 (limit 940) | 0 -> 0 |
+| S1 | 10964-10976 -> 9932-10124 | 5954-5982 -> 5072-5125 | 2276-2312 -> 1692-1696 (limit 1900) | 290 -> 233 |
+| S2 | 11796-11936 -> 10824 | 6650-6750 -> 5716 | 2564-2600 -> 1972 (limit 2200) | 373 -> 287 |
+
+Threads (3/4/4) and wakeups unchanged; analyser on costs +308 kB and returns to +4 kB. On this machine the S0 limit has only about 24 kB of headroom.
