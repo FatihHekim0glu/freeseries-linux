@@ -444,7 +444,11 @@ impl AgentHost for DaemonHost {
             .unwrap_or((false, None, 1.0, Preset::default()));
         let path = crate::pw::mic::get();
         let all = path.as_ref().map(|m| m.list_mics()).unwrap_or_default();
-        let cable = microute::cable(&all).is_some();
+        // On Linux the cable's input is `freeseries.mic` seen once more as role `micFeed` (plan §9).
+        let cable = {
+            let g = lock(&self.cx.pw.graph);
+            crate::pw::mic::own_mic_in(&g, self.cx.instance).is_some()
+        };
         let list: Vec<&DeviceInfo> = all.iter().filter(|d| !microute::is_cable(d)).collect();
         let (running, error) = path.as_ref().map_or((false, None), |m| m.snapshot());
         Mic {
