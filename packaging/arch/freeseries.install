@@ -1,0 +1,27 @@
+# No udevadm call here: systemd's pacman hook (35-systemd-udev-reload.hook) already runs
+# `udevadm control --reload` and `udevadm trigger -c change` after any change in
+# usr/lib/udev/rules.d, after the transaction (a trigger from this scriptlet would run before the
+# reload and would ignore /etc/systemd/do-not-udevadm-trigger-on-update).
+
+post_install() {
+	echo ':: freeseries: nothing is enabled automatically. Start it with'
+	echo '     systemctl --user start freeseriesd'
+	echo '   or turn on "Start on login" in the app.'
+}
+
+post_upgrade() {
+	echo ':: freeseries: restart the daemon to run the new version:'
+	echo '     systemctl --user try-restart freeseriesd'
+}
+
+post_remove() {
+	echo ':: freeseries: user units enabled from the app are per-user links in'
+	echo '   ~/.config/systemd/user; remove them with'
+	echo '     systemctl --user disable freeseriesd   (before removing, if you can)'
+	# Plan section 12. pacman runs this as root and cannot read the per-user record, so the line is
+	# printed unconditionally. The record is written by the daemon's asm_takeover (linux/freeseriesd/src/asm.rs).
+	echo ':: If you used "Take over" from Arctis Sound Manager and did not give it back, enable exactly'
+	echo '   the units listed under "stopped" and "disabled" in ~/.local/state/freeseries/asm-takeover.json,'
+	echo '   for example'
+	echo '     systemctl --user enable --now arctis-manager arctis-video-router arctis-stream-guard'
+}

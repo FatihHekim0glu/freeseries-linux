@@ -19,3 +19,11 @@ freeseries is licensed under the GNU Affero General Public License v3.0 (see `LI
 - The PSense presets come from the zhelper fork of G-Helper by this project's author.
 
 Rust and npm dependencies carry their own licenses; `cargo tree` and `npm ls` list them.
+
+## Linux package (`packaging/arch`)
+
+- The Arch package `freeseries` ships `freeseriesd`, a systemd user unit, a udev rule, a desktop file and the icons from `app/src-tauri/icons`. `freeseries-ui` ships the Tauri client. Both carry `LICENSE` and this file under `/usr/share/licenses/`.
+- **PipeWire** (`libpipewire`), **WirePlumber**, **D-Bus** (`libdbus`) and **curl** are used at run time as system packages, linked or run as separate processes. They are not shipped here.
+- **WebKitGTK** and **GTK 3** render the settings window (package `freeseries-ui`). They come from the distribution and are not bundled; there is no AppImage or Flatpak.
+- The Rust crates linked into `freeseriesd` (`pipewire`, `libspa`, `dbus`, `dbus-crossroads`, `wayland-client`, `wayland-protocols`, `libc`, `serde`, `log` and their dependencies) carry their own licenses; `cargo tree -p freeseriesd` lists them.
+- The Linux build does not ship the FxSound driver or the Windows installer resources.

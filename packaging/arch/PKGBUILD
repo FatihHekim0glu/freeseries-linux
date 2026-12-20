@@ -1,0 +1,82 @@
+# Maintainer: FreeSeries contributors
+#
+# Builds from the working tree this file lives in (packaging/arch/ -> repository root), the way
+# scripts/upgrade.sh uses it. Nothing is downloaded by makepkg itself; prepare() fetches crates
+# and npm packages. For a release tarball, replace _root and add a source=() entry.
+#
+# Split package (plan section 16):
+#   freeseries     the headless daemon, user unit, udev rule, desktop file, icons
+#   freeseries-ui  the thin Tauri/WebKitGTK client (/usr/bin/freeseries)
+
+pkgbase=freeseries
+pkgname=(freeseries freeseries-ui)
+pkgver=0.3.0
+pkgrel=1
+pkgdesc='Parametric EQ and virtual mixer for PipeWire (SteelSeries Sonar alternative)'
+arch=(x86_64)
+url='https://github.com/noxire-dev/freeseries'
+license=(AGPL-3.0-or-later)
+# Build tools, plus every runtime dependency of the split packages (namcap requires them here).
+makedepends=(rust clang pkgconf nodejs npm
+			 dbus libpipewire pipewire wireplumber webkit2gtk-4.1 gtk3)
+options=(!debug !lto)
+
+# makepkg sources this file with the current directory set to packaging/arch/.
+_root=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.." && pwd)
+
+prepare() {
+	cd "$_root"
+	export RUSTUP_TOOLCHAIN=stable
+	cargo fetch --locked --target $CARCH-unknown-linux-gnu
+	cargo fetch --locked --target $CARCH-unknown-linux-gnu --manifest-path app/src-tauri/Cargo.toml
+	cd app
+	npm ci --no-audit --no-fund
+}
+
+build() {
+	cd "$_root"
+	export RUSTUP_TOOLCHAIN=stable
+	# The daemon: [profile.dist] (fat LTO, codegen-units=1, panic=abort, strip=symbols).
+	CARGO_TARGET_DIR="$srcdir/target" cargo build --profile dist --frozen -p freeseriesd
+	# The client: tauri build runs `npm run build` (beforeBuildCommand), enables the
+	# custom-protocol feature, merges tauri.linux.conf.json. --no-bundle: no deb/rpm/AppImage.
+	cd app
+	CARGO_TARGET_DIR="$srcdir/target-ui" npm run tauri -- build --no-bundle -- --frozen
+}
+
+package_freeseries() {
+	depends=(pipewire wireplumber libpipewire curl dbus hicolor-icon-theme)
+	optdepends=(
+		'freeseries-ui: the settings window'
+		'xdg-desktop-portal: global hotkeys through the GlobalShortcuts portal'
+		'rtkit: realtime scheduling of the audio thread'
+	)
+	install=freeseries.install
+
+	install -Dm755 "$srcdir/target/dist/freeseriesd" -t "$pkgdir/usr/bin"
+	install -Dm644 "$_root/packaging/systemd/freeseriesd.service" -t "$pkgdir/usr/lib/systemd/user"
+	install -Dm644 "$_root/packaging/udev/70-freeseries.rules" -t "$pkgdir/usr/lib/udev/rules.d"
+	install -Dm644 "$_root/packaging/desktop/dev.freeseries.app.desktop" -t "$pkgdir/usr/share/applications"
+
+	local icons="$_root/app/src-tauri/icons" id=dev.freeseries.app size src
+	for size in 32 64 128 256 512; do
+		case $size in
+			256) src=$icons/128x128@2x.png ;;
+			512) src=$icons/icon.png ;;
+			*) src=$icons/${size}x${size}.png ;;
+		esac
+		install -Dm644 "$src" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/$id.png"
+	done
+	install -Dm644 "$icons/freeseries.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+
+	install -Dm644 "$_root/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 "$_root/THIRD-PARTY.md" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+package_freeseries-ui() {
+	pkgdesc+=' (settings window)'
+	depends=(freeseries webkit2gtk-4.1 gtk3)
+
+	install -Dm755 "$srcdir/target-ui/release/freeseries-app" "$pkgdir/usr/bin/freeseries"
+	install -Dm644 "$_root/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
