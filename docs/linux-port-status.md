@@ -1005,3 +1005,15 @@ Before (base 4e9cd55) -> after, dist, sandbox, forced policy areas:
 | S2 | 11796-11936 -> 10824 | 6650-6750 -> 5716 | 2564-2600 -> 1972 (limit 2200) | 373 -> 287 |
 
 Threads (3/4/4) and wakeups unchanged; analyser on costs +308 kB and returns to +4 kB. On this machine the S0 limit has only about 24 kB of headroom.
+
+## G8 (2026-12-20): merged, gate on linux-port
+
+Merge of wp/G8: `app/src-tauri/src/agent.rs` and `handback.rs` are master's again (empty `git diff master` for both); `lib.rs` loses the port's `UiBridge::warn` so the `Handler` impl matches master (Windows `cargo check --target x86_64-pc-windows-gnu --all-targets` of app/src-tauri passed on a clean archive); `tests/sandbox_mcp.rs` loses `Theirs::warn` (one-line overlap with G6 files, G6.4 must rebase over it); `shared.rs` doc comment corrected.
+
+Gate (gate-target): lint, root lib, freeseriesd tests, clippy -D warnings, client check, Windows --lib all rc 0. Sandbox stage on dist: 83 of 86 pass in the ci stage; the three misses are not G8: the soak needs `--features rt-alloc-guard`, the pulse test needs `SANDBOX_PULSE=1` (passes: 1/1), and the S1 budget failed only the CPU row (0.63-0.67 % > 0.5 %) while the machine was busy, then passed 1/1 alone. Memory (dist, S1/S2): S1 RSS 9964 / PSS 4796 / Private_Dirty 1692 kB; S2 RSS 10864 / Private_Dirty 1976 kB; threads 4. S0 not changed by this merge (916 kB at TRIM).
+
+Fix round
+- [x] app/src-tauri Windows check (UiBridge::warn removed)
+- [ ] `every_response_is_byte_identical_to_agent_rs` 10 of 10: flakes on the "headers too long" case (reset inside agent.rs's 400 reply), pre-existing; handed to G6.4 (tolerate a reset anywhere after the status line, or drain/shutdown-write in the test peer)
+- [x] shared.rs comment
+- [x] agent.rs / handback.rs identical to master
