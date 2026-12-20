@@ -251,6 +251,15 @@ fn wait_running(output: &str) {
     );
 }
 
+/// Stage 2: the daemon derives the plan from its settings (and drops the plan an earlier run left in
+/// `state.json`), so "set the plan" is a settings patch, and a restart plays again because the settings file says so.
+fn set_plan_via_settings() {
+    ok(
+        "settings_patch",
+        json!({ "patch": { "outputs": [{ "id": HEADPHONES, "name": "Arctis Nova Pro Wireless" }], "running": true } }),
+    );
+}
+
 fn install() {
     ok("install_device", json!({}));
     ok("add_channel_device", json!({}));
@@ -361,13 +370,14 @@ fn kill_9_falls_back_and_the_restart_reselects_main() {
     install();
     ok("make_default", json!({}));
     wait_effective("freeseries.main");
-    set_plan(Some(&[HEADPHONES]));
+    set_plan_via_settings();
     wait_running(HEADPHONES);
     wait_configured("freeseries.main");
-    // state.json is written 0.5 s after a change: the restart restores the plan only if it is there.
-    wait_for("the plan in state.json", Duration::from_secs(5), || {
-        let file = PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap())
-            .join("freeseries/state.json");
+
+    // settings.json is written a moment after a patch: the restart derives the plan only if it is there.
+    wait_for("the plan in settings.json", Duration::from_secs(5), || {
+        let file = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap())
+            .join("freeseries/settings.json");
         std::fs::read_to_string(file).is_ok_and(|t| t.contains(HEADPHONES))
     });
 
@@ -691,13 +701,8 @@ fn a_quit_is_taken_back_with_the_restored_plan() {
     let mut d = start("freeseriesd.log");
     install();
     ok("make_default", json!({}));
-    set_plan(Some(&[HEADPHONES]));
+    set_plan_via_settings();
     wait_running(HEADPHONES);
-    wait_for("the plan in state.json", Duration::from_secs(5), || {
-        let file = PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap())
-            .join("freeseries/state.json");
-        std::fs::read_to_string(file).is_ok_and(|t| t.contains(HEADPHONES))
-    });
     ok("quit", json!({}));
     assert_eq!(d.child.wait().unwrap().code(), Some(0));
     wait_configured("test.headphones");
@@ -733,13 +738,8 @@ fn a_daemon_started_before_wireplumber_still_takes_back() {
     let mut d = start("freeseriesd.log");
     install();
     ok("make_default", json!({}));
-    set_plan(Some(&[HEADPHONES]));
+    set_plan_via_settings();
     wait_running(HEADPHONES);
-    wait_for("the plan in state.json", Duration::from_secs(5), || {
-        let file = PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap())
-            .join("freeseries/state.json");
-        std::fs::read_to_string(file).is_ok_and(|t| t.contains(HEADPHONES))
-    });
     ok("quit", json!({}));
     assert_eq!(d.child.wait().unwrap().code(), Some(0));
     wait_configured("test.headphones");

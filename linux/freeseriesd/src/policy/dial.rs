@@ -28,12 +28,8 @@ use crate::daemon::{Daemon, try_cx};
 use crate::pw::loopguard;
 use crate::pw::registry::lock;
 
-/// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
-///
-/// Stays false for the same reason as `plan::OWNED` and `placement::OWNED`: the window still runs the
-/// dial effects against its own localStorage until the integrator moves it to the daemon's settings.
-/// While false, [`start`] does nothing unless [`FORCE_ENV`] is set.
-pub const OWNED: bool = false;
+/// This area runs in the daemon (`hello.owns`, plan §15). Stage 2: the window only shows and edits settings.
+pub const OWNED: bool = true;
 
 /// Environment switch that runs the area in the daemon although [`OWNED`] is false (sandbox tests).
 pub const FORCE_ENV: &str = "FREESERIES_DIAL_FORCE";

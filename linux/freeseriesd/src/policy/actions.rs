@@ -16,17 +16,13 @@ use super::tray::tray_pick as pick_of;
 use crate::daemon::Daemon;
 use crate::ipc::ClientId;
 
-/// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
-///
-/// Stays false until the window stops handling the `hotkey` and `tray` events (the integrator flips it
-/// with `tray::OWNED` and the App.tsx change). While false [`start`] installs nothing, and a hotkey goes
-/// to the window as in Stage 1.
+/// This area runs in the daemon (`hello.owns`, plan §15). Stage 2: the window only shows and edits settings.
 ///
 /// Flipping it needs `plan::OWNED` too (the compile-time check below): the actions only patch the
 /// settings, and it is the plan area that applies bypass, running, the chosen output and the sound to the
 /// engine. With the area owned, [`start`] also binds the portal shortcuts by itself, following
 /// `settings.hotkeys` (App.tsx then no longer calls `set_hotkeys`).
-pub const OWNED: bool = false;
+pub const OWNED: bool = true;
 
 const _: () = assert!(!OWNED || plan::OWNED, "hotkeys act through the plan area");
 

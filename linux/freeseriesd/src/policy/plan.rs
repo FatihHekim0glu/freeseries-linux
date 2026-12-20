@@ -18,14 +18,8 @@ use super::eqmath::{js, level_match};
 use super::ordmap::OrdMap as JsMap;
 use super::settings::{NamedPreset, SavedChannel, SavedOutput};
 
-/// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
-///
-/// Stays false until the window sends its settings to the daemon (`main.tsx` awaits `chooseSettings()`
-/// and App applies `settings-changed`) and calls the comparison commands: with the UI still saving to
-/// localStorage the daemon would derive the plan from a `settings.json` the UI never writes. The
-/// integrator flips it together with those UI changes. While false, [`start`] does nothing, so the
-/// Stage 1 plan restore and the UI's `setPlan` stay in charge.
-pub const OWNED: bool = false;
+/// This area runs in the daemon (`hello.owns`, plan §15): Stage 2, the window only shows and edits settings.
+pub const OWNED: bool = true;
 
 /// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox
 /// tests; `hello.owns` is not changed by it).

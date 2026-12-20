@@ -15,8 +15,8 @@ use freeseries::eq::Preset;
 use super::jsnum::{encode_uri_component, is_js_space};
 use crate::daemon::{Daemon, ExitStage, try_cx};
 
-/// This area runs in the daemon (`hello.owns`, plan §15): the UI keeps fetching AutoEq itself while false.
-pub const OWNED: bool = false;
+/// This area runs in the daemon (`hello.owns`, plan §15).
+pub const OWNED: bool = true;
 
 pub const DEFAULT_BASE: &str =
     "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results";
