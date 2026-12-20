@@ -82,6 +82,8 @@ pub fn read_wav(path: &Path) -> Wav {
                 body + size
             };
             let raw = &b[body..end];
+            #[allow(clippy::chunks_exact_to_as_chunks)]
+            // test code: readability over the newest slice API
             let samples: Vec<f32> = match (tag, bits) {
                 (3, 32) => raw
                     .chunks_exact(4)
