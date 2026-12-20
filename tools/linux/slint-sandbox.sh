@@ -74,7 +74,7 @@ smaps() { awk -v k="$2" '$1==k":" {print $2}' /proc/$1/smaps_rollup; }
 status_kb() { awk -v k="$2" '$1==k":" {print $2}' /proc/$1/status; }
 leftovers() { # processes of this sandbox still alive (by environment), excluding ourselves
   local n=0 p
-  for p in $(pgrep -u "$(id -u)" -f 'freeseries-ui|kwin_wayland|freeseriesd'); do
+  for p in $(pgrep -u "$(id -u)" -x 'freeseries-ui|kwin_wayland|freeseriesd'); do
     { tr "\0" "\n" <"/proc/$p/environ"; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" && n=$((n+1))
   done; echo $n
 }
