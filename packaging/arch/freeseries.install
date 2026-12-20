@@ -15,9 +15,11 @@ post_upgrade() {
 }
 
 post_remove() {
-	echo ':: freeseries: user units enabled from the app are per-user links in'
-	echo '   ~/.config/systemd/user; remove them with'
-	echo '     systemctl --user disable --now freeseriesd   (run this before removing; pacman cannot stop user units)'
+	echo ':: freeseries: a daemon that is still running keeps running after the package is gone; stop it'
+	echo '   (this works whether or not you ever enabled it; pacman cannot stop user units):'
+	echo '     systemctl --user stop freeseriesd'
+	echo '   If you turned on "Start on login" in the app, also remove its link in ~/.config/systemd/user:'
+	echo '     systemctl --user disable freeseriesd'
 	# Plan section 12. pacman runs this as root and cannot read the per-user record, so the line is
 	# printed unconditionally. The record is written by the daemon's asm_takeover (linux/freeseriesd/src/asm.rs).
 	echo ':: If you used "Take over" from Arctis Sound Manager and did not give it back, see'
