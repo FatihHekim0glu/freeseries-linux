@@ -327,17 +327,8 @@ impl Downloads {
                 PRESET_MAX
             },
         );
-        // SAFETY: only async-signal-safe calls between fork and exec. The daemon blocks its stop
-        // signals for a signalfd, and a child would inherit that mask and ignore SIGTERM.
-        unsafe {
-            use std::os::unix::process::CommandExt;
-            cmd.pre_exec(|| {
-                let mut set: libc::sigset_t = std::mem::zeroed();
-                libc::sigemptyset(&mut set);
-                libc::sigprocmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
-                Ok(())
-            });
-        }
+        // No `pre_exec` (it forces fork()): std spawns with posix_spawn and clears the signal mask the
+        // daemon set for its signalfds, so the child takes SIGTERM.
         let child = cmd.spawn()?;
         self.next += 1;
         self.jobs.push(Job {
