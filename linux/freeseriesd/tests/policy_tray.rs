@@ -635,3 +635,75 @@ fn mic_on_is_null_until_the_mic_path_exists_and_a_microphone_is_picked() {
     s.mic.on = false;
     assert_eq!(mic(&s, true), Some(false));
 }
+
+/// The daemon blocks TERM, HUP, CHLD and the rest for its signalfds, and a spawned child would inherit
+/// that mask (std's posix_spawn keeps it). A download must still end on SIGTERM.
+#[test]
+fn a_download_started_with_signals_blocked_ends_on_sigterm() {
+    if !have_curl() {
+        return;
+    }
+    autoeq::set_exec_child_exe(PathBuf::from(env!("CARGO_BIN_EXE_freeseriesd")));
+    let d = tmp("term");
+    let fifo = d.join("fifo");
+    let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    let fifo_s = fifo.display().to_string();
+    let dest = d.join("z");
+    let r = std::thread::spawn(move || {
+        // SAFETY: blocks signals on this thread only.
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            for s in [
+                libc::SIGTERM,
+                libc::SIGINT,
+                libc::SIGHUP,
+                libc::SIGUSR1,
+                libc::SIGUSR2,
+                libc::SIGCHLD,
+            ] {
+                libc::sigaddset(&mut set, s);
+            }
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        }
+        let mut dl = autoeq::Downloads::default();
+        dl.start(
+            autoeq::Kind::Index,
+            &format!("file://{fifo_s}"),
+            &dest,
+            Instant::now(),
+        )
+        .unwrap();
+        let pid = |_: ()| {
+            let o = std::process::Command::new("pgrep")
+                .args(["-f"])
+                .arg(format!("^curl .*{fifo_s}"))
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .next()
+                .and_then(|l| l.trim().parse::<i32>().ok())
+        };
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut p = None;
+        while p.is_none() && Instant::now() < until {
+            p = pid(());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let p = p.expect("curl is running");
+        unsafe { libc::kill(p, libc::SIGTERM) };
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut out = vec![];
+        while !dl.is_idle() && Instant::now() < until {
+            out.extend(dl.poll(Instant::now()));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (dl.is_idle(), out.len())
+    })
+    .join()
+    .unwrap();
+    assert_eq!(r, (true, 1), "curl took SIGTERM");
+    let _ = std::fs::remove_dir_all(d);
+}

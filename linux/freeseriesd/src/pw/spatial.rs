@@ -65,8 +65,10 @@ use crate::state::CHANNEL_ORDER;
 
 /// The module that does the work (`/usr/lib/pipewire-0.3`).
 pub const MODULE: &str = "libpipewire-module-filter-chain";
+/// The subcommand that starts the helper (see [`exec_child`]).
+pub const EXEC_CHILD: &str = "exec-child";
 /// The program that hosts it.
-pub const HOST: &str = "pipewire";
+const HOST: &str = "pipewire";
 /// The SPA plugin files the graph needs, under `filter-graph/` in the SPA plugin directory
 /// (package `pipewire-audio`; the module itself is in `libpipewire`).
 const PLUGIN_BUILTIN: &str = "libspa-filter-graph-plugin-builtin.so";
@@ -459,29 +461,21 @@ fn load(cx: &Rc<Daemon>, role: DeviceRole) -> Result<(), String> {
         host_conf(&module_args(cx.instance, role, &hrir, kind)).as_bytes(),
     )
     .map_err(|e| format!("{}: {e}", conf.display()))?;
-    let mut cmd = Command::new(HOST);
-    cmd.arg("-c")
+    // No `pre_exec`: that makes std fork(), which write-protects every private page of the daemon and
+    // makes the data thread fault on its stack and heap afterwards. Without it std uses posix_spawn
+    // (which keeps the caller's signal mask, so the daemon's blocked set would be inherited). The helper
+    // is started through the daemon's own binary, which clears the mask, sets the parent-death signal
+    // and does the race check first.
+    let mut cmd = Command::new("/proc/self/exe");
+    cmd.arg(EXEC_CHILD)
+        .arg(std::process::id().to_string())
+        .arg("--")
+        .arg(HOST)
+        .arg("-c")
         .arg(&conf)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    let parent = std::process::id() as libc::pid_t;
-    // SAFETY: only async-signal-safe calls (prctl, getppid, _exit, sigemptyset, sigprocmask) between fork
-    // and exec. The daemon blocks its stop signals in every thread and the mask is inherited: the helper
-    // must be able to take SIGTERM, and must die with the daemon. If the daemon died between fork and
-    // prctl the death signal would never come: the parent check catches that.
-    unsafe {
-        cmd.pre_exec(move || {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
-            if libc::getppid() != parent {
-                libc::_exit(0);
-            }
-            let mut set: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut set);
-            libc::sigprocmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
-            Ok(())
-        });
-    }
     let mut child = cmd.spawn().map_err(|e| {
         let _ = std::fs::remove_file(&conf);
         format!("cannot start {HOST}: {e}")
@@ -513,6 +507,33 @@ fn load(cx: &Rc<Daemon>, role: DeviceRole) -> Result<(), String> {
         hrir.display()
     );
     Ok(())
+}
+
+/// The subcommand `freeseriesd exec-child <ppid> -- <program> [args]`: dies with the daemon, then becomes
+/// the program. Runs in the helper's own process, before anything else: clears the signal mask (std's
+/// posix_spawn passes on the daemon's blocked set, and a child would ignore SIGTERM), sets the
+/// parent-death signal, and if the daemon already died (the parent is no longer `ppid`) exits instead of running it.
+pub fn exec_child(args: &[String]) -> i32 {
+    let (Some(ppid), Some(prog)) = (
+        args.first().and_then(|p| p.parse::<libc::pid_t>().ok()),
+        args.get(2),
+    ) else {
+        return 2;
+    };
+    // SAFETY: plain syscalls on this process.
+    unsafe {
+        let mut none: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+        if libc::getppid() != ppid {
+            return 0;
+        }
+    }
+    let err = Command::new(prog).args(&args[3..]).exec();
+    // `[E]` so the daemon reports it as a start failure (see `error_line`).
+    eprintln!("[E] cannot start {prog}: {err}");
+    127
 }
 
 fn unload(role: DeviceRole) -> bool {

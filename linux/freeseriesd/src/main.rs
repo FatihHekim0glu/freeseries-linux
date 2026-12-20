@@ -52,6 +52,8 @@ fn main() {
         ["ctl", cmd] => ctl(cmd, Ok(serde_json::json!({}))),
         ["ctl", cmd, json] => ctl(cmd, ipc::client::parse_args(Some(json))),
         ["action", id] => ctl("action", Ok(serde_json::json!({ "id": id }))),
+        // The helper launcher of the surround path (pw/spatial.rs): runs before anything else.
+        ["exec-child", ..] => freeseriesd::pw::spatial::exec_child(&args[1..]),
         ["headset-release"] => {
             freeseriesd::log::init_cli();
             headset_host::release_cli()
