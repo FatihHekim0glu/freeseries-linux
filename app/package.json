@@ -8,9 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "check": "node src/eqmath.check.ts",
+    "check": "node src/eqmath.check.ts && node src/store.check.ts && node --no-warnings scripts/export-fixtures.ts --check",
     "tauri:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
-    "upgrade": "node -e \"const w=process.platform==='win32';const a=process.argv.slice(1);const r=require('child_process').spawnSync(w?'pwsh':'bash',w?['-NoProfile','-File','scripts/upgrade.ps1',...a]:['../scripts/upgrade.sh',...a],{stdio:'inherit'});process.exit(r.status??1)\" --"
+    "upgrade": "node scripts/upgrade.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
