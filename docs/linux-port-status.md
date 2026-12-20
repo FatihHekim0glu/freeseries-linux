@@ -684,3 +684,21 @@ Not run: `cargo test --workspace` in debug fails to build the root crate's Windo
 - **Handlers:** return `Handled::NotMine` for foreign commands; the placeholder `list_outputs` in rpc/engine.rs is WP09's to replace.
 - **The 10 s PipeWire connect retry** treats a stop signal as a session end (exit 0), not exit 75.
 - **Fixtures** in `tests/fixtures/` are scrubbed; scrub any new pw-dump the same way (risk 14).
+
+## WP29 (Linux CI script and workflow), 2026-12-20
+
+**Landed:** `tools/ci-linux.sh` (stages lint, root, daemon, clippy, sandbox, ui, client, windows, pkg) and `.github/workflows/linux.yml`, adopted from the packaging-ci pre-work. Merged as "Merge wp/WP29".
+
+**Gate (merged tree):** root `--lib` 46 tests, freeseriesd 22 + 11 tests (5 sandbox tests ignored there), clippy clean, Windows `cargo check --lib` and the 5.3 guard pass, and a full `tools/ci-linux.sh` run exits 0 ("ran root daemon clippy sandbox ui windows; skipped lint client pkg").
+
+**Deviations / behaviour:**
+- The sandbox stage runs each ignored `sandbox_*.rs` test alone in its own `tools/pw-sandbox/run.sh`; it fails if none are found. Non-sandbox `#[ignore]` tests are not run there.
+- All cargo stages use `--locked`, so a stale Cargo.lock fails CI (only integrators regenerate it).
+- The 5.3 guard diffs against origin/master, else local master, and prints a NOTE only if neither exists.
+- lint, client and pkg stages SKIP until the packaging files, linux_client and PKGBUILD exist; the summary lists them as skipped.
+
+**Measurements:** no new binary; the daemon budget stays as measured under WP06.
+
+**BLOCKED:** `actionlint .github/workflows/linux.yml` (tool not installed, no sudo), and the workflow has never run on GitHub; needs the user's approval to push, or a machine with actionlint.
+
+**Later packages must know:** when you add packaging/, linux_client or the PKGBUILD, the matching CI stage turns on by itself; keep `--locked` working by asking the integrator to regenerate Cargo.lock.
