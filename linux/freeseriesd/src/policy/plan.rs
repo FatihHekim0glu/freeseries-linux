@@ -471,6 +471,12 @@ pub struct PlanGate {
 }
 
 impl PlanGate {
+    /// The engine has no plan: a derived "stop" is not news (nothing is sent at start-up for a
+    /// settings file that says "not running", so a plan another client set stays).
+    pub fn assume_stopped(&mut self) {
+        self.last = Some(None);
+    }
+
     /// True when the plan must be sent now. Keeps the shape for the next call.
     pub fn changed(&mut self, shape: &Option<Shape>) -> bool {
         if self.last.as_ref() == Some(shape) {
@@ -698,8 +704,15 @@ fn mark() {
 /// Start-up (plan §4 step 6, called by `policy::start`): from now on the plan is derived from the
 /// settings. The plan the previous run left in `state.json` (Stage 1) is dropped.
 pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
+    // `engine_host::start` restored the last plan of an earlier run: when there was one, the first
+    // round sends the derived plan (or the stop) over it; when there was none, a stop is not news.
+    let stale = !state::plan().is_null();
     state::set_plan(serde_json::Value::Null);
-    RT.with(|r| *r.borrow_mut() = Some(Runtime::default()));
+    let mut rt = Runtime::default();
+    if !stale {
+        rt.gate.assume_stopped();
+    }
+    RT.with(|r| *r.borrow_mut() = Some(rt));
     if let Some(engine) = cx.engine() {
         let main = cx.main.clone();
         let note = move |s: &freeseries::engine::Status| {
