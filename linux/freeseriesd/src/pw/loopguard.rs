@@ -18,9 +18,10 @@
 //! change of the default metadata, a link or a link-group node, so a loop that forms during a session
 //! fires `on_lost`.
 
-use freeseries::engine::DeviceInfo;
+use freeseries::engine::{DeviceInfo, DeviceRole};
 
 use super::registry::{ID_PREFIX, Node, Snapshot, Target};
+use crate::paths::Instance;
 
 /// How many filter-chains in a row the guard follows.
 const MAX_HOPS: u32 = 4;
@@ -114,6 +115,18 @@ pub fn outputs(g: &Snapshot) -> Vec<DeviceInfo> {
                 .is_none_or(|n| g.is_ours(n) || !feeds_back(g, n))
         })
         .collect()
+}
+
+/// [`outputs`] and, once the virtual mic's node exists, `freeseries.mic` seen again as the cable's input (role
+/// `micFeed`, plan §9): what `list_outputs` returns and what the plan round derives the mic route from. The UI
+/// keeps `micFeed` out of its output pickers (`isCable`), and `set_mic` ignores which node `into` names.
+pub fn outputs_with_mic_feed(g: &Snapshot, instance: Instance) -> Vec<DeviceInfo> {
+    let mut d = outputs(g);
+    d.extend(super::mic::own_mic_in(g, instance).map(|mut m| {
+        m.role = Some(DeviceRole::MicFeed);
+        m
+    }));
+    d
 }
 
 /// Whether the device `id` (`pw:<node.name>`) may be opened: it exists and cannot feed back.

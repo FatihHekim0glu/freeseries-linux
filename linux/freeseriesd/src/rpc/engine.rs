@@ -34,7 +34,13 @@ fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
 
 pub fn handle(call: &Call) -> Handled {
     match call.cmd {
-        "list_outputs" => Handled::Now(json_of(loopguard::outputs(&lock(&cx().pw.graph)))),
+        "list_outputs" => {
+            let cx = cx();
+            Handled::Now(json_of(loopguard::outputs_with_mic_feed(
+                &lock(&cx.pw.graph),
+                cx.instance,
+            )))
+        }
         "parse_preset" => Handled::Now(
             call.get::<String>("text")
                 .and_then(|t| json_of(freeseries::eq::parse(&t))),
@@ -61,14 +67,19 @@ fn with_engine(call: &Call, engine: &dyn EngineHandle) -> Result<Value, String> 
             })
         }
         "set_plan" => {
-            let plan: Option<Plan> = call.get("plan")?;
+            let mut plan: Option<Plan> = call.get("plan")?;
+            if let Some(p) = plan.as_mut() {
+                engine_host::cap_plan(p, "set_plan");
+            }
             // Stage 1: the UI's plan is what the next start restores (`state.json`).
             state::set_plan(json_of(&plan)?);
             engine.set_plan(plan);
             Ok(Value::Null)
         }
         "set_preset" => {
-            engine.set_preset(call.get::<Preset>("preset")?);
+            let mut preset = call.get::<Preset>("preset")?;
+            engine_host::cap_preset(&mut preset, "set_preset");
+            engine.set_preset(preset);
             Ok(Value::Null)
         }
         "set_bypass" => {

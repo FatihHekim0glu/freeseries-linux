@@ -80,8 +80,16 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         }
     });
 
-    match serde_json::from_value::<Option<Plan>>(crate::state::plan()) {
-        Ok(Some(plan)) => {
+    // Stage 2: the plan area alone sets the plan (from settings.json), so a plan left in `state.json` by a
+    // Stage 1 run is not restored (WP21 item d).
+    let restore = if crate::policy::plan::enabled() {
+        Ok(None)
+    } else {
+        serde_json::from_value::<Option<Plan>>(crate::state::plan())
+    };
+    match restore {
+        Ok(Some(mut plan)) => {
+            cap_plan(&mut plan, "the plan in state.json");
             log::info!(
                 "engine: restoring the last plan ({} channels, {} outputs)",
                 plan.channels.len(),
@@ -97,10 +105,97 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     Ok(())
 }
 
+/// Cuts every preset of `plan` to `eq::MAX_BANDS` bands (the audio thread has room for no more, and a longer
+/// one would allocate there), with one warning for the whole plan. `what` says where it came from.
+pub fn cap_plan(plan: &mut Plan, what: &str) {
+    let max = freeseries::eq::MAX_BANDS;
+    let presets = plan
+        .channels
+        .iter_mut()
+        .map(|c| &mut c.preset)
+        .chain(plan.outputs.iter_mut().map(|o| &mut o.preset));
+    let mut cut = 0;
+    for p in presets {
+        if p.bands.len() > max {
+            p.bands.truncate(max);
+            cut += 1;
+        }
+    }
+    if cut > 0 {
+        log::warn!(
+            "{what}: {cut} presets had more than {max} bands, only the first {max} are used"
+        );
+    }
+}
+
+/// [`cap_plan`] for one preset.
+pub fn cap_preset(preset: &mut freeseries::eq::Preset, what: &str) {
+    let max = freeseries::eq::MAX_BANDS;
+    if preset.bands.len() > max {
+        log::warn!(
+            "{what}: {} bands, only the first {max} are used",
+            preset.bands.len()
+        );
+        preset.bands.truncate(max);
+    }
+}
+
 /// "Let the output sleep when nothing plays" (D7, §6.5): the engine is passive, so the real sink idles when
 /// nothing plays. Reopens the live session, because a node's passivity reaches its links only when they are
 /// made (pre-work C2). Main loop only.
 pub fn set_sleep(on: bool) {
     backend::SLEEP.store(on, Ordering::Relaxed);
     backend::follow_passivity();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use freeseries::engine::{Channel, Output};
+    use freeseries::eq::{Band, Kind, Preset};
+
+    fn long(n: usize) -> Preset {
+        Preset {
+            preamp_db: 0.0,
+            bands: vec![
+                Band {
+                    kind: Kind::Peak,
+                    fc: 1000.0,
+                    gain_db: 0.0,
+                    q: 1.0
+                };
+                n
+            ],
+        }
+    }
+
+    #[test]
+    fn a_plan_is_cut_to_the_bands_the_audio_thread_has_room_for() {
+        let max = freeseries::eq::MAX_BANDS;
+        let mut plan = Plan {
+            channels: vec![Channel {
+                id: "main".into(),
+                from: "x".into(),
+                volume: 1.0,
+                preset: long(max + 40),
+            }],
+            outputs: vec![
+                Output {
+                    id: "a".into(),
+                    preset: long(max + 1),
+                },
+                Output {
+                    id: "b".into(),
+                    preset: long(3),
+                },
+            ],
+        };
+        cap_plan(&mut plan, "test");
+        assert_eq!(plan.channels[0].preset.bands.len(), max);
+        assert_eq!(plan.outputs[0].preset.bands.len(), max);
+        assert_eq!(plan.outputs[1].preset.bands.len(), 3);
+        let mut p = long(max * 2);
+        cap_preset(&mut p, "test");
+        assert_eq!(p.bands.len(), max);
+    }
 }
