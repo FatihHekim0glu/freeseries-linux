@@ -108,7 +108,8 @@ impl Ports<'_> {
         let bit = 1u32 << slot;
         if self.fetched.get() & bit == 0 {
             // SAFETY: `handle` came from pw_filter_add_port of the filter whose process runs now.
-            self.bufs[slot].set(unsafe { pw_sys::pw_filter_get_dsp_buffer(handle, self.n) } as *mut f32);
+            self.bufs[slot]
+                .set(unsafe { pw_sys::pw_filter_get_dsp_buffer(handle, self.n) } as *mut f32);
             self.fetched.set(self.fetched.get() | bit);
         }
         self.bufs[slot].get()
@@ -133,7 +134,11 @@ impl Ports<'_> {
         }
         let p = self.buf(i, self.h.inputs[i]);
         // SAFETY: the server's buffer holds at least `n` samples for this cycle.
-        if p.is_null() { None } else { Some(unsafe { std::slice::from_raw_parts(p, self.n as usize) }) }
+        if p.is_null() {
+            None
+        } else {
+            Some(unsafe { std::slice::from_raw_parts(p, self.n as usize) })
+        }
     }
 
     /// Output samples of port `i`, or None when the port has no buffer. Do not hold two results for the
@@ -146,7 +151,11 @@ impl Ports<'_> {
         }
         let p = self.buf(MAX_PORTS + i, self.h.outputs[i]);
         // SAFETY: as in `input`; the output buffer is ours to write for this cycle.
-        if p.is_null() { None } else { Some(unsafe { std::slice::from_raw_parts_mut(p, self.n as usize) }) }
+        if p.is_null() {
+            None
+        } else {
+            Some(unsafe { std::slice::from_raw_parts_mut(p, self.n as usize) })
+        }
     }
 }
 
@@ -179,13 +188,23 @@ unsafe extern "C" fn on_process<D: Dsp>(data: *mut c_void, position: *mut spa_io
     // SAFETY: the server passes a valid position for the cycle.
     let pos = unsafe { &*position };
     let n = pos.clock.duration as u32;
-    let ports = Ports { h: &sh.ports, n, fetched: Cell::new(0), bufs: [const { Cell::new(ptr::null_mut()) }; 2 * MAX_PORTS] };
+    let ports = Ports {
+        h: &sh.ports,
+        n,
+        fetched: Cell::new(0),
+        bufs: [const { Cell::new(ptr::null_mut()) }; 2 * MAX_PORTS],
+    };
     // SAFETY: only the data loop touches dsp after connect (single RT thread per filter).
     let dsp = unsafe { &mut *sh.dsp.get() };
     dsp.process(&ports, n, pos);
 }
 
-unsafe extern "C" fn on_state_changed<D: Dsp>(data: *mut c_void, old: pw_sys::pw_filter_state, state: pw_sys::pw_filter_state, error: *const c_char) {
+unsafe extern "C" fn on_state_changed<D: Dsp>(
+    data: *mut c_void,
+    old: pw_sys::pw_filter_state,
+    state: pw_sys::pw_filter_state,
+    error: *const c_char,
+) {
     // SAFETY: as in on_process.
     let sh = unsafe { &*(data as *const Shared<D>) };
     sh.state.store(state, Ordering::Release);
@@ -197,9 +216,16 @@ unsafe extern "C" fn on_state_changed<D: Dsp>(data: *mut c_void, old: pw_sys::pw
         String::new()
     } else {
         // SAFETY: a NUL-terminated string valid for this call.
-        unsafe { CStr::from_ptr(error) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(error) }
+            .to_string_lossy()
+            .into_owned()
     };
-    log::debug!("filter {}: {} -> {} {err}", sh.name.to_string_lossy(), name(old), name(state));
+    log::debug!(
+        "filter {}: {} -> {} {err}",
+        sh.name.to_string_lossy(),
+        name(old),
+        name(state)
+    );
     if let Ok(cb) = sh.on_state.try_borrow()
         && let Some(cb) = cb.as_ref()
     {
@@ -213,20 +239,37 @@ impl<D: Dsp> Filter<D> {
     /// Main loop only. `on_state` runs on the main loop on every state change, but not for the
     /// teardown in `Drop`. It must not drop this Filter (the callback runs inside the filter's own
     /// event dispatch) and must not borrow what owns the session being dropped.
-    pub fn new(core: &pw::core::Core, name: &str, props: PropertiesBox, ports: &[PortSpec], dsp: D, on_state: Option<StateCb>) -> Result<Self, String> {
-        if ports.iter().filter(|p| p.dir == Dir::In).count() > MAX_PORTS || ports.iter().filter(|p| p.dir == Dir::Out).count() > MAX_PORTS {
-            return Err(format!("filter {name}: more than {MAX_PORTS} ports in one direction"));
+    pub fn new(
+        core: &pw::core::Core,
+        name: &str,
+        props: PropertiesBox,
+        ports: &[PortSpec],
+        dsp: D,
+        on_state: Option<StateCb>,
+    ) -> Result<Self, String> {
+        if ports.iter().filter(|p| p.dir == Dir::In).count() > MAX_PORTS
+            || ports.iter().filter(|p| p.dir == Dir::Out).count() > MAX_PORTS
+        {
+            return Err(format!(
+                "filter {name}: more than {MAX_PORTS} ports in one direction"
+            ));
         }
         let cname = CString::new(name).map_err(|e| e.to_string())?;
         let mut shared = Box::new(Shared {
-            ports: Handles { inputs: [ptr::null_mut(); MAX_PORTS], outputs: [ptr::null_mut(); MAX_PORTS], n_in: 0, n_out: 0 },
+            ports: Handles {
+                inputs: [ptr::null_mut(); MAX_PORTS],
+                outputs: [ptr::null_mut(); MAX_PORTS],
+                n_in: 0,
+                n_out: 0,
+            },
             dsp: UnsafeCell::new(dsp),
             state: AtomicI32::new(pw_sys::pw_filter_state_PW_FILTER_STATE_UNCONNECTED),
             name: cname,
             on_state: RefCell::new(on_state),
         });
         // SAFETY: both are plain C structs for which all-zero is the empty value.
-        let mut events: Pin<Box<pw_sys::pw_filter_events>> = Box::pin(unsafe { std::mem::zeroed() });
+        let mut events: Pin<Box<pw_sys::pw_filter_events>> =
+            Box::pin(unsafe { std::mem::zeroed() });
         events.version = pw_sys::PW_VERSION_FILTER_EVENTS;
         events.process = Some(on_process::<D>);
         events.state_changed = Some(on_state_changed::<D>);
@@ -235,11 +278,20 @@ impl<D: Dsp> Filter<D> {
         let data = &*shared as *const Shared<D> as *mut c_void;
 
         // SAFETY: pw_filter_new takes ownership of props; `core` is the live shared core.
-        let raw = unsafe { pw_sys::pw_filter_new(core.as_raw_ptr(), shared.name.as_ptr(), props.into_raw()) };
+        let raw = unsafe {
+            pw_sys::pw_filter_new(core.as_raw_ptr(), shared.name.as_ptr(), props.into_raw())
+        };
         let raw = NonNull::new(raw).ok_or_else(|| format!("pw_filter_new({name}) failed"))?;
         // SAFETY: hook and events are pinned boxes owned by the Filter, which outlives the registration
         // (pw_filter_destroy removes the hook).
-        unsafe { pw_sys::pw_filter_add_listener(raw.as_ptr(), hook.as_mut().get_unchecked_mut(), events.as_ref().get_ref(), data) };
+        unsafe {
+            pw_sys::pw_filter_add_listener(
+                raw.as_ptr(),
+                hook.as_mut().get_unchecked_mut(),
+                events.as_ref().get_ref(),
+                data,
+            )
+        };
 
         for spec in ports {
             let mut pp = PropertiesBox::new();
@@ -252,7 +304,17 @@ impl<D: Dsp> Filter<D> {
             };
             // SAFETY: the filter is live; the properties' ownership passes to the port. The per-port user
             // data is unused (8 bytes); the returned pointer is the handle for get_dsp_buffer.
-            let pd = unsafe { pw_sys::pw_filter_add_port(raw.as_ptr(), dir, pw_sys::pw_filter_port_flags_PW_FILTER_PORT_FLAG_MAP_BUFFERS, 8, pp.into_raw(), ptr::null_mut(), 0) };
+            let pd = unsafe {
+                pw_sys::pw_filter_add_port(
+                    raw.as_ptr(),
+                    dir,
+                    pw_sys::pw_filter_port_flags_PW_FILTER_PORT_FLAG_MAP_BUFFERS,
+                    8,
+                    pp.into_raw(),
+                    ptr::null_mut(),
+                    0,
+                )
+            };
             if pd.is_null() {
                 // SAFETY: nothing is connected yet.
                 unsafe { pw_sys::pw_filter_destroy(raw.as_ptr()) };
@@ -272,9 +334,21 @@ impl<D: Dsp> Filter<D> {
         }
 
         // SAFETY: the filter is live and has its ports.
-        let res = unsafe { pw_sys::pw_filter_connect(raw.as_ptr(), pw_sys::pw_filter_flags_PW_FILTER_FLAG_RT_PROCESS, ptr::null_mut(), 0) };
+        let res = unsafe {
+            pw_sys::pw_filter_connect(
+                raw.as_ptr(),
+                pw_sys::pw_filter_flags_PW_FILTER_FLAG_RT_PROCESS,
+                ptr::null_mut(),
+                0,
+            )
+        };
         // From here Drop destroys the filter, also on the error path.
-        let f = Filter { raw, _hook: hook, _events: events, shared };
+        let f = Filter {
+            raw,
+            _hook: hook,
+            _events: events,
+            shared,
+        };
         if res < 0 {
             return Err(format!("pw_filter_connect({name}) = {res}"));
         }
@@ -293,8 +367,18 @@ impl<D: Dsp> Filter<D> {
 
     /// Updates node properties (NULL port data). Main loop only. Returns the C result (negative errno).
     pub fn update_props(&self, kv: &[(&CStr, &CStr)]) -> i32 {
-        let items: Vec<spa_dict_item> = kv.iter().map(|(k, v)| spa_dict_item { key: k.as_ptr(), value: v.as_ptr() }).collect();
-        let dict = spa_dict { flags: 0, n_items: items.len() as u32, items: items.as_ptr() };
+        let items: Vec<spa_dict_item> = kv
+            .iter()
+            .map(|(k, v)| spa_dict_item {
+                key: k.as_ptr(),
+                value: v.as_ptr(),
+            })
+            .collect();
+        let dict = spa_dict {
+            flags: 0,
+            n_items: items.len() as u32,
+            items: items.as_ptr(),
+        };
         // SAFETY: the filter is live; the dict and its strings outlive the call (the server copies them).
         unsafe { pw_sys::pw_filter_update_properties(self.raw.as_ptr(), ptr::null_mut(), &dict) }
     }
@@ -305,7 +389,14 @@ impl<D: Dsp> Filter<D> {
     /// False when the data loop is not there (then `f` has not run).
     pub fn invoke(&self, f: impl FnOnce(&mut D) + Send) -> bool {
         struct Call<'a, D>(&'a UnsafeCell<D>, Option<&'a mut dyn FnMut(&mut D)>);
-        unsafe extern "C" fn tramp<D>(_l: *mut spa_sys::spa_loop, _async: bool, _seq: u32, _d: *const c_void, _s: usize, user: *mut c_void) -> i32 {
+        unsafe extern "C" fn tramp<D>(
+            _l: *mut spa_sys::spa_loop,
+            _async: bool,
+            _seq: u32,
+            _d: *const c_void,
+            _s: usize,
+            user: *mut c_void,
+        ) -> i32 {
             // SAFETY: `user` is the Call on the caller's stack, which waits for this to return.
             let call = unsafe { &mut *(user as *mut Call<D>) };
             if let Some(f) = call.1.take() {
@@ -331,8 +422,18 @@ impl<D: Dsp> Filter<D> {
             }
             let iface = &mut (*(*l).loop_).iface;
             let m = iface.cb.funcs as *const spa_sys::spa_loop_methods;
-            let Some(invoke) = (*m).invoke else { return false };
-            invoke(iface.cb.data, Some(tramp::<D>), 0, ptr::null(), 0, true, &mut call as *mut Call<D> as *mut c_void) >= 0
+            let Some(invoke) = (*m).invoke else {
+                return false;
+            };
+            invoke(
+                iface.cb.data,
+                Some(tramp::<D>),
+                0,
+                ptr::null(),
+                0,
+                true,
+                &mut call as *mut Call<D> as *mut c_void,
+            ) >= 0
         }
     }
 
@@ -354,7 +455,11 @@ impl<D: Dsp> Filter<D> {
         // SAFETY: `props` is valid and `k` is NUL-terminated.
         let v = unsafe { pw_sys::pw_properties_get(props, k.as_ptr()) };
         // SAFETY: a NUL-terminated string owned by the properties.
-        if v.is_null() { None } else { Some(unsafe { CStr::from_ptr(v) }.to_string_lossy().into_owned()) }
+        if v.is_null() {
+            None
+        } else {
+            Some(unsafe { CStr::from_ptr(v) }.to_string_lossy().into_owned())
+        }
     }
 }
 
@@ -376,7 +481,9 @@ impl<D: Dsp> Drop for Filter<D> {
 pub fn mxcsr() -> u32 {
     let mut v: u32 = 0;
     // SAFETY: stmxcsr stores the 32-bit control register to the given address.
-    unsafe { std::arch::asm!("stmxcsr [{0}]", in(reg) &mut v as *mut u32, options(nostack, preserves_flags)) };
+    unsafe {
+        std::arch::asm!("stmxcsr [{0}]", in(reg) &mut v as *mut u32, options(nostack, preserves_flags))
+    };
     v
 }
 

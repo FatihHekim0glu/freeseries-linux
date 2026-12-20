@@ -64,7 +64,12 @@ pub struct Roots {
 
 impl Roots {
     pub fn system(owner_file: Option<PathBuf>) -> Roots {
-        Roots { sys: "/sys".into(), dev: "/dev".into(), proc: "/proc".into(), owner_file }
+        Roots {
+            sys: "/sys".into(),
+            dev: "/dev".into(),
+            proc: "/proc".into(),
+            owner_file,
+        }
     }
 }
 
@@ -82,11 +87,16 @@ pub trait Node: Clone + Send + Sync + 'static {
 pub struct DevNode;
 
 fn cvt(r: libc::c_int) -> io::Result<libc::c_int> {
-    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(r) }
+    if r < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(r)
+    }
 }
 
 fn open_path(path: &Path, flags: libc::c_int) -> io::Result<OwnedFd> {
-    let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let c = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     let fd = cvt(unsafe { libc::open(c.as_ptr(), flags | libc::O_CLOEXEC) })?;
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
@@ -98,11 +108,23 @@ impl Node for DevNode {
         Ok(fd)
     }
     fn set_feature(&self, fd: BorrowedFd, report: &[u8]) -> io::Result<()> {
-        assert!(report.len() < 1 << 14, "a feature report longer than the ioctl can say");
+        assert!(
+            report.len() < 1 << 14,
+            "a feature report longer than the ioctl can say"
+        );
         // _IOWR in the header, but the kernel only reads the buffer for SFEATURE (hidraw_send_report).
-        let sent = cvt(unsafe { libc::ioctl(fd.as_raw_fd(), hidiocsfeature(report.len()) as _, report.as_ptr()) })?;
+        let sent = cvt(unsafe {
+            libc::ioctl(
+                fd.as_raw_fd(),
+                hidiocsfeature(report.len()) as _,
+                report.as_ptr(),
+            )
+        })?;
         if sent as usize != report.len() {
-            return Err(io::Error::new(io::ErrorKind::WriteZero, format!("feature report: {sent} of {} bytes", report.len())));
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                format!("feature report: {sent} of {} bytes", report.len()),
+            ));
         }
         Ok(())
     }
@@ -128,9 +150,15 @@ impl Node for DevNodeRo {
 fn check_ids(fd: &OwnedFd, path: &Path, usb: (u16, u16)) -> io::Result<()> {
     let mut info = [0u8; 8];
     cvt(unsafe { libc::ioctl(fd.as_raw_fd(), HIDIOCGRAWINFO as _, info.as_mut_ptr()) })?;
-    let found = (u16::from_ne_bytes([info[4], info[5]]), u16::from_ne_bytes([info[6], info[7]]));
+    let found = (
+        u16::from_ne_bytes([info[4], info[5]]),
+        u16::from_ne_bytes([info[6], info[7]]),
+    );
     if found != usb {
-        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is {:04x}:{:04x} now", path.display(), found.0, found.1)));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} is {:04x}:{:04x} now", path.display(), found.0, found.1),
+        ));
     }
     Ok(())
 }
@@ -150,7 +178,11 @@ pub struct Found {
 /// `HID_ID=0003:00001038:000012E0` → (bus, vendor, product).
 pub fn parse_hid_id(uevent: &str) -> Option<(u16, u16, u16)> {
     let id = uevent.lines().find_map(|l| l.strip_prefix("HID_ID="))?;
-    let mut parts = id.split(':').map(|p| u32::from_str_radix(p.trim(), 16).ok().and_then(|v| u16::try_from(v).ok()));
+    let mut parts = id.split(':').map(|p| {
+        u32::from_str_radix(p.trim(), 16)
+            .ok()
+            .and_then(|v| u16::try_from(v).ok())
+    });
     Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
@@ -158,16 +190,31 @@ pub fn parse_hid_id(uevent: &str) -> Option<(u16, u16, u16)> {
 /// the USB interface above it. A few small reads per node, only when something changed in `/dev`.
 pub fn scan(sys: &Path) -> Vec<Found> {
     let class = sys.join("class/hidraw");
-    let Ok(entries) = std::fs::read_dir(&class) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(&class) else {
+        return Vec::new();
+    };
     let mut found: Vec<Found> = entries
         .filter_map(|e| e.ok())
         .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok().filter(|n| n.starts_with("hidraw"))?;
+            let name = entry
+                .file_name()
+                .into_string()
+                .ok()
+                .filter(|n| n.starts_with("hidraw"))?;
             let base = class.join(&name);
-            let (bus, vendor, product) = parse_hid_id(&std::fs::read_to_string(base.join("device/uevent")).ok()?)?;
+            let (bus, vendor, product) =
+                parse_hid_id(&std::fs::read_to_string(base.join("device/uevent")).ok()?)?;
             // device -> .../1-2:1.4/0003:1038:12E0.0005; its parent is the USB interface.
-            let interface = std::fs::read_to_string(base.join("device/../bInterfaceNumber")).ok().and_then(|s| u8::from_str_radix(s.trim(), 16).ok());
-            Some(Found { name, bus, vendor, product, interface })
+            let interface = std::fs::read_to_string(base.join("device/../bInterfaceNumber"))
+                .ok()
+                .and_then(|s| u8::from_str_radix(s.trim(), 16).ok());
+            Some(Found {
+                name,
+                bus,
+                vendor,
+                product,
+                interface,
+            })
         })
         .collect();
     found.sort_by_key(|f| (f.name.len(), f.name.clone()));
@@ -175,10 +222,18 @@ pub fn scan(sys: &Path) -> Vec<Found> {
 }
 
 /// The first of `models` that is plugged in, and the node of the interface it talks on.
-pub fn pick<'a>(found: &'a [Found], models: &'static [&'static Model]) -> Option<(&'static Model, &'a Found)> {
+pub fn pick<'a>(
+    found: &'a [Found],
+    models: &'static [&'static Model],
+) -> Option<(&'static Model, &'a Found)> {
     models.iter().find_map(|model| {
         let interface = interface_number(model.interface);
-        let node = found.iter().find(|f| f.bus == BUS_USB && f.vendor == model.vendor && model.products.contains(&f.product) && (interface.is_none() || f.interface == interface))?;
+        let node = found.iter().find(|f| {
+            f.bus == BUS_USB
+                && f.vendor == model.vendor
+                && model.products.contains(&f.product)
+                && (interface.is_none() || f.interface == interface)
+        })?;
         Some((*model, node))
     })
 }
@@ -187,7 +242,9 @@ pub fn pick<'a>(found: &'a [Found], models: &'static [&'static Model]) -> Option
 /// `readlink`, not `stat`: a stat through /proc/PID/fd can block on a stuck FUSE file.
 pub fn holders(proc: &Path, node: &Path) -> Vec<u32> {
     let me = std::process::id();
-    let Ok(pids) = std::fs::read_dir(proc) else { return Vec::new() };
+    let Ok(pids) = std::fs::read_dir(proc) else {
+        return Vec::new();
+    };
     // The fd links read as absolute paths without symlinks: a relative or non-canonical `node`
     // would match nothing, and the link would take the headset from ASM.
     let node = std::fs::canonicalize(node).unwrap_or_else(|_| node.to_path_buf());
@@ -196,9 +253,13 @@ pub fn holders(proc: &Path, node: &Path) -> Vec<u32> {
         .filter_map(|e| e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()))
         .filter(|&pid| pid != me)
         .filter(|pid| {
-            let Ok(fds) = std::fs::read_dir(proc.join(pid.to_string()).join("fd")) else { return false };
+            let Ok(fds) = std::fs::read_dir(proc.join(pid.to_string()).join("fd")) else {
+                return false;
+            };
             fds.filter_map(|e| e.ok()).any(|fd| {
-                std::fs::read_link(fd.path()).is_ok_and(|target| target.as_os_str().as_bytes() == want) && can_write(&proc.join(pid.to_string()), &fd.file_name())
+                std::fs::read_link(fd.path())
+                    .is_ok_and(|target| target.as_os_str().as_bytes() == want)
+                    && can_write(&proc.join(pid.to_string()), &fd.file_name())
             })
         })
         .collect()
@@ -207,8 +268,13 @@ pub fn holders(proc: &Path, node: &Path) -> Vec<u32> {
 /// False when `fdinfo` says the descriptor is `O_RDONLY`: a listener (another FreeSeries instance in
 /// monitor mode, a probe) cannot fight over the dial. Unreadable or unparseable counts as a writer.
 fn can_write(pid_dir: &Path, fd: &std::ffi::OsStr) -> bool {
-    let Ok(info) = std::fs::read_to_string(pid_dir.join("fdinfo").join(fd)) else { return true };
-    let flags = info.lines().find_map(|l| l.strip_prefix("flags:")).and_then(|v| i32::from_str_radix(v.trim(), 8).ok());
+    let Ok(info) = std::fs::read_to_string(pid_dir.join("fdinfo").join(fd)) else {
+        return true;
+    };
+    let flags = info
+        .lines()
+        .find_map(|l| l.strip_prefix("flags:"))
+        .and_then(|v| i32::from_str_radix(v.trim(), 8).ok());
     flags.is_none_or(|f| f & libc::O_ACCMODE != libc::O_RDONLY)
 }
 
@@ -272,8 +338,13 @@ impl EventFd {
 }
 
 fn inotify(path: &Path, mask: u32) -> io::Result<OwnedFd> {
-    let fd = unsafe { OwnedFd::from_raw_fd(cvt(libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC))?) };
-    let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let fd = unsafe {
+        OwnedFd::from_raw_fd(cvt(libc::inotify_init1(
+            libc::IN_NONBLOCK | libc::IN_CLOEXEC,
+        ))?)
+    };
+    let c = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     cvt(unsafe { libc::inotify_add_watch(fd.as_raw_fd(), c.as_ptr(), mask) })?;
     Ok(fd)
 }
@@ -290,8 +361,11 @@ fn drain_inotify(fd: RawFd) -> bool {
         let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), n as usize) };
         let mut at = 0;
         while at + std::mem::size_of::<libc::inotify_event>() <= bytes.len() {
-            let event = unsafe { std::ptr::read_unaligned(bytes[at..].as_ptr().cast::<libc::inotify_event>()) };
-            let name = &bytes[at + std::mem::size_of::<libc::inotify_event>()..][..event.len as usize];
+            let event = unsafe {
+                std::ptr::read_unaligned(bytes[at..].as_ptr().cast::<libc::inotify_event>())
+            };
+            let name =
+                &bytes[at + std::mem::size_of::<libc::inotify_event>()..][..event.len as usize];
             hidraw |= name.starts_with(b"hidraw") || event.mask & libc::IN_Q_OVERFLOW != 0;
             at += std::mem::size_of::<libc::inotify_event>() + event.len as usize;
         }
@@ -299,7 +373,11 @@ fn drain_inotify(fd: RawFd) -> bool {
 }
 
 fn pollfd(fd: RawFd) -> libc::pollfd {
-    libc::pollfd { fd, events: libc::POLLIN, revents: 0 }
+    libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    }
 }
 
 /// Finds and opens a known headset's hidraw node; `idle` sleeps until `/dev` changes.
@@ -321,19 +399,46 @@ pub struct Hidraw<N: Node = DevNode> {
 }
 
 impl Hidraw<DevNode> {
-    pub fn new(roots: Roots, on_access: Option<Box<dyn Fn(Access) + Send + Sync>>) -> io::Result<Self> {
+    pub fn new(
+        roots: Roots,
+        on_access: Option<Box<dyn Fn(Access) + Send + Sync>>,
+    ) -> io::Result<Self> {
         Self::with_node(DevNode, roots, on_access)
     }
 }
 
 impl<N: Node> Hidraw<N> {
-    pub fn with_node(node: N, roots: Roots, on_access: Option<Box<dyn Fn(Access) + Send + Sync>>) -> io::Result<Self> {
-        let dev_watch = inotify(&roots.dev, libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE)
-            .inspect_err(|e| log::warn!("headset: can't watch {} ({e}); looking every 2 s", roots.dev.display()))
-            .ok();
-        let status = Arc::new(Status { access: AtomicU8::new(Access::Absent as u8), on_change: on_access });
+    pub fn with_node(
+        node: N,
+        roots: Roots,
+        on_access: Option<Box<dyn Fn(Access) + Send + Sync>>,
+    ) -> io::Result<Self> {
+        let dev_watch = inotify(
+            &roots.dev,
+            libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE,
+        )
+        .inspect_err(|e| {
+            log::warn!(
+                "headset: can't watch {} ({e}); looking every 2 s",
+                roots.dev.display()
+            )
+        })
+        .ok();
+        let status = Arc::new(Status {
+            access: AtomicU8::new(Access::Absent as u8),
+            on_change: on_access,
+        });
         let dev_watch_usable = dev_watch.is_some();
-        Ok(Hidraw { node, roots, dev_watch, dev_watch_usable, wake: Arc::new(EventFd::new()?), status, opened: None, monitor: false })
+        Ok(Hidraw {
+            node,
+            roots,
+            dev_watch,
+            dev_watch_usable,
+            wake: Arc::new(EventFd::new()?),
+            status,
+            opened: None,
+            monitor: false,
+        })
     }
 
     /// A link that never writes and never counts as the owner (use with `DevNodeRo`).
@@ -344,7 +449,9 @@ impl<N: Node> Hidraw<N> {
 
     /// Until when the next open must wait (the last link ended within `REOPEN` of being opened).
     fn reopen_at(&self) -> Option<Instant> {
-        self.opened.map(|at| at + REOPEN).filter(|&at| at > Instant::now())
+        self.opened
+            .map(|at| at + REOPEN)
+            .filter(|&at| at > Instant::now())
     }
 
     pub fn status(&self) -> Arc<Status> {
@@ -355,9 +462,16 @@ impl<N: Node> Hidraw<N> {
 impl<N: Node> HidTransport for Hidraw<N> {
     type Link = HidrawLink<N>;
 
-    fn open(&mut self, models: &'static [&'static Model]) -> Option<(&'static Model, HidrawLink<N>)> {
+    fn open(
+        &mut self,
+        models: &'static [&'static Model],
+    ) -> Option<(&'static Model, HidrawLink<N>)> {
         if self.dev_watch.is_none() && self.dev_watch_usable {
-            self.dev_watch = inotify(&self.roots.dev, libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE).ok();
+            self.dev_watch = inotify(
+                &self.roots.dev,
+                libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE,
+            )
+            .ok();
         }
         if self.reopen_at().is_some() {
             return None; // `idle` waits out the rest
@@ -375,7 +489,11 @@ impl<N: Node> HidTransport for Hidraw<N> {
             Ok(fd) => fd,
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
                 if self.status.get() != Access::NoPermission {
-                    log::info!("headset: {} is plugged in but {} isn't ours to open yet ({e}); waiting for udev", model.name, path.display());
+                    log::info!(
+                        "headset: {} is plugged in but {} isn't ours to open yet ({e}); waiting for udev",
+                        model.name,
+                        path.display()
+                    );
                 }
                 self.status.set(Access::NoPermission);
                 return None;
@@ -387,7 +505,11 @@ impl<N: Node> HidTransport for Hidraw<N> {
             }
         };
         // After our own open, so that one isn't reported; before the scan, so nothing slips between.
-        let watch = inotify(&path, libc::IN_OPEN | libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE).ok();
+        let watch = inotify(
+            &path,
+            libc::IN_OPEN | libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE,
+        )
+        .ok();
         let mut link = HidrawLink {
             fd,
             node: self.node.clone(),
@@ -427,7 +549,11 @@ impl<N: Node> HidTransport for Hidraw<N> {
         // No timeout (no wakeups) unless an open is held back; orders don't cut that short, stop does.
         let until = self.reopen_at();
         while !stop.load(Ordering::Relaxed) {
-            let ms = until.map_or(-1, |at| at.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000) as i32);
+            let ms = until.map_or(-1, |at| {
+                at.saturating_duration_since(Instant::now())
+                    .as_micros()
+                    .div_ceil(1000) as i32
+            });
             let mut fds = [pollfd(watch.as_raw_fd()), pollfd(wake)];
             let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) };
             if ready == 0 {
@@ -495,7 +621,11 @@ impl<N: Node> HidrawLink<N> {
 
     /// Who else has the node open decides what we may write. Becoming the owner sends what was held back.
     fn recheck(&mut self) -> Result<(), String> {
-        let others = if self.monitor { Vec::new() } else { holders(&self.proc, &self.path) };
+        let others = if self.monitor {
+            Vec::new()
+        } else {
+            holders(&self.proc, &self.path)
+        };
         let access = if self.monitor {
             Access::Monitor
         } else if others.is_empty() {
@@ -505,8 +635,14 @@ impl<N: Node> HidrawLink<N> {
         };
         if access != self.status.get() {
             match access {
-                Access::Monitor => log::info!("headset: {} is only listened to (monitor mode: nothing is written)", self.path.display()),
-                Access::ReadOnly => log::info!("headset: {} is also open in pid {others:?}: read-only (battery, mute and presence only)", self.path.display()),
+                Access::Monitor => log::info!(
+                    "headset: {} is only listened to (monitor mode: nothing is written)",
+                    self.path.display()
+                ),
+                Access::ReadOnly => log::info!(
+                    "headset: {} is also open in pid {others:?}: read-only (battery, mute and presence only)",
+                    self.path.display()
+                ),
                 _ => log::info!("headset: {} is ours", self.path.display()),
             }
         }
@@ -545,7 +681,8 @@ impl<N: Node> HidrawLink<N> {
 
     fn send(&self, message: &[u8]) -> Result<(), String> {
         loop {
-            let n = unsafe { libc::write(self.fd.as_raw_fd(), message.as_ptr().cast(), message.len()) };
+            let n =
+                unsafe { libc::write(self.fd.as_raw_fd(), message.as_ptr().cast(), message.len()) };
             if n == message.len() as isize {
                 return Ok(());
             }
@@ -553,7 +690,15 @@ impl<N: Node> HidrawLink<N> {
             if n < 0 && e.raw_os_error() == Some(libc::EINTR) {
                 continue;
             }
-            return Err(if n < 0 { self.lost("write", e) } else { format!("{}: wrote {n} of {} bytes", self.path.display(), message.len()) });
+            return Err(if n < 0 {
+                self.lost("write", e)
+            } else {
+                format!(
+                    "{}: wrote {n} of {} bytes",
+                    self.path.display(),
+                    message.len()
+                )
+            });
         }
     }
 
@@ -595,7 +740,9 @@ impl<N: Node> HidLink for HidrawLink<N> {
             self.dropped = self.dropped.wrapping_add(1);
             return Ok(());
         }
-        self.node.set_feature(self.fd.as_fd(), report).map_err(|e| self.lost("feature report", e))
+        self.node
+            .set_feature(self.fd.as_fd(), report)
+            .map_err(|e| self.lost("feature report", e))
     }
 
     /// One report per call. `Ok(0)`: the time is up, or the interrupter was called.
@@ -605,7 +752,11 @@ impl<N: Node> HidLink for HidrawLink<N> {
         loop {
             let left = until.saturating_duration_since(Instant::now());
             let ms = left.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32;
-            let mut fds = [pollfd(self.fd.as_raw_fd()), pollfd(self.wake.0.as_raw_fd()), pollfd(watch)];
+            let mut fds = [
+                pollfd(self.fd.as_raw_fd()),
+                pollfd(self.wake.0.as_raw_fd()),
+                pollfd(watch),
+            ];
             let ready = unsafe { libc::poll(fds.as_mut_ptr(), 3, ms) };
             if ready < 0 {
                 let e = io::Error::last_os_error();
@@ -622,7 +773,9 @@ impl<N: Node> HidLink for HidrawLink<N> {
                 self.wake.drain(); // the watcher looks at its orders after every read anyway
             }
             if fds[0].revents & libc::POLLIN != 0 {
-                let n = unsafe { libc::read(self.fd.as_raw_fd(), into.as_mut_ptr().cast(), into.len()) };
+                let n = unsafe {
+                    libc::read(self.fd.as_raw_fd(), into.as_mut_ptr().cast(), into.len())
+                };
                 if n > 0 {
                     return Ok(n as usize);
                 }
@@ -663,25 +816,38 @@ pub enum Release {
 
 /// Run by systemd after the daemon stopped (`ExecStopPost`, `$EXIT_STATUS`): gives the dial and the
 /// display back to the hardware if the daemon owned the headset and didn't do it itself (a crash).
-pub fn release<N: Node>(node: &N, roots: &Roots, models: &'static [&'static Model], exit_status: Option<&str>) -> Result<Release, String> {
+pub fn release<N: Node>(
+    node: &N,
+    roots: &Roots,
+    models: &'static [&'static Model],
+    exit_status: Option<&str>,
+) -> Result<Release, String> {
     if exit_status == Some("75") {
         return Ok(Release::Restarting);
     }
-    let Some(file) = roots.owner_file.as_ref().filter(|f| f.exists()) else { return Ok(Release::NotOwner) };
+    let Some(file) = roots.owner_file.as_ref().filter(|f| f.exists()) else {
+        return Ok(Release::NotOwner);
+    };
     let found = scan(&roots.sys);
     let Some((model, at)) = pick(&found, models) else {
         let _ = std::fs::remove_file(file);
         return Ok(Release::NoHeadset);
     };
     let path = roots.dev.join(&at.name);
-    let fd = node.open(&path, (at.vendor, at.product)).map_err(|e| format!("{}: {e}", path.display()))?;
+    let fd = node
+        .open(&path, (at.vendor, at.product))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let release = model.oled.as_ref().map(|o| o.release);
     for command in model.dial_off.iter().copied().chain(release) {
         let mut message = vec![0u8; model.report_length];
         message[..command.len()].copy_from_slice(command);
         let n = unsafe { libc::write(fd.as_raw_fd(), message.as_ptr().cast(), message.len()) };
         if n != message.len() as isize {
-            return Err(format!("{}: write: {}", path.display(), io::Error::last_os_error()));
+            return Err(format!(
+                "{}: write: {}",
+                path.display(),
+                io::Error::last_os_error()
+            ));
         }
         std::thread::sleep(model.pace);
     }
@@ -705,9 +871,19 @@ mod tests {
 
     #[test]
     fn hid_ids() {
-        assert_eq!(parse_hid_id("DRIVER=hid-generic\nHID_ID=0003:00001038:000012E0\nHID_NAME=x\n"), Some((3, 0x1038, 0x12E0)));
-        assert_eq!(parse_hid_id("HID_ID=0018:00002808:00000204"), Some((0x18, 0x2808, 0x0204)));
-        assert_eq!(parse_hid_id("HID_ID=0003:00011038:000012E0"), None, "not a 16-bit vendor");
+        assert_eq!(
+            parse_hid_id("DRIVER=hid-generic\nHID_ID=0003:00001038:000012E0\nHID_NAME=x\n"),
+            Some((3, 0x1038, 0x12E0))
+        );
+        assert_eq!(
+            parse_hid_id("HID_ID=0018:00002808:00000204"),
+            Some((0x18, 0x2808, 0x0204))
+        );
+        assert_eq!(
+            parse_hid_id("HID_ID=0003:00011038:000012E0"),
+            None,
+            "not a 16-bit vendor"
+        );
         assert_eq!(parse_hid_id("HID_NAME=x"), None);
     }
 }

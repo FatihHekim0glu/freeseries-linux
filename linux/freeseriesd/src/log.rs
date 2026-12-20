@@ -57,13 +57,24 @@ pub fn init_cli() {
 }
 
 fn level_from_env() -> log::LevelFilter {
-    std::env::var("FREESERIES_LOG").ok().and_then(|v| v.parse().ok()).unwrap_or(log::LevelFilter::Info)
+    std::env::var("FREESERIES_LOG")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(log::LevelFilter::Info)
 }
 
 fn install(dir: Option<PathBuf>, stderr: bool, level: log::LevelFilter) {
     let logger = LOGGER.get_or_init(|| Logger {
         level,
-        inner: Mutex::new(Inner { dir, file: None, size: 0, max: MAX_FILE, broken: false, stderr, ring: VecDeque::new() }),
+        inner: Mutex::new(Inner {
+            dir,
+            file: None,
+            size: 0,
+            max: MAX_FILE,
+            broken: false,
+            stderr,
+            ring: VecDeque::new(),
+        }),
         tap: Mutex::new(None),
     });
     if log::set_logger(logger).is_ok() {
@@ -84,7 +95,9 @@ pub fn flush() {
 
 /// Everything still in the ring, oldest first, one line per `\n`.
 pub fn recent() -> String {
-    let Some(l) = LOGGER.get() else { return String::new() };
+    let Some(l) = LOGGER.get() else {
+        return String::new();
+    };
     let inner = l.inner.lock().unwrap_or_else(|e| e.into_inner());
     let (a, b) = inner.ring.as_slices();
     let mut bytes = Vec::with_capacity(a.len() + b.len());
@@ -110,15 +123,30 @@ impl log::Log for Logger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let line = format!("[{}][{}][{}] {}", now_local(), record.target(), record.level(), record.args());
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).write(&line);
+        let line = format!(
+            "[{}][{}][{}] {}",
+            now_local(),
+            record.target(),
+            record.level(),
+            record.args()
+        );
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .write(&line);
         if let Some(tap) = self.tap.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             tap(&line);
         }
     }
 
     fn flush(&self) {
-        if let Some(f) = self.inner.lock().unwrap_or_else(|e| e.into_inner()).file.as_mut() {
+        if let Some(f) = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .file
+            .as_mut()
+        {
             let _ = f.flush();
         }
     }
@@ -148,7 +176,10 @@ impl Inner {
                 }
                 Err(e) => {
                     self.broken = true;
-                    eprintln!("freeseriesd: cannot write the log in {}: {e}", dir.display());
+                    eprintln!(
+                        "freeseriesd: cannot write the log in {}: {e}",
+                        dir.display()
+                    );
                 }
             }
         }
@@ -162,14 +193,24 @@ impl Inner {
 
 fn open(dir: &Path) -> std::io::Result<(File, u64)> {
     crate::paths::ensure_private_dir(dir)?;
-    let f = OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join(FILE_NAME))?;
+    let f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(dir.join(FILE_NAME))?;
     let size = f.metadata()?.len();
     Ok((f, size))
 }
 
 /// `freeseries.log` becomes `.1`, `.1` becomes `.2`, and so on; the oldest of `keep` files goes.
 pub fn rotate(dir: &Path, keep: usize) {
-    let name = |i: usize| if i == 0 { dir.join(FILE_NAME) } else { dir.join(format!("{FILE_NAME}.{i}")) };
+    let name = |i: usize| {
+        if i == 0 {
+            dir.join(FILE_NAME)
+        } else {
+            dir.join(format!("{FILE_NAME}.{i}"))
+        }
+    };
     let _ = std::fs::remove_file(name(keep - 1));
     for i in (0..keep - 1).rev() {
         let _ = std::fs::rename(name(i), name(i + 1));
@@ -198,7 +239,15 @@ fn now_local() -> String {
         libc::localtime_r(&t, &mut tm);
         tm
     };
-    format!("{:04}-{:02}-{:02}][{:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+    format!(
+        "{:04}-{:02}-{:02}][{:02}:{:02}:{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
 }
 
 #[cfg(test)]
@@ -225,20 +274,42 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fsd-log-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut inner = Inner { dir: Some(dir.clone()), file: None, size: 0, max: 1000, broken: false, stderr: false, ring: VecDeque::new() };
+        let mut inner = Inner {
+            dir: Some(dir.clone()),
+            file: None,
+            size: 0,
+            max: 1000,
+            broken: false,
+            stderr: false,
+            ring: VecDeque::new(),
+        };
         let line = "z".repeat(99); // 100 bytes with its newline: 10 per file
         for _ in 0..45 {
             inner.write(&line);
         }
-        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         names.sort();
-        assert_eq!(names, ["freeseries.log", "freeseries.log.1", "freeseries.log.2"]);
+        assert_eq!(
+            names,
+            ["freeseries.log", "freeseries.log.1", "freeseries.log.2"]
+        );
         for n in &names {
             let size = std::fs::metadata(dir.join(n)).unwrap().len();
             assert!(size <= 1000, "{n}: {size}");
         }
-        assert_eq!(std::fs::metadata(dir.join("freeseries.log")).unwrap().len(), 500);
-        assert_eq!(std::fs::metadata(dir.join("freeseries.log.2")).unwrap().len(), 1000);
+        assert_eq!(
+            std::fs::metadata(dir.join("freeseries.log")).unwrap().len(),
+            500
+        );
+        assert_eq!(
+            std::fs::metadata(dir.join("freeseries.log.2"))
+                .unwrap()
+                .len(),
+            1000
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

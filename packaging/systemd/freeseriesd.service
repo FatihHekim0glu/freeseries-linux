@@ -1,0 +1,25 @@
+[Unit]
+Description=FreeSeries audio mixer
+After=pipewire.service wireplumber.service graphical-session.target
+Wants=pipewire.service wireplumber.service
+PartOf=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/freeseriesd run
+ExecStopPost=/usr/bin/freeseriesd headset-release
+Restart=on-failure
+RestartSec=1
+Environment=MALLOC_ARENA_MAX=1
+
+# No MemoryHigh/MemoryMax/TasksMax/RestrictNamespaces/Protect* block on purpose: when the user manager
+# refuses StartTransientUnit, the daemon starts the UI itself (posix_spawn plus setsid) and that UI stays
+# in this unit's cgroup, so WebKit would run under the daemon's limits (a 96M cap, no user namespaces for
+# its sandbox). Safe to add later: NoNewPrivileges=yes, LockPersonality=yes, RestrictRealtime=no is NOT
+# (the audio thread needs realtime), MemoryDenyWriteExecute is NOT (WebKit JIT). Limits only if the UI
+# is started through StartTransientUnit alone.
+
+[Install]
+WantedBy=graphical-session.target

@@ -19,7 +19,9 @@ thread_local! {
 
 pub fn handle(call: &Call) -> Handled {
     match call.cmd {
-        "about" => Handled::Now(Ok(json!({ "version": crate::VERSION, "commit": crate::COMMIT, "dev": cx().instance.is_dev() }))),
+        "about" => Handled::Now(Ok(
+            json!({ "version": crate::VERSION, "commit": crate::COMMIT, "dev": cx().instance.is_dev() }),
+        )),
         "open_log_folder" => open_log_folder().into(),
         "log_subscribe" => log_subscribe(call).into(),
         _ => Handled::NotMine,
@@ -33,7 +35,11 @@ fn open_log_folder() -> Result<Value, String> {
     let dir = cx().paths.logs();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let status = std::process::Command::new("/bin/sh")
-        .args(["-c", r#"exec xdg-open "$1" </dev/null >/dev/null 2>&1 &"#, "xdg-open"])
+        .args([
+            "-c",
+            r#"exec xdg-open "$1" </dev/null >/dev/null 2>&1 &"#,
+            "xdg-open",
+        ])
         .arg(&dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -120,9 +126,18 @@ mod tests {
 
     #[test]
     fn log_lines_become_level_and_message() {
-        assert_eq!(entry("[2026-12-20][10:00:00][freeseriesd::pw][WARN] link lost"), json!({"level": "warn", "message": "link lost"}));
-        assert_eq!(entry("[d][t][x][ERROR] boom [not a prefix]"), json!({"level": "error", "message": "boom [not a prefix]"}));
-        assert_eq!(entry("[d][t][x][INFO] hi"), json!({"level": "info", "message": "hi"}));
+        assert_eq!(
+            entry("[2026-12-20][10:00:00][freeseriesd::pw][WARN] link lost"),
+            json!({"level": "warn", "message": "link lost"})
+        );
+        assert_eq!(
+            entry("[d][t][x][ERROR] boom [not a prefix]"),
+            json!({"level": "error", "message": "boom [not a prefix]"})
+        );
+        assert_eq!(
+            entry("[d][t][x][INFO] hi"),
+            json!({"level": "info", "message": "hi"})
+        );
         assert_eq!(entry("plain"), json!({"level": "info", "message": "plain"}));
     }
 }

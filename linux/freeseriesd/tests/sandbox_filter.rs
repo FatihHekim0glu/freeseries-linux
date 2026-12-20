@@ -26,15 +26,18 @@ use freeseriesd::pw::filter::{Dir, Dsp, Filter, PortSpec, Ports, State, ftz_daz,
 use freeseriesd::pw::links::{End, LinkSet, LinkStatus, Links, Stats, Want};
 use freeseriesd::pw::{Event, Pw};
 use pipewire as pw;
+use pw::loop_::Timeout;
 use pw::properties::{PropertiesBox, properties};
 use pw::spa::sys::spa_io_position;
-use pw::loop_::Timeout;
 use serde_json::Value;
 
 fn sandbox() -> PathBuf {
     let dir = std::env::var_os("SANDBOX_DIR").expect("run inside tools/pw-sandbox/run.sh");
     let run = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
-    assert!(!run.starts_with("/run/user"), "refusing to run against the live session");
+    assert!(
+        !run.starts_with("/run/user"),
+        "refusing to run against the live session"
+    );
     PathBuf::from(dir)
 }
 
@@ -50,7 +53,8 @@ impl Env {
     fn new() -> Env {
         sandbox();
         pw::init();
-        let ml: &'static pw::main_loop::MainLoopRc = Box::leak(Box::new(pw::main_loop::MainLoopRc::new(None).unwrap()));
+        let ml: &'static pw::main_loop::MainLoopRc =
+            Box::leak(Box::new(pw::main_loop::MainLoopRc::new(None).unwrap()));
         let pw = Pw::connect(ml, Instance::Dev).expect("connect to the sandbox's PipeWire");
         let synced = Rc::new(Cell::new(false));
         let errors = Rc::new(RefCell::new(Vec::new()));
@@ -58,14 +62,26 @@ impl Env {
             let (synced, errors) = (synced.clone(), errors.clone());
             move |ev| match ev {
                 Event::Synced => synced.set(true),
-                Event::Error { id, res, message, .. } => errors.borrow_mut().push(format!("id {id} res {res}: {message}")),
+                Event::Error {
+                    id, res, message, ..
+                } => errors
+                    .borrow_mut()
+                    .push(format!("id {id} res {res}: {message}")),
                 _ => {}
             }
         });
         pw.start();
         let links = Links::new(&pw);
-        let env = Env { ml, pw, links, errors };
-        assert!(env.pump_until(Duration::from_secs(10), || synced.get()), "no start-up sync");
+        let env = Env {
+            ml,
+            pw,
+            links,
+            errors,
+        };
+        assert!(
+            env.pump_until(Duration::from_secs(10), || synced.get()),
+            "no start-up sync"
+        );
         env
     }
 
@@ -80,7 +96,9 @@ impl Env {
             if left.is_zero() {
                 return false;
             }
-            self.ml.loop_().iterate(Timeout::Finite(left.min(Duration::from_millis(20))));
+            self.ml
+                .loop_()
+                .iterate(Timeout::Finite(left.min(Duration::from_millis(20))));
         }
     }
 
@@ -89,11 +107,15 @@ impl Env {
     }
 
     fn has_node(&self, name: &str) -> bool {
-        freeseriesd::pw::registry::lock(&self.pw.graph).node_by_name(name).is_some()
+        freeseriesd::pw::registry::lock(&self.pw.graph)
+            .node_by_name(name)
+            .is_some()
     }
 
     fn has_port(&self, node: &str, port: &str, out: bool) -> bool {
-        freeseriesd::pw::registry::lock(&self.pw.graph).find_port(node, port, out).is_some()
+        freeseriesd::pw::registry::lock(&self.pw.graph)
+            .find_port(node, port, out)
+            .is_some()
     }
 
     /// A null sink like the plan's channel sinks (§6.1).
@@ -109,8 +131,23 @@ impl Env {
             "priority.driver" => "0",
             "object.linger" => "false",
         };
-        let node = self.pw.core.create_object::<pw::node::Node>("adapter", &props).expect("create the null sink");
-        assert!(self.pump_until(Duration::from_secs(5), || self.has_port(name, "monitor_FL", true) && self.has_port(name, "playback_FL", false)), "{name} got no ports");
+        let node = self
+            .pw
+            .core
+            .create_object::<pw::node::Node>("adapter", &props)
+            .expect("create the null sink");
+        assert!(
+            self.pump_until(Duration::from_secs(5), || self.has_port(
+                name,
+                "monitor_FL",
+                true
+            ) && self.has_port(
+                name,
+                "playback_FL",
+                false
+            )),
+            "{name} got no ports"
+        );
         node
     }
 }
@@ -153,10 +190,26 @@ fn filter_props(name: &str, passive: bool) -> PropertiesBox {
 }
 
 const PORTS: [PortSpec<'static>; 4] = [
-    PortSpec { dir: Dir::In, name: "in_FL", channel: "FL" },
-    PortSpec { dir: Dir::In, name: "in_FR", channel: "FR" },
-    PortSpec { dir: Dir::Out, name: "out_FL", channel: "FL" },
-    PortSpec { dir: Dir::Out, name: "out_FR", channel: "FR" },
+    PortSpec {
+        dir: Dir::In,
+        name: "in_FL",
+        channel: "FL",
+    },
+    PortSpec {
+        dir: Dir::In,
+        name: "in_FR",
+        channel: "FR",
+    },
+    PortSpec {
+        dir: Dir::Out,
+        name: "out_FL",
+        channel: "FL",
+    },
+    PortSpec {
+        dir: Dir::Out,
+        name: "out_FR",
+        channel: "FR",
+    },
 ];
 
 struct Rig {
@@ -168,17 +221,47 @@ struct Rig {
 fn make_filter(env: &Env, name: &str, passive: bool) -> Rig {
     let mxcsr = Arc::new(AtomicU32::new(0));
     let cycles = Arc::new(AtomicU64::new(0));
-    let dsp = Passthrough { mxcsr: mxcsr.clone(), cycles: cycles.clone() };
-    let filter = Filter::new(&env.pw.core, name, filter_props(name, passive), &PORTS, dsp, None).expect("create the filter");
-    assert!(env.pump_until(Duration::from_secs(5), || env.has_port(name, "in_FL", false) && env.has_port(name, "out_FR", true)), "the filter got no ports");
-    Rig { filter, mxcsr, cycles }
+    let dsp = Passthrough {
+        mxcsr: mxcsr.clone(),
+        cycles: cycles.clone(),
+    };
+    let filter = Filter::new(
+        &env.pw.core,
+        name,
+        filter_props(name, passive),
+        &PORTS,
+        dsp,
+        None,
+    )
+    .expect("create the filter");
+    assert!(
+        env.pump_until(Duration::from_secs(5), || env
+            .has_port(name, "in_FL", false)
+            && env.has_port(name, "out_FR", true)),
+        "the filter got no ports"
+    );
+    Rig {
+        filter,
+        mxcsr,
+        cycles,
+    }
 }
 
 fn chain_wants(src: &str, filter: &str, sink: &str) -> Vec<Want> {
     let mut w = Vec::new();
     for ch in ["FL", "FR"] {
-        w.push(Want::new(src, &format!("monitor_{ch}"), filter, &format!("in_{ch}")));
-        w.push(Want::new(filter, &format!("out_{ch}"), sink, &format!("playback_{ch}")));
+        w.push(Want::new(
+            src,
+            &format!("monitor_{ch}"),
+            filter,
+            &format!("in_{ch}"),
+        ));
+        w.push(Want::new(
+            filter,
+            &format!("out_{ch}"),
+            sink,
+            &format!("playback_{ch}"),
+        ));
     }
     w
 }
@@ -207,7 +290,14 @@ fn node_prop(dump: &[Value], node_name: &str, key: &str) -> Option<String> {
 
 /// `pw-link -l`: is `out` linked to `inp` (`node:port` each)?
 fn pw_linked(out: &str, inp: &str) -> bool {
-    let text = String::from_utf8(Command::new("pw-link").arg("-l").output().expect("pw-link").stdout).unwrap();
+    let text = String::from_utf8(
+        Command::new("pw-link")
+            .arg("-l")
+            .output()
+            .expect("pw-link")
+            .stdout,
+    )
+    .unwrap();
     let mut cur = "";
     for line in text.lines() {
         if let Some(rest) = line.trim_start().strip_prefix("|->") {
@@ -222,12 +312,23 @@ fn pw_linked(out: &str, inp: &str) -> bool {
 }
 
 fn count_passive_links() -> usize {
-    pw_dump().iter().filter(|o| o["type"] == "PipeWire:Interface:Link" && prop_str(&o["info"]["props"]["link.passive"]).as_deref() == Some("true")).count()
+    pw_dump()
+        .iter()
+        .filter(|o| {
+            o["type"] == "PipeWire:Interface:Link"
+                && prop_str(&o["info"]["props"]["link.passive"]).as_deref() == Some("true")
+        })
+        .count()
 }
 
 fn fake_device(action: &str, name: &str) {
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/pw-sandbox/fake-device.sh");
-    let st = Command::new(script).args([action, name]).stdout(Stdio::null()).status().expect("fake-device.sh");
+    let script =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/pw-sandbox/fake-device.sh");
+    let st = Command::new(script)
+        .args([action, name])
+        .stdout(Stdio::null())
+        .status()
+        .expect("fake-device.sh");
     assert!(st.success(), "fake-device.sh {action} {name}");
 }
 
@@ -279,13 +380,25 @@ fn wav_rms_db(path: &std::path::Path) -> [f64; 2] {
         }
         pos = end + (size & 1);
     }
-    let x: Vec<f32> = data.expect("no data chunk").as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+    let x: Vec<f32> = data
+        .expect("no data chunk")
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect();
     let frames = x.len() / ch;
     let active = |f: usize| (0..ch).any(|c| x[f * ch + c].abs() > 1e-4);
-    let first = (0..frames).find(|&f| active(f)).expect("the recording is silent");
+    let first = (0..frames)
+        .find(|&f| active(f))
+        .expect("the recording is silent");
     let last = (0..frames).rev().find(|&f| active(f)).unwrap();
     let skip = 12_000;
-    assert!(last - first > 4 * skip, "the active region is too short ({} frames)", last - first);
+    assert!(
+        last - first > 4 * skip,
+        "the active region is too short ({} frames)",
+        last - first
+    );
     let mut out = [0f64; 2];
     for (c, o) in out.iter_mut().enumerate().take(ch.min(2)) {
         let (mut s, mut n) = (0f64, 0usize);
@@ -300,7 +413,11 @@ fn wav_rms_db(path: &std::path::Path) -> [f64; 2] {
 }
 
 fn spawn(cmd: &mut Command) -> Child {
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("spawn")
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn")
 }
 
 fn interrupt(mut c: Child) {
@@ -314,15 +431,38 @@ fn interrupt(mut c: Child) {
 fn passthrough_tone_one_client_ftz_daz() {
     let env = Env::new();
     let _src = env.null_sink("wp08.src");
-    assert!(env.has_node("test.headphones"), "the sandbox has no test.headphones");
+    assert!(
+        env.has_node("test.headphones"),
+        "the sandbox has no test.headphones"
+    );
     let rig = make_filter(&env, "wp08.filter", false);
-    let set = env.links.add(chain_wants("wp08.src", "wp08.filter", "test.headphones"), None);
-    assert!(env.pump_until(Duration::from_secs(10), || set.all_ok()), "links did not negotiate:\n{}", set.describe());
-    assert_eq!(rig.filter.state(), State::Streaming, "the filter is not streaming");
+    let set = env.links.add(
+        chain_wants("wp08.src", "wp08.filter", "test.headphones"),
+        None,
+    );
+    assert!(
+        env.pump_until(Duration::from_secs(10), || set.all_ok()),
+        "links did not negotiate:\n{}",
+        set.describe()
+    );
+    assert_eq!(
+        rig.filter.state(),
+        State::Streaming,
+        "the filter is not streaming"
+    );
     // The filter is in the path: src -> filter -> headphones, per channel (a fallback of pw-cat to the
     // default sink would not show here).
     for ch in ["FL", "FR"] {
-        assert!(env.pump_until(Duration::from_secs(5), || pw_linked(&format!("wp08.src:monitor_{ch}"), &format!("wp08.filter:in_{ch}")) && pw_linked(&format!("wp08.filter:out_{ch}"), &format!("test.headphones:playback_{ch}"))), "the filter is not linked into the path on {ch}");
+        assert!(
+            env.pump_until(Duration::from_secs(5), || pw_linked(
+                &format!("wp08.src:monitor_{ch}"),
+                &format!("wp08.filter:in_{ch}")
+            ) && pw_linked(
+                &format!("wp08.filter:out_{ch}"),
+                &format!("test.headphones:playback_{ch}")
+            )),
+            "the filter is not linked into the path on {ch}"
+        );
     }
 
     // A 1 kHz tone at -20 dBFS RMS into the null sink; record test.headphones' monitor.
@@ -331,9 +471,28 @@ fn passthrough_tone_one_client_ftz_daz() {
     let rec = dir.join("wp08-rec.wav");
     let _ = std::fs::remove_file(&rec);
     sine_wav(&tone, 1000.0, -20.0, 3.0);
-    let recorder = spawn(Command::new("pw-record").args(["--target", "test.headphones", "-P", "stream.capture.sink=true", "--format", "f32", "--rate", "48000", "--channels", "2"]).arg(&rec));
+    let recorder = spawn(
+        Command::new("pw-record")
+            .args([
+                "--target",
+                "test.headphones",
+                "-P",
+                "stream.capture.sink=true",
+                "--format",
+                "f32",
+                "--rate",
+                "48000",
+                "--channels",
+                "2",
+            ])
+            .arg(&rec),
+    );
     env.pump(Duration::from_millis(600));
-    let mut player = spawn(Command::new("pw-cat").args(["-p", "--latency", "1024", "--target", "wp08.src"]).arg(&tone));
+    let mut player = spawn(
+        Command::new("pw-cat")
+            .args(["-p", "--latency", "1024", "--target", "wp08.src"])
+            .arg(&tone),
+    );
     // The loop must keep running while the tone plays (link and port events), then wait for the player.
     let t0 = Instant::now();
     while player.try_wait().unwrap().is_none() && t0.elapsed() < Duration::from_secs(15) {
@@ -347,7 +506,12 @@ fn passthrough_tone_one_client_ftz_daz() {
     let out = wav_rms_db(&rec);
     println!("input  RMS dB: {inp:?}\noutput RMS dB: {out:?}");
     for c in 0..2 {
-        assert!((out[c] - inp[c]).abs() <= 0.01, "channel {c}: {} dB in, {} dB out", inp[c], out[c]);
+        assert!(
+            (out[c] - inp[c]).abs() <= 0.01,
+            "channel {c}: {} dB in, {} dB out",
+            inp[c],
+            out[c]
+        );
     }
 
     // Exactly one Client for our pid (pw_filter_new on the shared core, never pw_filter_new_simple).
@@ -356,29 +520,55 @@ fn passthrough_tone_one_client_ftz_daz() {
     let clients: Vec<_> = dump
         .iter()
         .filter(|o| o["type"] == "PipeWire:Interface:Client")
-        .filter(|o| o["info"]["props"]["pipewire.sec.pid"].as_u64().map(|p| p.to_string()).as_deref() == Some(pid.as_str()))
+        .filter(|o| {
+            o["info"]["props"]["pipewire.sec.pid"]
+                .as_u64()
+                .map(|p| p.to_string())
+                .as_deref()
+                == Some(pid.as_str())
+        })
         .collect();
     assert_eq!(clients.len(), 1, "clients for pid {pid}: {}", clients.len());
 
     // MXCSR read inside process(): FTZ and DAZ set by the context's cpu.zero.denormals.
     let m = rig.mxcsr.load(Ordering::Relaxed);
     println!("mxcsr={m:#x} cycles={}", rig.cycles.load(Ordering::Relaxed));
-    assert!(rig.cycles.load(Ordering::Relaxed) > 0, "process() never ran");
+    assert!(
+        rig.cycles.load(Ordering::Relaxed) > 0,
+        "process() never ran"
+    );
     assert!(ftz_daz(m), "FTZ/DAZ not set inside process(): mxcsr={m:#x}");
     drop(set);
 
     // `invoke` runs on the data thread, and waits for it.
     let main = std::thread::current().id();
     let mut elsewhere = false;
-    assert!(rig.filter.invoke(|d| elsewhere = std::thread::current().id() != main && d.cycles.load(Ordering::Relaxed) > 0));
+    assert!(
+        rig.filter.invoke(|d| elsewhere =
+            std::thread::current().id() != main && d.cycles.load(Ordering::Relaxed) > 0)
+    );
     assert!(elsewhere, "invoke ran on the main thread");
 
     // Dropping a filter does not fire its on_state callback (no spurious "lost" on a deliberate drop).
     let fired = Rc::new(Cell::new(0u32));
     let counter = fired.clone();
-    let dsp = Passthrough { mxcsr: Arc::new(AtomicU32::new(0)), cycles: Arc::new(AtomicU64::new(0)) };
-    let f2 = Filter::new(&env.pw.core, "wp08.cb", filter_props("wp08.cb", false), &PORTS, dsp, Some(Box::new(move |_, _| counter.set(counter.get() + 1)))).unwrap();
-    assert!(env.pump_until(Duration::from_secs(5), || fired.get() > 0), "on_state never fired");
+    let dsp = Passthrough {
+        mxcsr: Arc::new(AtomicU32::new(0)),
+        cycles: Arc::new(AtomicU64::new(0)),
+    };
+    let f2 = Filter::new(
+        &env.pw.core,
+        "wp08.cb",
+        filter_props("wp08.cb", false),
+        &PORTS,
+        dsp,
+        Some(Box::new(move |_, _| counter.set(counter.get() + 1))),
+    )
+    .unwrap();
+    assert!(
+        env.pump_until(Duration::from_secs(5), || fired.get() > 0),
+        "on_state never fired"
+    );
     let before = fired.get();
     drop(f2);
     assert_eq!(fired.get(), before, "on_state fired inside Drop");
@@ -389,54 +579,151 @@ fn passthrough_tone_one_client_ftz_daz() {
 fn links_follow_late_ports_and_drop() {
     let env = Env::new();
     let _src = env.null_sink("wp08.src");
-    let wants = vec![Want::new("wp08.src", "monitor_FL", "wp08.late", "playback_FL"), Want::new("wp08.src", "monitor_FR", "wp08.late", "playback_FR")];
+    let wants = vec![
+        Want::new("wp08.src", "monitor_FL", "wp08.late", "playback_FL"),
+        Want::new("wp08.src", "monitor_FR", "wp08.late", "playback_FR"),
+    ];
     let set = env.links.add(wants, None);
     env.pump(Duration::from_millis(800));
-    assert_eq!(set.summary().0, 0, "links were made before the target existed");
+    assert_eq!(
+        set.summary().0,
+        0,
+        "links were made before the target existed"
+    );
     assert!(!pw_linked("wp08.src:monitor_FL", "wp08.late:playback_FL"));
 
     // The target appears late.
     let late = env.null_sink("wp08.late");
-    assert!(env.pump_until(Duration::from_secs(5), || set.summary().0 == 2), "links not made after the port appeared:\n{}", set.describe());
-    assert!(env.pump_until(Duration::from_secs(5), || pw_linked("wp08.src:monitor_FL", "wp08.late:playback_FL") && pw_linked("wp08.src:monitor_FR", "wp08.late:playback_FR")), "pw-link -l does not show the links");
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.summary().0 == 2),
+        "links not made after the port appeared:\n{}",
+        set.describe()
+    );
+    assert!(
+        env.pump_until(Duration::from_secs(5), || pw_linked(
+            "wp08.src:monitor_FL",
+            "wp08.late:playback_FL"
+        ) && pw_linked(
+            "wp08.src:monitor_FR",
+            "wp08.late:playback_FR"
+        )),
+        "pw-link -l does not show the links"
+    );
     assert_eq!(set.stats().created, 2);
 
     // The target disappears: our proxies go, nothing dangles, and nothing is made again.
     drop(late);
-    assert!(env.pump_until(Duration::from_secs(5), || set.summary().0 == 0), "links kept after the port went:\n{}", set.describe());
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.summary().0 == 0),
+        "links kept after the port went:\n{}",
+        set.describe()
+    );
     env.pump(Duration::from_millis(500));
     // A going node is not a link someone else destroyed, and nothing is asked of ports already gone.
-    assert_eq!(set.stats(), Stats { created: 2, dropped: 2, lost: 0 }, "owner drop:\n{}", set.describe());
-    assert!(env.errors.borrow().is_empty(), "server errors after the owner dropped the target: {:?}", env.errors.borrow());
+    assert_eq!(
+        set.stats(),
+        Stats {
+            created: 2,
+            dropped: 2,
+            lost: 0
+        },
+        "owner drop:\n{}",
+        set.describe()
+    );
+    assert!(
+        env.errors.borrow().is_empty(),
+        "server errors after the owner dropped the target: {:?}",
+        env.errors.borrow()
+    );
     assert!(!pw_linked("wp08.src:monitor_FL", "wp08.late:playback_FL"));
 
     // It comes back: made again. Then dropping the set removes the links.
     let _late = env.null_sink("wp08.late");
-    assert!(env.pump_until(Duration::from_secs(5), || set.summary().0 == 2), "links not made after the port came back");
-    assert!(env.pump_until(Duration::from_secs(5), || pw_linked("wp08.src:monitor_FL", "wp08.late:playback_FL")));
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.summary().0 == 2),
+        "links not made after the port came back"
+    );
+    assert!(env.pump_until(Duration::from_secs(5), || pw_linked(
+        "wp08.src:monitor_FL",
+        "wp08.late:playback_FL"
+    )));
     drop(set);
-    assert!(env.pump_until(Duration::from_secs(5), || !pw_linked("wp08.src:monitor_FL", "wp08.late:playback_FL") && !pw_linked("wp08.src:monitor_FR", "wp08.late:playback_FR")), "links stay after the set is dropped");
+    assert!(
+        env.pump_until(Duration::from_secs(5), || !pw_linked(
+            "wp08.src:monitor_FL",
+            "wp08.late:playback_FL"
+        ) && !pw_linked(
+            "wp08.src:monitor_FR",
+            "wp08.late:playback_FR"
+        )),
+        "links stay after the set is dropped"
+    );
 
     // The owning client dies (an unplug, fake-device.sh stop): the same, with the links removed first.
     fake_device("start", "wp08.dead");
-    assert!(env.pump_until(Duration::from_secs(5), || env.has_port("wp08.dead", "playback_FL", false) && env.has_port("wp08.dead", "playback_FR", false)), "wp08.dead got no ports");
-    let wants = vec![Want::new("wp08.src", "monitor_FL", "wp08.dead", "playback_FL"), Want::new("wp08.src", "monitor_FR", "wp08.dead", "playback_FR")];
+    assert!(
+        env.pump_until(Duration::from_secs(5), || env.has_port(
+            "wp08.dead",
+            "playback_FL",
+            false
+        ) && env.has_port(
+            "wp08.dead",
+            "playback_FR",
+            false
+        )),
+        "wp08.dead got no ports"
+    );
+    let wants = vec![
+        Want::new("wp08.src", "monitor_FL", "wp08.dead", "playback_FL"),
+        Want::new("wp08.src", "monitor_FR", "wp08.dead", "playback_FR"),
+    ];
     let set = env.links.add(wants, None);
-    assert!(env.pump_until(Duration::from_secs(5), || set.all_ok()), "links to the fake device not negotiated:\n{}", set.describe());
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.all_ok()),
+        "links to the fake device not negotiated:\n{}",
+        set.describe()
+    );
     fake_device("stop", "wp08.dead");
-    assert!(env.pump_until(Duration::from_secs(5), || set.summary().0 == 0 && !env.has_node("wp08.dead")), "links kept after the client died:\n{}", set.describe());
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.summary().0 == 0
+            && !env.has_node("wp08.dead")),
+        "links kept after the client died:\n{}",
+        set.describe()
+    );
     env.pump(Duration::from_millis(500));
-    assert_eq!(set.stats(), Stats { created: 2, dropped: 2, lost: 0 }, "client death:\n{}", set.describe());
-    assert!(env.errors.borrow().is_empty(), "server errors after the owning client died: {:?}", env.errors.borrow());
+    assert_eq!(
+        set.stats(),
+        Stats {
+            created: 2,
+            dropped: 2,
+            lost: 0
+        },
+        "client death:\n{}",
+        set.describe()
+    );
+    assert!(
+        env.errors.borrow().is_empty(),
+        "server errors after the owning client died: {:?}",
+        env.errors.borrow()
+    );
 }
 
 fn node_id_ready(env: &Env, id: u32) -> bool {
-    id != u32::MAX && freeseriesd::pw::registry::lock(&env.pw.graph).nodes.contains_key(&id)
+    id != u32::MAX
+        && freeseriesd::pw::registry::lock(&env.pw.graph)
+            .nodes
+            .contains_key(&id)
 }
 
 /// Links of the pw-dump whose output or input node is `id`.
 fn links_touching(id: u32) -> usize {
-    pw_dump().iter().filter(|o| o["type"] == "PipeWire:Interface:Link" && (o["info"]["output-node-id"] == id || o["info"]["input-node-id"] == id)).count()
+    pw_dump()
+        .iter()
+        .filter(|o| {
+            o["type"] == "PipeWire:Interface:Link"
+                && (o["info"]["output-node-id"] == id || o["info"]["input-node-id"] == id)
+        })
+        .count()
 }
 
 #[test]
@@ -446,29 +733,72 @@ fn two_filters_with_one_name_each_get_their_own_links() {
     let _src = env.null_sink("wp08.src");
     // §6.3: the new session's filter exists while the old one still does, both named alike.
     let a = make_filter(&env, "wp08.dup", false);
-    assert!(env.pump_until(Duration::from_secs(5), || node_id_ready(&env, a.filter.node_id())));
+    assert!(env.pump_until(Duration::from_secs(5), || node_id_ready(
+        &env,
+        a.filter.node_id()
+    )));
     let a_id = a.filter.node_id();
     let wants = |id: u32| {
         let mut w = Vec::new();
         for ch in ["FL", "FR"] {
-            w.push(Want::on_nodes(End::Name("wp08.src".into()), &format!("monitor_{ch}"), End::Id(id), &format!("in_{ch}")));
-            w.push(Want::on_nodes(End::Id(id), &format!("out_{ch}"), End::Name("test.headphones".into()), &format!("playback_{ch}")));
+            w.push(Want::on_nodes(
+                End::Name("wp08.src".into()),
+                &format!("monitor_{ch}"),
+                End::Id(id),
+                &format!("in_{ch}"),
+            ));
+            w.push(Want::on_nodes(
+                End::Id(id),
+                &format!("out_{ch}"),
+                End::Name("test.headphones".into()),
+                &format!("playback_{ch}"),
+            ));
         }
         w
     };
     let set_a = env.links.add(wants(a_id), None);
-    assert!(env.pump_until(Duration::from_secs(10), || set_a.all_ok()), "{}", set_a.describe());
+    assert!(
+        env.pump_until(Duration::from_secs(10), || set_a.all_ok()),
+        "{}",
+        set_a.describe()
+    );
 
     let b = make_filter(&env, "wp08.dup", false);
-    assert!(env.pump_until(Duration::from_secs(5), || node_id_ready(&env, b.filter.node_id())));
+    assert!(env.pump_until(Duration::from_secs(5), || node_id_ready(
+        &env,
+        b.filter.node_id()
+    )));
     let b_id = b.filter.node_id();
     assert_ne!(a_id, b_id);
     let set_b = env.links.add(wants(b_id), None);
-    assert!(env.pump_until(Duration::from_secs(10), || set_b.all_ok()), "set B did not negotiate:\n{}\n{:?}", set_b.describe(), set_b.stats());
+    assert!(
+        env.pump_until(Duration::from_secs(10), || set_b.all_ok()),
+        "set B did not negotiate:\n{}\n{:?}",
+        set_b.describe(),
+        set_b.stats()
+    );
     env.pump(Duration::from_millis(300));
-    assert!(env.errors.borrow().is_empty(), "link-factory refused something: {:?}", env.errors.borrow());
-    assert_eq!(set_a.stats(), Stats { created: 4, dropped: 0, lost: 0 });
-    assert_eq!(set_b.stats(), Stats { created: 4, dropped: 0, lost: 0 });
+    assert!(
+        env.errors.borrow().is_empty(),
+        "link-factory refused something: {:?}",
+        env.errors.borrow()
+    );
+    assert_eq!(
+        set_a.stats(),
+        Stats {
+            created: 4,
+            dropped: 0,
+            lost: 0
+        }
+    );
+    assert_eq!(
+        set_b.stats(),
+        Stats {
+            created: 4,
+            dropped: 0,
+            lost: 0
+        }
+    );
     assert_eq!(links_touching(a_id), 4, "A's links");
     assert_eq!(links_touching(b_id), 4, "B's links");
 
@@ -477,7 +807,14 @@ fn two_filters_with_one_name_each_get_their_own_links() {
     drop(a);
     env.pump(Duration::from_millis(500));
     assert!(set_b.all_ok());
-    assert_eq!(set_b.stats(), Stats { created: 4, dropped: 0, lost: 0 });
+    assert_eq!(
+        set_b.stats(),
+        Stats {
+            created: 4,
+            dropped: 0,
+            lost: 0
+        }
+    );
     assert_eq!(links_touching(b_id), 4);
     drop(set_b);
 }
@@ -489,11 +826,26 @@ fn refused_link_is_reported_as_error() {
     let _src = env.null_sink("wp08.src");
     let _dst = env.null_sink("wp08.dst");
     // A real refusal: link the same pair through a second set while the first one's link exists (EEXIST).
-    let wants = || vec![Want::new("wp08.src", "monitor_FL", "wp08.dst", "playback_FL")];
+    let wants = || {
+        vec![Want::new(
+            "wp08.src",
+            "monitor_FL",
+            "wp08.dst",
+            "playback_FL",
+        )]
+    };
     let first = env.links.add(wants(), None);
-    assert!(env.pump_until(Duration::from_secs(5), || first.all_ok()), "{}", first.describe());
+    assert!(
+        env.pump_until(Duration::from_secs(5), || first.all_ok()),
+        "{}",
+        first.describe()
+    );
     let second = env.links.add(wants(), None);
-    assert!(env.pump_until(Duration::from_secs(5), || second.any_error()), "the refusal never reached the set:\n{}", second.describe());
+    assert!(
+        env.pump_until(Duration::from_secs(5), || second.any_error()),
+        "the refusal never reached the set:\n{}",
+        second.describe()
+    );
     assert_eq!(second.status(0), Some(LinkStatus::Error));
     assert!(!first.any_error());
     drop(second);
@@ -506,19 +858,42 @@ fn links_removed_by_others_come_back() {
     let env = Env::new();
     let _src = env.null_sink("wp08.src");
     let _dst = env.null_sink("wp08.dst");
-    let wants = vec![Want::new("wp08.src", "monitor_FL", "wp08.dst", "playback_FL"), Want::new("wp08.src", "monitor_FR", "wp08.dst", "playback_FR")];
+    let wants = vec![
+        Want::new("wp08.src", "monitor_FL", "wp08.dst", "playback_FL"),
+        Want::new("wp08.src", "monitor_FR", "wp08.dst", "playback_FR"),
+    ];
     let set = env.links.add(wants, None);
-    assert!(env.pump_until(Duration::from_secs(5), || pw_linked("wp08.src:monitor_FL", "wp08.dst:playback_FL")));
-    assert!(env.pump_until(Duration::from_secs(5), || set.all_ok()), "{}", set.describe());
+    assert!(env.pump_until(Duration::from_secs(5), || pw_linked(
+        "wp08.src:monitor_FL",
+        "wp08.dst:playback_FL"
+    )));
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.all_ok()),
+        "{}",
+        set.describe()
+    );
 
     // Someone else destroys one link (pw-link -d): ports are unchanged, the link must still come back.
-    let st = Command::new("pw-link").args(["-d", "wp08.src:monitor_FL", "wp08.dst:playback_FL"]).status().unwrap();
+    let st = Command::new("pw-link")
+        .args(["-d", "wp08.src:monitor_FL", "wp08.dst:playback_FL"])
+        .status()
+        .unwrap();
     assert!(st.success());
-    assert!(env.pump_until(Duration::from_secs(5), || set.stats().lost == 1), "the removal was not noticed:\n{}", set.describe());
-    assert!(env.pump_until(Duration::from_secs(5), || set.stats().created == 3 && pw_linked("wp08.src:monitor_FL", "wp08.dst:playback_FL")), "the link did not come back:\n{}", set.describe());
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.stats().lost == 1),
+        "the removal was not noticed:\n{}",
+        set.describe()
+    );
+    assert!(
+        env.pump_until(Duration::from_secs(5), || set.stats().created == 3
+            && pw_linked("wp08.src:monitor_FL", "wp08.dst:playback_FL")),
+        "the link did not come back:\n{}",
+        set.describe()
+    );
     assert!(pw_linked("wp08.src:monitor_FR", "wp08.dst:playback_FR"));
     // No duplicates: exactly the two links of ours exist between the two nodes.
-    let text = String::from_utf8(Command::new("pw-link").arg("-l").output().unwrap().stdout).unwrap();
+    let text =
+        String::from_utf8(Command::new("pw-link").arg("-l").output().unwrap().stdout).unwrap();
     assert_eq!(text.matches("|-> wp08.dst:playback_").count(), 2, "{text}");
     drop(set);
 }
@@ -529,9 +904,19 @@ fn passive_toggle_is_visible_and_relink_applies_it() {
     let env = Env::new();
     let _src = env.null_sink("wp08.src");
     let rig = make_filter(&env, "wp08.filter", false);
-    let set = env.links.add(chain_wants("wp08.src", "wp08.filter", "test.headphones"), None);
-    assert!(env.pump_until(Duration::from_secs(10), || set.all_ok()), "{}", set.describe());
-    assert_eq!(node_prop(&pw_dump(), "wp08.filter", "node.passive").as_deref(), Some("false"));
+    let set = env.links.add(
+        chain_wants("wp08.src", "wp08.filter", "test.headphones"),
+        None,
+    );
+    assert!(
+        env.pump_until(Duration::from_secs(10), || set.all_ok()),
+        "{}",
+        set.describe()
+    );
+    assert_eq!(
+        node_prop(&pw_dump(), "wp08.filter", "node.passive").as_deref(),
+        Some("false")
+    );
     assert_eq!(rig.filter.prop("node.passive").as_deref(), Some("false"));
     // None of the §6.1 "no" properties is set.
     let d = pw_dump();
@@ -539,19 +924,43 @@ fn passive_toggle_is_visible_and_relink_applies_it() {
     assert_eq!(node_prop(&d, "wp08.filter", "node.always-process"), None);
 
     assert!(rig.filter.set_passive(true) >= 0);
-    assert!(env.pump_until(Duration::from_secs(5), || node_prop(&pw_dump(), "wp08.filter", "node.passive").as_deref() == Some("true")), "node.passive=true is not visible in pw-dump");
+    assert!(
+        env.pump_until(Duration::from_secs(5), || node_prop(
+            &pw_dump(),
+            "wp08.filter",
+            "node.passive"
+        )
+        .as_deref()
+            == Some("true")),
+        "node.passive=true is not visible in pw-dump"
+    );
     // The existing links keep their passivity until they are made again (C2).
     env.pump(Duration::from_millis(300));
-    assert_eq!(count_passive_links(), 0, "set_passive alone changed existing links");
+    assert_eq!(
+        count_passive_links(),
+        0,
+        "set_passive alone changed existing links"
+    );
     let made_before = set.stats().created;
     set.relink();
-    assert!(env.pump_until(Duration::from_secs(10), || set.all_ok() && set.stats().created == made_before + 4), "{}\n{:?}", set.describe(), set.stats());
+    assert!(
+        env.pump_until(Duration::from_secs(10), || set.all_ok()
+            && set.stats().created == made_before + 4),
+        "{}\n{:?}",
+        set.describe(),
+        set.stats()
+    );
     let passive_links = count_passive_links();
     println!("links with link.passive=true after relink: {passive_links}");
-    assert_eq!(passive_links, 4, "relink did not apply the passive property to the 4 links");
+    assert_eq!(
+        passive_links, 4,
+        "relink did not apply the passive property to the 4 links"
+    );
 
     assert!(rig.filter.set_passive(false) >= 0);
-    assert!(env.pump_until(Duration::from_secs(5), || node_prop(&pw_dump(), "wp08.filter", "node.passive").as_deref() == Some("false")));
+    assert!(env.pump_until(Duration::from_secs(5), || {
+        node_prop(&pw_dump(), "wp08.filter", "node.passive").as_deref() == Some("false")
+    }));
     drop(set);
 }
 

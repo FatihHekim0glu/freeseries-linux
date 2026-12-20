@@ -31,13 +31,24 @@ static FIXTURES: AtomicUsize = AtomicUsize::new(0);
 
 impl Fixture {
     pub fn new(tag: &str) -> Fixture {
-        let base = std::env::var_os("FIXTURE_TMP").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
-        let root = base.join(format!("hid-{tag}-{}-{}", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+        let base = std::env::var_os("FIXTURE_TMP")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
+        let root = base.join(format!(
+            "hid-{tag}-{}-{}",
+            std::process::id(),
+            FIXTURES.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&root);
         for dir in ["sys/class/hidraw", "sys/devices", "dev", "run"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
-        let roots = Roots { sys: root.join("sys"), dev: root.join("dev"), proc: "/proc".into(), owner_file: Some(root.join("run/freeseries/headset-owner")) };
+        let roots = Roots {
+            sys: root.join("sys"),
+            dev: root.join("dev"),
+            proc: "/proc".into(),
+            owner_file: Some(root.join("run/freeseries/headset-owner")),
+        };
         Fixture { root, roots }
     }
 
@@ -48,23 +59,46 @@ impl Fixture {
             Some(i) => format!("devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.{i}"),
             None => format!("devices/platform/i2c-{n}"),
         };
-        let hid = format!("{parent}/{bus:04X}:{vendor:04X}:{product:04X}.{:04X}", n + 1);
+        let hid = format!(
+            "{parent}/{bus:04X}:{vendor:04X}:{product:04X}.{:04X}",
+            n + 1
+        );
         let sys = &self.roots.sys;
         std::fs::create_dir_all(sys.join(&hid).join("hidraw").join(name)).unwrap();
         if let Some(i) = interface {
-            std::fs::write(sys.join(&parent).join("bInterfaceNumber"), format!("{i:02x}\n")).unwrap();
+            std::fs::write(
+                sys.join(&parent).join("bInterfaceNumber"),
+                format!("{i:02x}\n"),
+            )
+            .unwrap();
         }
-        let uevent = format!("DRIVER=hid-generic\nHID_ID={bus:04X}:{vendor:08X}:{product:08X}\nHID_NAME=Fixture {name}\nHID_PHYS=usb-0000:00:14.0-2/input{}\nHID_UNIQ=\nMODALIAS=hid:b{bus:04X}g0001v{vendor:08X}p{product:08X}\n", interface.unwrap_or(0));
+        let uevent = format!(
+            "DRIVER=hid-generic\nHID_ID={bus:04X}:{vendor:08X}:{product:08X}\nHID_NAME=Fixture {name}\nHID_PHYS=usb-0000:00:14.0-2/input{}\nHID_UNIQ=\nMODALIAS=hid:b{bus:04X}g0001v{vendor:08X}p{product:08X}\n",
+            interface.unwrap_or(0)
+        );
         std::fs::write(sys.join(&hid).join("uevent"), uevent).unwrap();
         let hid_dir = hid.rsplit('/').next().unwrap().to_string();
-        std::os::unix::fs::symlink(format!("../../../{hid_dir}"), sys.join(&hid).join("hidraw").join(name).join("device")).unwrap();
-        std::os::unix::fs::symlink(format!("../../{hid}/hidraw/{name}"), sys.join("class/hidraw").join(name)).unwrap();
+        std::os::unix::fs::symlink(
+            format!("../../../{hid_dir}"),
+            sys.join(&hid).join("hidraw").join(name).join("device"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            format!("../../{hid}/hidraw/{name}"),
+            sys.join("class/hidraw").join(name),
+        )
+        .unwrap();
     }
 
     /// The /dev node, created with its mode in one step as devtmpfs does (0600 root:root there).
     pub fn node(&self, name: &str, mode: u32) -> PathBuf {
         let path = self.roots.dev.join(name);
-        std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(&path).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&path)
+            .unwrap();
         // Past the umask, only if it took bits: an extra chmod is an extra IN_ATTRIB, which could
         // reach the watcher after it reported NoPermission (a flaky "no wakeups while waiting").
         if std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777 != mode {
@@ -75,7 +109,11 @@ impl Fixture {
 
     /// What udev's uaccess ACL (or ASM's MODE) does to the node: an IN_ATTRIB.
     pub fn chmod(&self, name: &str, mode: u32) {
-        std::fs::set_permissions(self.roots.dev.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        std::fs::set_permissions(
+            self.roots.dev.join(name),
+            std::fs::Permissions::from_mode(mode),
+        )
+        .unwrap();
     }
 
     pub fn unplug(&self, name: &str) {
@@ -93,7 +131,17 @@ impl Drop for Fixture {
 
 fn seqpacket() -> (OwnedFd, OwnedFd) {
     let mut fds = [0; 2];
-    assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC, 0, fds.as_mut_ptr()) }, 0);
+    assert_eq!(
+        unsafe {
+            libc::socketpair(
+                libc::AF_UNIX,
+                libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC,
+                0,
+                fds.as_mut_ptr(),
+            )
+        },
+        0
+    );
     unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
 }
 
@@ -125,15 +173,30 @@ impl MockNode {
         let (ours, theirs) = seqpacket();
         let (feature_ours, feature_theirs) = seqpacket();
         unsafe { libc::fcntl(ours.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
-        self.0.lock().unwrap().plugs.insert(path.to_path_buf(), Plug { usb, data: Some(ours), feature: feature_ours });
-        Device { data: theirs, feature: feature_theirs }
+        self.0.lock().unwrap().plugs.insert(
+            path.to_path_buf(),
+            Plug {
+                usb,
+                data: Some(ours),
+                feature: feature_ours,
+            },
+        );
+        Device {
+            data: theirs,
+            feature: feature_theirs,
+        }
     }
 }
 
 impl Node for MockNode {
     fn open(&self, path: &Path, usb: (u16, u16)) -> io::Result<OwnedFd> {
         // The fixture file's mode decides, as the device node's would.
-        drop(std::fs::OpenOptions::new().read(true).write(true).open(path)?);
+        drop(
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)?,
+        );
         let mut inner = self.0.lock().unwrap();
         let plug = inner.plugs.get_mut(path).ok_or(io::ErrorKind::NotFound)?;
         if plug.usb != usb {
@@ -146,9 +209,16 @@ impl Node for MockNode {
     }
     fn set_feature(&self, fd: BorrowedFd, report: &[u8]) -> io::Result<()> {
         let inner = self.0.lock().unwrap();
-        let feature = inner.features.get(&ino(fd.as_raw_fd())).ok_or(io::ErrorKind::NotFound)?;
+        let feature = inner
+            .features
+            .get(&ino(fd.as_raw_fd()))
+            .ok_or(io::ErrorKind::NotFound)?;
         let n = unsafe { libc::send(feature.as_raw_fd(), report.as_ptr().cast(), report.len(), 0) };
-        if n == report.len() as isize { Ok(()) } else { Err(io::Error::last_os_error()) }
+        if n == report.len() as isize {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 }
 
@@ -166,19 +236,35 @@ pub struct Device {
 
 impl Device {
     pub fn recv(&self, timeout: Duration) -> Option<Rx> {
-        let mut fds = [libc::pollfd { fd: self.data.as_raw_fd(), events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: self.feature.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+        let mut fds = [
+            libc::pollfd {
+                fd: self.data.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: self.feature.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
         if unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout.as_millis() as i32) } <= 0 {
             return None;
         }
         let mut buf = vec![0u8; 4096];
         for (i, fd) in [(0, &self.data), (1, &self.feature)] {
             if fds[i].revents & libc::POLLIN != 0 {
-                let n = unsafe { libc::recv(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
+                let n =
+                    unsafe { libc::recv(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
                 if n <= 0 {
                     return None;
                 }
                 buf.truncate(n as usize);
-                return Some(if i == 0 { Rx::Write(buf) } else { Rx::Feature(buf) });
+                return Some(if i == 0 {
+                    Rx::Write(buf)
+                } else {
+                    Rx::Feature(buf)
+                });
             }
         }
         None
@@ -216,7 +302,11 @@ pub struct Sim {
 }
 
 /// Captured turning the dial towards chat, back to the middle, then towards game (model tests).
-pub const DIAL_EVENTS: [[u8; 6]; 3] = [[0x07, 0x45, 0x5B, 0x64, 0, 0], [0x07, 0x45, 0x64, 0x64, 0, 0], [0x07, 0x45, 0x64, 0x53, 0, 0]];
+pub const DIAL_EVENTS: [[u8; 6]; 3] = [
+    [0x07, 0x45, 0x5B, 0x64, 0, 0],
+    [0x07, 0x45, 0x64, 0x64, 0, 0],
+    [0x07, 0x45, 0x64, 0x53, 0, 0],
+];
 
 impl Sim {
     pub fn start(device: Device, mut station: Station) -> Sim {
@@ -233,14 +323,19 @@ impl Sim {
                         Err(mpsc::TryRecvError::Disconnected) => return, // unplugged: the ends close
                     }
                 }
-                let Some(rx) = device.recv(Duration::from_millis(20)) else { continue };
+                let Some(rx) = device.recv(Duration::from_millis(20)) else {
+                    continue;
+                };
                 let _ = log_tx.send((Instant::now(), rx.clone()));
                 let Rx::Write(m) = rx else { continue };
                 match (m[0], m[1]) {
                     (0x06, 0xB0) => {
                         // The reply captured from a real station (headset off, full battery in the slot), with our state in it.
-                        let mut reply = [0x06, 0xB0, 0, 0, 1, 0, 0x00, 0x08, 4, 0, 0, 0x0A, 5, 0, 0x04, 0x01];
-                        (reply[6], reply[9], reply[15]) = (station.battery, station.mic_muted as u8, station.power);
+                        let mut reply = [
+                            0x06, 0xB0, 0, 0, 1, 0, 0x00, 0x08, 4, 0, 0, 0x0A, 5, 0, 0x04, 0x01,
+                        ];
+                        (reply[6], reply[9], reply[15]) =
+                            (station.battery, station.mic_muted as u8, station.power);
                         device.send(&reply);
                     }
                     (0x06, 0x8D) => sonar = m[2] == 1,
@@ -254,7 +349,11 @@ impl Sim {
                 }
             }
         });
-        Sim { log, ctl, worker: Some(worker) }
+        Sim {
+            log,
+            ctl,
+            worker: Some(worker),
+        }
     }
 
     /// Everything received so far.
@@ -274,7 +373,9 @@ impl Sim {
 
 /// The ids of this process's threads called `name`.
 pub fn threads(name: &str) -> Vec<u32> {
-    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return Vec::new() };
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return Vec::new();
+    };
     tasks
         .flatten()
         .filter(|t| std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c.trim() == name))
@@ -285,8 +386,16 @@ pub fn threads(name: &str) -> Vec<u32> {
 /// (voluntary, involuntary) context switches of thread `tid` of this process.
 pub fn switches_of(tid: u32) -> Option<(u64, u64)> {
     let status = std::fs::read_to_string(format!("/proc/self/task/{tid}/status")).ok()?;
-    let field = |key: &str| status.lines().find_map(|l| l.strip_prefix(key)).and_then(|v| v.trim().parse().ok());
-    Some((field("voluntary_ctxt_switches:")?, field("nonvoluntary_ctxt_switches:")?))
+    let field = |key: &str| {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(key))
+            .and_then(|v| v.trim().parse().ok())
+    };
+    Some((
+        field("voluntary_ctxt_switches:")?,
+        field("nonvoluntary_ctxt_switches:")?,
+    ))
 }
 
 /// The same for the only thread called `name` (the measure example has one watcher).
@@ -311,7 +420,12 @@ pub fn with_new_thread<T>(name: &str, start: impl FnOnce() -> T) -> (T, u32) {
 }
 
 /// Waits for a state that passes `ok`.
-pub fn wait_for<T: Clone>(changes: &mpsc::Receiver<T>, what: &str, within: Duration, ok: impl Fn(&T) -> bool) -> T {
+pub fn wait_for<T: Clone>(
+    changes: &mpsc::Receiver<T>,
+    what: &str,
+    within: Duration,
+    ok: impl Fn(&T) -> bool,
+) -> T {
     let until = Instant::now() + within;
     loop {
         let left = until.saturating_duration_since(Instant::now());

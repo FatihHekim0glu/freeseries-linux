@@ -76,14 +76,24 @@ fn run_ours() -> Running {
     let thread = std::thread::spawn(move || {
         let mut ep = Endpoint::start(0, TOKEN.into()).unwrap();
         tx.send(ep.port()).unwrap();
-        let mut handler = Ours { warnings: Vec::new() };
+        let mut handler = Ours {
+            warnings: Vec::new(),
+        };
         while !stopping.load(Ordering::Acquire) {
-            let mut pfd = libc::pollfd { fd: ep.fd(), events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: ep.fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             unsafe { libc::poll(&mut pfd, 1, 20) };
             ep.dispatch(&mut handler, now_ms());
         }
     });
-    Running { port: rx.recv().unwrap(), stop, thread: Some(thread) }
+    Running {
+        port: rx.recv().unwrap(),
+        stop,
+        thread: Some(thread),
+    }
 }
 
 impl Drop for Running {
@@ -101,11 +111,19 @@ struct Case {
 }
 
 fn case(name: &'static str, text: String) -> Case {
-    Case { name, parts: vec![text.into_bytes()], pause_ms: 0, shutdown_write: false }
+    Case {
+        name,
+        parts: vec![text.into_bytes()],
+        pause_ms: 0,
+        shutdown_write: false,
+    }
 }
 
 fn post(port: u16, headers: &str, body: &str) -> String {
-    format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n{headers}\r\n{body}", body.len())
+    format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+        body.len()
+    )
 }
 
 fn corpus(port: u16) -> Vec<Case> {
@@ -114,57 +132,234 @@ fn corpus(port: u16) -> Vec<Case> {
     let big = format!(r#"{{"id":1,"pad":"{}"}}"#, "x".repeat(1024 * 1024 - 20));
     let mut cases = vec![
         case("ok", post(port, &auth, rpc)),
-        case("notification 202", post(port, &auth, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)),
+        case(
+            "notification 202",
+            post(
+                port,
+                &auth,
+                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            ),
+        ),
         case("empty body", post(port, &auth, "")),
         case("503", post(port, &auth, "nobody home")),
         case("no token", post(port, "", rpc)),
-        case("wrong token", post(port, "Authorization: Bearer 0123456789abcdef0123456789abcdee\r\n", rpc)),
-        case("short token", post(port, "Authorization: Bearer 0123\r\n", rpc)),
-        case("bearer lowercase", post(port, &format!("Authorization: bearer {TOKEN}\r\n"), rpc)),
-        case("header name case", format!("POST /mcp HTTP/1.1\r\nHOST: 127.0.0.1:{port}\r\nCONTENT-LENGTH: {}\r\nAUTHORIZATION:   Bearer {TOKEN}  \r\n\r\n{rpc}", rpc.len())),
-        case("foreign origin", post(port, &format!("{auth}Origin: https://evil.example\r\n"), rpc)),
-        case("our origin localhost", post(port, &format!("{auth}Origin: http://localhost:{port}\r\n"), rpc)),
-        case("our origin ip", post(port, &format!("{auth}Origin: http://127.0.0.1:{port}\r\n"), rpc)),
-        case("origin https us", post(port, &format!("{auth}Origin: https://127.0.0.1:{port}\r\n"), rpc)),
-        case("origin null", post(port, &format!("{auth}Origin: null\r\n"), rpc)),
-        case("protocol version ok", post(port, &format!("{auth}MCP-Protocol-Version: 2025-06-18\r\n"), rpc)),
-        case("protocol version bad", post(port, &format!("{auth}MCP-Protocol-Version: 1999-01-01\r\n"), rpc)),
-        case("dns rebinding", format!("POST /mcp HTTP/1.1\r\nHost: evil.example:{port}\r\n{auth}Content-Length: 0\r\n\r\n")),
-        case("host localhost", format!("POST /mcp HTTP/1.1\r\nHost: localhost:{port}\r\n{auth}Content-Length: {}\r\n\r\n{rpc}", rpc.len())),
-        case("host without port", format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth}Content-Length: 0\r\n\r\n")),
-        case("no host", format!("POST /mcp HTTP/1.1\r\n{auth}Content-Length: 0\r\n\r\n")),
-        case("duplicate host, first wins", format!("POST /mcp HTTP/1.1\r\nHost: evil.example\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 0\r\n\r\n")),
-        case("get 405", format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")),
-        case("delete 405", format!("DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")),
-        case("other path 404", format!("POST /other HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")),
-        case("path with query 404", format!("POST /mcp?x=1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")),
-        case("chunked 400", format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n")),
-        case("bad content-length", format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: twelve\r\n\r\n")),
-        case("negative content-length", format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: -1\r\n\r\n")),
-        case("body too long", format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 1048577\r\n\r\n")),
+        case(
+            "wrong token",
+            post(
+                port,
+                "Authorization: Bearer 0123456789abcdef0123456789abcdee\r\n",
+                rpc,
+            ),
+        ),
+        case(
+            "short token",
+            post(port, "Authorization: Bearer 0123\r\n", rpc),
+        ),
+        case(
+            "bearer lowercase",
+            post(port, &format!("Authorization: bearer {TOKEN}\r\n"), rpc),
+        ),
+        case(
+            "header name case",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHOST: 127.0.0.1:{port}\r\nCONTENT-LENGTH: {}\r\nAUTHORIZATION:   Bearer {TOKEN}  \r\n\r\n{rpc}",
+                rpc.len()
+            ),
+        ),
+        case(
+            "foreign origin",
+            post(
+                port,
+                &format!("{auth}Origin: https://evil.example\r\n"),
+                rpc,
+            ),
+        ),
+        case(
+            "our origin localhost",
+            post(
+                port,
+                &format!("{auth}Origin: http://localhost:{port}\r\n"),
+                rpc,
+            ),
+        ),
+        case(
+            "our origin ip",
+            post(
+                port,
+                &format!("{auth}Origin: http://127.0.0.1:{port}\r\n"),
+                rpc,
+            ),
+        ),
+        case(
+            "origin https us",
+            post(
+                port,
+                &format!("{auth}Origin: https://127.0.0.1:{port}\r\n"),
+                rpc,
+            ),
+        ),
+        case(
+            "origin null",
+            post(port, &format!("{auth}Origin: null\r\n"), rpc),
+        ),
+        case(
+            "protocol version ok",
+            post(
+                port,
+                &format!("{auth}MCP-Protocol-Version: 2025-06-18\r\n"),
+                rpc,
+            ),
+        ),
+        case(
+            "protocol version bad",
+            post(
+                port,
+                &format!("{auth}MCP-Protocol-Version: 1999-01-01\r\n"),
+                rpc,
+            ),
+        ),
+        case(
+            "dns rebinding",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: evil.example:{port}\r\n{auth}Content-Length: 0\r\n\r\n"
+            ),
+        ),
+        case(
+            "host localhost",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: localhost:{port}\r\n{auth}Content-Length: {}\r\n\r\n{rpc}",
+                rpc.len()
+            ),
+        ),
+        case(
+            "host without port",
+            format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth}Content-Length: 0\r\n\r\n"),
+        ),
+        case(
+            "no host",
+            format!("POST /mcp HTTP/1.1\r\n{auth}Content-Length: 0\r\n\r\n"),
+        ),
+        case(
+            "duplicate host, first wins",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: evil.example\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 0\r\n\r\n"
+            ),
+        ),
+        case(
+            "get 405",
+            format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n"),
+        ),
+        case(
+            "delete 405",
+            format!("DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n"),
+        ),
+        case(
+            "other path 404",
+            format!("POST /other HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n"),
+        ),
+        case(
+            "path with query 404",
+            format!("POST /mcp?x=1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n"),
+        ),
+        case(
+            "chunked 400",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+            ),
+        ),
+        case(
+            "bad content-length",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: twelve\r\n\r\n"
+            ),
+        ),
+        case(
+            "negative content-length",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: -1\r\n\r\n"
+            ),
+        ),
+        case(
+            "body too long",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 1048577\r\n\r\n"
+            ),
+        ),
         case("largest body", post(port, &auth, &big)),
-        case("headers too long", format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Pad: {}\r\n\r\n", "p".repeat(20 * 1024))),
-        case("headers just fit", format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}X-Pad: {}\r\nContent-Length: 0\r\n\r\n", "p".repeat(15 * 1024))),
-        case("extra bytes after body", format!("{}GARBAGE", post(port, &auth, rpc))),
-        case("no space in request line", format!("POST/mcp\r\nHost: 127.0.0.1:{port}\r\n\r\n")),
-        case("unicode in body", post(port, &auth, r#"{"id":"ünï😀","method":"ping"}"#)),
-        case("bare LF headers", format!("POST /mcp HTTP/1.1\nHost: 127.0.0.1:{port}\n\n")),
+        case(
+            "headers too long",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Pad: {}\r\n\r\n",
+                "p".repeat(20 * 1024)
+            ),
+        ),
+        case(
+            "headers just fit",
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}X-Pad: {}\r\nContent-Length: 0\r\n\r\n",
+                "p".repeat(15 * 1024)
+            ),
+        ),
+        case(
+            "extra bytes after body",
+            format!("{}GARBAGE", post(port, &auth, rpc)),
+        ),
+        case(
+            "no space in request line",
+            format!("POST/mcp\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
+        ),
+        case(
+            "unicode in body",
+            post(port, &auth, r#"{"id":"ünï😀","method":"ping"}"#),
+        ),
+        case(
+            "bare LF headers",
+            format!("POST /mcp HTTP/1.1\nHost: 127.0.0.1:{port}\n\n"),
+        ),
     ];
     let mut invalid = post(port, &auth, "{\"id\":1,\"x\":\"..\"}").into_bytes();
     let at = invalid.len() - 4;
     invalid[at] = 0xFF;
-    cases.push(Case { name: "body not UTF-8", parts: vec![invalid], pause_ms: 0, shutdown_write: false });
-    cases.push(Case { name: "eof before headers end", parts: vec![format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n").into_bytes()], pause_ms: 0, shutdown_write: true });
+    cases.push(Case {
+        name: "body not UTF-8",
+        parts: vec![invalid],
+        pause_ms: 0,
+        shutdown_write: false,
+    });
+    cases.push(Case {
+        name: "eof before headers end",
+        parts: vec![format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n").into_bytes()],
+        pause_ms: 0,
+        shutdown_write: true,
+    });
     cases.push(Case {
         name: "eof before body ends",
         parts: vec![format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 50\r\n\r\n{{\"id\":1").into_bytes()],
         pause_ms: 0,
         shutdown_write: true,
     });
-    cases.push(Case { name: "eof at once", parts: vec![], pause_ms: 0, shutdown_write: true });
+    cases.push(Case {
+        name: "eof at once",
+        parts: vec![],
+        pause_ms: 0,
+        shutdown_write: true,
+    });
     let whole = post(port, &auth, rpc).into_bytes();
-    cases.push(Case { name: "trickled, byte pieces", parts: whole.chunks(7).map(<[u8]>::to_vec).collect(), pause_ms: 3, shutdown_write: false });
-    cases.push(Case { name: "headers and body apart", parts: vec![whole[..whole.len() - rpc.len()].to_vec(), whole[whole.len() - rpc.len()..].to_vec()], pause_ms: 50, shutdown_write: false });
+    cases.push(Case {
+        name: "trickled, byte pieces",
+        parts: whole.chunks(7).map(<[u8]>::to_vec).collect(),
+        pause_ms: 3,
+        shutdown_write: false,
+    });
+    cases.push(Case {
+        name: "headers and body apart",
+        parts: vec![
+            whole[..whole.len() - rpc.len()].to_vec(),
+            whole[whole.len() - rpc.len()..].to_vec(),
+        ],
+        pause_ms: 50,
+        shutdown_write: false,
+    });
     cases
 }
 
@@ -186,7 +381,11 @@ fn exchange(port: u16, c: &Case) -> String {
     let mut out = Vec::new();
     match s.read_to_end(&mut out) {
         Ok(_) => String::from_utf8_lossy(&out).into_owned(),
-        Err(e) => format!("{}<read error: {:?}>", String::from_utf8_lossy(&out), e.kind()),
+        Err(e) => format!(
+            "{}<read error: {:?}>",
+            String::from_utf8_lossy(&out),
+            e.kind()
+        ),
     }
 }
 
@@ -204,7 +403,12 @@ fn every_response_is_byte_identical_to_agent_rs() {
             eprintln!("same  {:<28} {} ({} bytes)", t.name, first(&a), a.len());
         } else {
             differ += 1;
-            eprintln!("DIFF  {:<28}\n  agent.rs: {:?}\n  ours:     {:?}", t.name, &a[..a.len().min(300)], &b[..b.len().min(300)]);
+            eprintln!(
+                "DIFF  {:<28}\n  agent.rs: {:?}\n  ours:     {:?}",
+                t.name,
+                &a[..a.len().min(300)],
+                &b[..b.len().min(300)]
+            );
         }
     }
     eprintln!("{} cases, {differ} differ", tc.len());
@@ -222,14 +426,21 @@ fn silent_client_is_dropped_after_5_s_without_an_answer_like_agent_rs() {
         let t = Instant::now();
         let mut out = Vec::new();
         let r = s.read_to_end(&mut out);
-        (r.is_ok(), out.len(), (t.elapsed().as_millis() as u64 + 250) / 500 * 500)
+        (
+            r.is_ok(),
+            out.len(),
+            (t.elapsed().as_millis() as u64 + 250) / 500 * 500,
+        )
     };
     let (a, b) = std::thread::scope(|sc| {
         let a = sc.spawn(|| silent(theirs.port));
         let b = sc.spawn(|| silent(ours.port));
         (a.join().unwrap(), b.join().unwrap())
     });
-    eprintln!("agent.rs: closed={} bytes={} after≈{} ms; ours: closed={} bytes={} after≈{} ms", a.0, a.1, a.2, b.0, b.1, b.2);
+    eprintln!(
+        "agent.rs: closed={} bytes={} after≈{} ms; ours: closed={} bytes={} after≈{} ms",
+        a.0, a.1, a.2, b.0, b.1, b.2
+    );
     assert_eq!((a.0, a.1), (true, 0));
     assert_eq!((b.0, b.1), (true, 0));
     assert!((4500..=5500).contains(&a.2) && (4500..=5500).contains(&b.2));
@@ -243,8 +454,14 @@ fn disabled_is_no_socket_and_dropping_frees_the_port() {
     let port = ep.port();
     let t = Instant::now();
     drop(ep);
-    assert!(t.elapsed() < Duration::from_millis(5), "drop is a few close() calls");
-    assert!(TcpStream::connect(("127.0.0.1", port)).is_err(), "nothing listens once dropped");
+    assert!(
+        t.elapsed() < Duration::from_millis(5),
+        "drop is a few close() calls"
+    );
+    assert!(
+        TcpStream::connect(("127.0.0.1", port)).is_err(),
+        "nothing listens once dropped"
+    );
     let again = Endpoint::start(port, TOKEN.into());
     assert!(again.is_ok(), "the port is free at once");
 }
@@ -276,7 +493,11 @@ fn finished(s: &mut TcpStream, got: &mut Vec<u8>) -> Option<String> {
 fn pump(ep: &mut Endpoint, h: &mut dyn Handler, ms: u64) {
     let until = now_ms() + ms;
     while now_ms() < until {
-        let mut pfd = libc::pollfd { fd: ep.fd(), events: libc::POLLIN, revents: 0 };
+        let mut pfd = libc::pollfd {
+            fd: ep.fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
         unsafe { libc::poll(&mut pfd, 1, 2) };
         ep.dispatch(h, now_ms());
     }
@@ -284,7 +505,11 @@ fn pump(ep: &mut Endpoint, h: &mut dyn Handler, ms: u64) {
 
 /// Blocks until the endpoint's fd is readable (or `limit_ms` passes); true: it was.
 fn readable(ep: &Endpoint, limit_ms: i32) -> bool {
-    let mut pfd = libc::pollfd { fd: ep.fd(), events: libc::POLLIN, revents: 0 };
+    let mut pfd = libc::pollfd {
+        fd: ep.fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
     unsafe { libc::poll(&mut pfd, 1, limit_ms) == 1 }
 }
 
@@ -327,7 +552,10 @@ fn stage1_forwards_to_the_ui_and_keeps_the_windows_503_rules() {
     let mut got = Vec::new();
     pump(&mut ep, &mut b, 30);
     let answer = finished(&mut s, &mut got).expect("answered");
-    assert!(answer.starts_with("HTTP/1.1 503") && answer.ends_with("freeseries did not answer in time"), "{answer}");
+    assert!(
+        answer.starts_with("HTTP/1.1 503") && answer.ends_with("freeseries did not answer in time"),
+        "{answer}"
+    );
 
     // A UI: the message reaches it untouched; its reply is what the agent gets.
     b.connected = true;
@@ -337,19 +565,35 @@ fn stage1_forwards_to_the_ui_and_keeps_the_windows_503_rules() {
     assert!(finished(&mut s, &mut got).is_none());
     let (ticket, message) = b.asked.pop().unwrap();
     assert_eq!(message, PING);
-    ep.complete(ticket, Reply::Json(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#.into()), &mut b, now_ms());
+    ep.complete(
+        ticket,
+        Reply::Json(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#.into()),
+        &mut b,
+        now_ms(),
+    );
     pump(&mut ep, &mut b, 20);
     let answer = finished(&mut s, &mut got).unwrap();
-    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#), "{answer}");
+    assert!(
+        answer.starts_with("HTTP/1.1 200")
+            && answer.ends_with(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#),
+        "{answer}"
+    );
 
     // A notification: the UI's null reply is 202.
-    let mut s = send(port, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    let mut s = send(
+        port,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+    );
     let mut got = Vec::new();
     pump(&mut ep, &mut b, 30);
     let (ticket, _) = b.asked.pop().unwrap();
     ep.complete(ticket, Reply::Accepted, &mut b, now_ms());
     pump(&mut ep, &mut b, 20);
-    assert!(finished(&mut s, &mut got).unwrap().starts_with("HTTP/1.1 202"));
+    assert!(
+        finished(&mut s, &mut got)
+            .unwrap()
+            .starts_with("HTTP/1.1 202")
+    );
 
     // A UI that never answers: 503 after the patience; its late reply is ignored.
     let t = now_ms();
@@ -364,14 +608,21 @@ fn stage1_forwards_to_the_ui_and_keeps_the_windows_503_rules() {
     assert!(answer.unwrap().starts_with("HTTP/1.1 503"));
     assert!((300..450).contains(&waited), "{waited} ms");
     let (late, _) = b.asked.pop().unwrap();
-    assert_eq!(b.cancelled, vec![late], "the handler is told to drop what it kept");
+    assert_eq!(
+        b.cancelled,
+        vec![late],
+        "the handler is told to drop what it kept"
+    );
     ep.complete(late, Reply::Json("{}".into()), &mut b, now_ms());
     assert_eq!(ep.connections(), 0);
 }
 
 #[test]
 fn a_window_that_leaves_fails_the_waiting_requests_at_once() {
-    let mut b = FakeUi { connected: true, ..FakeUi::default() };
+    let mut b = FakeUi {
+        connected: true,
+        ..FakeUi::default()
+    };
     let mut ep = Endpoint::start(0, TOKEN.into()).unwrap();
     let mut a = send(ep.port(), PING);
     let mut c = send(ep.port(), PING);
@@ -392,10 +643,15 @@ fn a_window_that_leaves_fails_the_waiting_requests_at_once() {
 
 #[test]
 fn a_full_house_leaves_the_next_client_in_the_backlog_until_a_slot_frees() {
-    let mut b = FakeUi { connected: true, ..FakeUi::default() };
+    let mut b = FakeUi {
+        connected: true,
+        ..FakeUi::default()
+    };
     let mut ep = Endpoint::start(0, TOKEN.into()).unwrap();
     let port = ep.port();
-    let mut waiting: Vec<TcpStream> = (0..mcp::MAX_CONNECTIONS).map(|_| send(port, PING)).collect();
+    let mut waiting: Vec<TcpStream> = (0..mcp::MAX_CONNECTIONS)
+        .map(|_| send(port, PING))
+        .collect();
     pump(&mut ep, &mut b, 50);
     assert_eq!(ep.connections(), mcp::MAX_CONNECTIONS);
     let mut extra = send(port, PING);
@@ -405,13 +661,21 @@ fn a_full_house_leaves_the_next_client_in_the_backlog_until_a_slot_frees() {
     let (ticket, _) = b.asked.remove(0);
     ep.complete(ticket, Reply::Json("{}".into()), &mut b, now_ms());
     pump(&mut ep, &mut b, 50);
-    assert_eq!(b.asked.len(), mcp::MAX_CONNECTIONS, "the ninth got in and reached the UI");
+    assert_eq!(
+        b.asked.len(),
+        mcp::MAX_CONNECTIONS,
+        "the ninth got in and reached the UI"
+    );
     for (ticket, _) in std::mem::take(&mut b.asked) {
         ep.complete(ticket, Reply::Json("{}".into()), &mut b, now_ms());
     }
     pump(&mut ep, &mut b, 50);
     let mut got = Vec::new();
-    assert!(finished(&mut extra, &mut got).unwrap().starts_with("HTTP/1.1 200"));
+    assert!(
+        finished(&mut extra, &mut got)
+            .unwrap()
+            .starts_with("HTTP/1.1 200")
+    );
     for s in &mut waiting {
         let mut got = Vec::new();
         assert!(finished(s, &mut got).unwrap().starts_with("HTTP/1.1 200"));
@@ -432,11 +696,20 @@ impl Handler for Ticking {
     }
     fn resume(&mut self, _: Ticket, now: u64) -> Step {
         self.resumed += 1;
-        if now >= self.wake { Step::Done(Reply::Json("{\"done\":true}".into())) } else { Step::Wait(Some(self.wake)) }
+        if now >= self.wake {
+            Step::Done(Reply::Json("{\"done\":true}".into()))
+        } else {
+            Step::Wait(Some(self.wake))
+        }
     }
 }
 
-fn run_until_answer(ep: &mut Endpoint, h: &mut dyn Handler, s: &mut TcpStream, limit_ms: u64) -> (Option<String>, u64, u32) {
+fn run_until_answer(
+    ep: &mut Endpoint,
+    h: &mut dyn Handler,
+    s: &mut TcpStream,
+    limit_ms: u64,
+) -> (Option<String>, u64, u32) {
     let t = now_ms();
     let mut got = Vec::new();
     let mut dispatches = 0;
@@ -456,14 +729,20 @@ fn run_until_answer(ep: &mut Endpoint, h: &mut dyn Handler, s: &mut TcpStream, l
 fn deadlines_come_from_the_timerfd_alone() {
     // The loop sleeps in poll() with no timeout of its own and dispatches only when the fd is readable.
     let mut ep = Endpoint::start(0, TOKEN.into()).unwrap();
-    let mut slow = Ticking { wake: 0, resumed: 0 };
+    let mut slow = Ticking {
+        wake: 0,
+        resumed: 0,
+    };
     let mut s = send(ep.port(), PING);
     let (answer, ms, n) = run_until_answer(&mut ep, &mut slow, &mut s, 2000);
     assert!(answer.unwrap().starts_with("HTTP/1.1 200"));
     assert!((300..400).contains(&ms), "{ms} ms");
     assert!(n <= 4, "woken only by the accept/read and the timer: {n}");
 
-    let mut b = FakeUi { connected: true, ..FakeUi::default() };
+    let mut b = FakeUi {
+        connected: true,
+        ..FakeUi::default()
+    };
     ep.set_patience(300);
     let mut s = send(ep.port(), PING);
     let (answer, ms, n) = run_until_answer(&mut ep, &mut b, &mut s, 2000);
@@ -484,7 +763,10 @@ fn deadlines_come_from_the_timerfd_alone() {
 /// must still be served at the next wake-up, not never (the pre-work's timer fix).
 #[test]
 fn a_stale_now_does_not_lose_the_deadline() {
-    let mut b = FakeUi { connected: true, ..FakeUi::default() };
+    let mut b = FakeUi {
+        connected: true,
+        ..FakeUi::default()
+    };
     let mut ep = Endpoint::start(0, TOKEN.into()).unwrap();
     ep.set_patience(300);
     let mut s = send(ep.port(), PING);
@@ -497,7 +779,10 @@ fn a_stale_now_does_not_lose_the_deadline() {
     assert!(readable(&ep, 1000), "the patience timer fires");
     ep.dispatch(&mut b, now_ms() - 20);
     let (answer, _, _) = run_until_answer(&mut ep, &mut b, &mut s, 1500);
-    assert!(answer.unwrap_or_default().starts_with("HTTP/1.1 503"), "the 503 still goes out");
+    assert!(
+        answer.unwrap_or_default().starts_with("HTTP/1.1 503"),
+        "the 503 still goes out"
+    );
 }
 
 /// A handler that waits on a deadline again after every resume (the `listen` pattern).
@@ -513,20 +798,33 @@ impl Handler for Ticker {
     fn resume(&mut self, _: Ticket, now: u64) -> Step {
         self.resumed += 1;
         self.left -= 1;
-        if self.left == 0 { Step::Done(Reply::Json("{\"done\":true}".into())) } else { Step::Wait(Some(now + 20)) }
+        if self.left == 0 {
+            Step::Done(Reply::Json("{\"done\":true}".into()))
+        } else {
+            Step::Wait(Some(now + 20))
+        }
     }
 }
 
 #[test]
 fn a_handler_that_waits_on_a_deadline_again_is_woken_each_time() {
     let mut ep = Endpoint::start(0, TOKEN.into()).unwrap();
-    let mut h = Ticker { left: 10, resumed: 0 };
+    let mut h = Ticker {
+        left: 10,
+        resumed: 0,
+    };
     let mut s = send(ep.port(), PING);
     let (answer, ms, n) = run_until_answer(&mut ep, &mut h, &mut s, 3000);
     assert!(answer.unwrap().starts_with("HTTP/1.1 200"));
-    assert_eq!(h.resumed, 10, "one resume per deadline, the timer set again each time");
+    assert_eq!(
+        h.resumed, 10,
+        "one resume per deadline, the timer set again each time"
+    );
     assert!((200..450).contains(&ms), "{ms} ms");
-    assert!(n <= 14, "woken by the accept/read and the 10 deadlines only: {n}");
+    assert!(
+        n <= 14,
+        "woken by the accept/read and the 10 deadlines only: {n}"
+    );
 }
 
 /// Waits without a deadline until `ready` (an AutoEq download finishing): only `poke` resumes it.
@@ -541,14 +839,21 @@ impl Handler for Gate {
     }
     fn resume(&mut self, _: Ticket, _: u64) -> Step {
         self.resumed += 1;
-        if self.ready { Step::Done(Reply::Json("{\"ready\":true}".into())) } else { Step::Wait(None) }
+        if self.ready {
+            Step::Done(Reply::Json("{\"ready\":true}".into()))
+        } else {
+            Step::Wait(None)
+        }
     }
 }
 
 #[test]
 fn a_request_that_waits_without_a_deadline_is_answered_after_poke() {
     let mut ep = Endpoint::start(0, TOKEN.into()).unwrap();
-    let mut h = Gate { ready: false, resumed: 0 };
+    let mut h = Gate {
+        ready: false,
+        resumed: 0,
+    };
     let mut s = send(ep.port(), PING);
     pump(&mut ep, &mut h, 150);
     let mut got = Vec::new();
@@ -567,14 +872,20 @@ fn a_request_that_waits_without_a_deadline_is_answered_after_poke() {
         assert!(now_ms() < t + 2000, "no answer after poke");
         std::thread::sleep(Duration::from_millis(2));
     };
-    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("{\"ready\":true}"), "{answer}");
+    assert!(
+        answer.starts_with("HTTP/1.1 200") && answer.ends_with("{\"ready\":true}"),
+        "{answer}"
+    );
     assert_eq!(h.resumed, 2);
 }
 
 #[test]
 fn tickets_carried_to_the_next_endpoint_never_repeat() {
     let mut a = Endpoint::start(0, TOKEN.into()).unwrap();
-    let mut h = FakeUi { connected: true, ..FakeUi::default() };
+    let mut h = FakeUi {
+        connected: true,
+        ..FakeUi::default()
+    };
     let _s1 = send(a.port(), PING);
     let _s2 = send(a.port(), PING);
     pump(&mut a, &mut h, 100);
@@ -582,7 +893,10 @@ fn tickets_carried_to_the_next_endpoint_never_repeat() {
     assert_eq!(first.len(), 2);
     let mut b = Endpoint::start(0, TOKEN.into()).unwrap();
     b.set_next_ticket(a.next_ticket());
-    let mut h2 = FakeUi { connected: true, ..FakeUi::default() };
+    let mut h2 = FakeUi {
+        connected: true,
+        ..FakeUi::default()
+    };
     let _s3 = send(b.port(), PING);
     pump(&mut b, &mut h2, 100);
     let second = h2.asked[0].0;
@@ -611,13 +925,18 @@ mod sandbox {
     fn sandbox() -> PathBuf {
         let dir = std::env::var_os("SANDBOX_DIR").expect("run inside tools/pw-sandbox/run.sh");
         let run = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
-        assert!(!run.starts_with("/run/user"), "refusing to run against the live session");
+        assert!(
+            !run.starts_with("/run/user"),
+            "refusing to run against the live session"
+        );
         PathBuf::from(dir)
     }
 
     fn socket(dev: bool) -> PathBuf {
         let name = if dev { "freeseries-dev" } else { "freeseries" };
-        PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap()).join(name).join("daemon.sock")
+        PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap())
+            .join(name)
+            .join("daemon.sock")
     }
 
     struct Daemon {
@@ -649,11 +968,20 @@ mod sandbox {
             w
         }
         fn fds(&self) -> usize {
-            std::fs::read_dir(format!("/proc/{}/fd", self.pid())).unwrap().count()
+            std::fs::read_dir(format!("/proc/{}/fd", self.pid()))
+                .unwrap()
+                .count()
         }
         fn threads(&self) -> Vec<String> {
-            let mut names: Vec<String> =
-                std::fs::read_dir(format!("/proc/{}/task", self.pid())).unwrap().map(|t| std::fs::read_to_string(t.unwrap().path().join("comm")).unwrap_or_default().trim().to_string()).collect();
+            let mut names: Vec<String> = std::fs::read_dir(format!("/proc/{}/task", self.pid()))
+                .unwrap()
+                .map(|t| {
+                    std::fs::read_to_string(t.unwrap().path().join("comm"))
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                })
+                .collect();
             names.sort();
             names
         }
@@ -661,7 +989,8 @@ mod sandbox {
         fn switches(&self) -> u64 {
             let mut total = 0;
             for t in std::fs::read_dir(format!("/proc/{}/task", self.pid())).unwrap() {
-                let status = std::fs::read_to_string(t.unwrap().path().join("status")).unwrap_or_default();
+                let status =
+                    std::fs::read_to_string(t.unwrap().path().join("status")).unwrap_or_default();
                 for line in status.lines() {
                     if let Some(n) = line.strip_prefix("voluntary_ctxt_switches:") {
                         total += n.trim().parse::<u64>().unwrap_or(0);
@@ -675,16 +1004,26 @@ mod sandbox {
     fn spawn(dev: bool, log: &str, extra_path: Option<&std::path::Path>) -> Daemon {
         let log = std::fs::File::create(sandbox().join(log)).unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_freeseriesd"));
-        cmd.arg("run").env_remove("JOURNAL_STREAM").stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
+        cmd.arg("run")
+            .env_remove("JOURNAL_STREAM")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log);
         if dev {
             cmd.env("FREESERIES_INSTANCE", "dev");
         } else {
             cmd.env_remove("FREESERIES_INSTANCE");
         }
         if let Some(dir) = extra_path {
-            cmd.env("PATH", format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()));
+            cmd.env(
+                "PATH",
+                format!("{}:{}", dir.display(), std::env::var("PATH").unwrap()),
+            );
         }
-        let d = Daemon { child: cmd.spawn().unwrap(), dev };
+        let d = Daemon {
+            child: cmd.spawn().unwrap(),
+            dev,
+        };
         let until = Instant::now() + Duration::from_secs(10);
         while Instant::now() < until {
             if Client::connect(&socket(dev)).is_ok() {
@@ -729,7 +1068,19 @@ mod sandbox {
     /// curl's status code and body.
     fn curl(port: u16, headers: &[&str], body: &str) -> (u16, String) {
         let mut cmd = Command::new("curl");
-        cmd.args(["-s", "-m", "10", "-o", "-", "-w", "\n%{http_code}", "-X", "POST", "--data-binary", body]);
+        cmd.args([
+            "-s",
+            "-m",
+            "10",
+            "-o",
+            "-",
+            "-w",
+            "\n%{http_code}",
+            "-X",
+            "POST",
+            "--data-binary",
+            body,
+        ]);
         for h in headers {
             cmd.args(["-H", h]);
         }
@@ -758,7 +1109,10 @@ mod sandbox {
         // Off: no listener, and nothing for it in the process.
         assert!(connect_refused(47630));
         let (fds_off, threads_off) = (d.fds(), d.threads());
-        assert!(threads_off.iter().all(|t| t != "agent-http"), "{threads_off:?}");
+        assert!(
+            threads_off.iter().all(|t| t != "agent-http"),
+            "{threads_off:?}"
+        );
         let idle_off = {
             let a = d.switches();
             std::thread::sleep(Duration::from_secs(3));
@@ -766,11 +1120,19 @@ mod sandbox {
         };
 
         // set_agent: a token under 16 characters is refused; a good one opens the door.
-        let e = ctl.call("set_agent", json!({"enabled": true, "token": "short"})).unwrap_err();
+        let e = ctl
+            .call("set_agent", json!({"enabled": true, "token": "short"}))
+            .unwrap_err();
         assert!(e.contains("needs a token"), "{e}");
         assert!(connect_refused(47630));
-        assert_eq!(ctl.call("set_agent", json!({"enabled": false, "token": ""})).unwrap(), Value::Null);
-        let url = ctl.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap();
+        assert_eq!(
+            ctl.call("set_agent", json!({"enabled": false, "token": ""}))
+                .unwrap(),
+            Value::Null
+        );
+        let url = ctl
+            .call("set_agent", json!({"enabled": true, "token": TOKEN}))
+            .unwrap();
         assert_eq!(url, "http://127.0.0.1:47630/mcp");
 
         // On: no thread was added, 3 fds were (listener, epoll, timerfd), and idle costs no wakeups.
@@ -782,17 +1144,27 @@ mod sandbox {
             d.switches() - a
         };
         eprintln!("idle wakeups over 3 s: off {idle_off}, on {idle_on}");
-        assert!(idle_on <= idle_off + 1, "agent access on wakes the daemon: off {idle_off}, on {idle_on}");
+        assert!(
+            idle_on <= idle_off + 1,
+            "agent access on wakes the daemon: off {idle_off}, on {idle_on}"
+        );
 
         // curl: 401 without a token, 403 for a foreign Origin, 503 with no window.
         assert_eq!(curl(47630, &[], PING).0, 401);
-        assert_eq!(curl(47630, &[&auth(), "Origin: https://evil.example"], PING).0, 403);
+        assert_eq!(
+            curl(47630, &[&auth(), "Origin: https://evil.example"], PING).0,
+            403
+        );
         let (code, body) = curl(47630, &[&auth()], PING);
-        assert_eq!((code, body.as_str()), (503, "freeseries did not answer in time"));
+        assert_eq!(
+            (code, body.as_str()),
+            (503, "freeseries did not answer in time")
+        );
 
         // Stage 1: with a window, the request reaches it as `agent-request`; its reply is the answer.
         let mut ui = d.window();
-        let asked = std::thread::spawn(|| curl(47630, &[&auth(), "Content-Type: application/json"], PING));
+        let asked =
+            std::thread::spawn(|| curl(47630, &[&auth(), "Content-Type: application/json"], PING));
         let req = ui.until(|m| m["event"] == "agent-request");
         let id = req["data"]["id"].clone();
         assert_eq!(req["data"]["message"], PING);
@@ -802,9 +1174,18 @@ mod sandbox {
         assert_eq!(asked.join().unwrap(), (200, reply.to_string()));
 
         // A notification: the window's null reply is 202.
-        let note = std::thread::spawn(|| curl(47630, &[&auth()], r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#));
+        let note = std::thread::spawn(|| {
+            curl(
+                47630,
+                &[&auth()],
+                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            )
+        });
         let req = ui.until(|m| m["event"] == "agent-request");
-        ui.call("agent_reply", json!({"id": req["data"]["id"], "message": null}));
+        ui.call(
+            "agent_reply",
+            json!({"id": req["data"]["id"], "message": null}),
+        );
         assert_eq!(note.join().unwrap().0, 202);
 
         // A reply for a request that is gone is ignored.
@@ -820,13 +1201,26 @@ mod sandbox {
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
 
         // Off again: the port is closed, and the fds are back.
-        assert_eq!(ctl.call("set_agent", json!({"enabled": false, "token": ""})).unwrap(), Value::Null);
+        assert_eq!(
+            ctl.call("set_agent", json!({"enabled": false, "token": ""}))
+                .unwrap(),
+            Value::Null
+        );
         assert!(connect_refused(47630));
         assert_eq!(d.fds(), fds_off);
         assert_eq!(d.threads(), threads_off);
         // On again after off: the port is free at once.
-        assert_eq!(ctl.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap(), "http://127.0.0.1:47630/mcp");
-        assert_eq!(ctl.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap(), "http://127.0.0.1:47630/mcp", "re-enable reopens");
+        assert_eq!(
+            ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
+                .unwrap(),
+            "http://127.0.0.1:47630/mcp"
+        );
+        assert_eq!(
+            ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
+                .unwrap(),
+            "http://127.0.0.1:47630/mcp",
+            "re-enable reopens"
+        );
         assert_eq!(d.fds(), fds_off + 3);
     }
 
@@ -836,15 +1230,29 @@ mod sandbox {
         let release = spawn(false, "mcp-release.log", None);
         let dev = spawn(true, "mcp-dev.log", None);
         let (mut r, mut v) = (release.ctl(), dev.ctl());
-        assert_eq!(r.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap(), "http://127.0.0.1:47630/mcp");
-        assert_eq!(v.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap(), "http://127.0.0.1:47631/mcp");
+        assert_eq!(
+            r.call("set_agent", json!({"enabled": true, "token": TOKEN}))
+                .unwrap(),
+            "http://127.0.0.1:47630/mcp"
+        );
+        assert_eq!(
+            v.call("set_agent", json!({"enabled": true, "token": TOKEN}))
+                .unwrap(),
+            "http://127.0.0.1:47631/mcp"
+        );
         // Each door answers on its own port (no window: 503), and the other port's token works on both.
         assert_eq!(curl(47630, &[&auth()], PING).0, 503);
         assert_eq!(curl(47631, &[&auth()], PING).0, 503);
         // A port that is taken is a clear error, and leaves the instance with the door closed.
-        assert!(v.call("set_agent", json!({"enabled": false, "token": ""})).unwrap().is_null());
+        assert!(
+            v.call("set_agent", json!({"enabled": false, "token": ""}))
+                .unwrap()
+                .is_null()
+        );
         let hold = std::net::TcpListener::bind(("127.0.0.1", 47631)).unwrap();
-        let e = v.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap_err();
+        let e = v
+            .call("set_agent", json!({"enabled": true, "token": TOKEN}))
+            .unwrap_err();
         assert!(e.contains("Couldn't open port 47631 for agents"), "{e}");
         drop(hold);
     }
@@ -856,8 +1264,16 @@ mod sandbox {
         std::fs::create_dir_all(&bin).unwrap();
         let marker = sandbox().join("xdg-open.arg");
         let script = bin.join("xdg-open");
-        std::fs::write(&script, format!("#!/bin/sh\nprintf '%s' \"$1\" > {}\nsleep 3\n", marker.display())).unwrap();
-        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s' \"$1\" > {}\nsleep 3\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
         let d = spawn(true, "mcp-info.log", Some(&bin));
         let mut ctl = d.ctl();
 
@@ -873,10 +1289,18 @@ mod sandbox {
             std::thread::sleep(Duration::from_millis(20));
         }
         // The opener runs on (3 s here) with no thread of ours waiting for it.
-        assert!(d.threads().iter().all(|t| t != "xdg-open"), "{:?}", d.threads());
+        assert!(
+            d.threads().iter().all(|t| t != "xdg-open"),
+            "{:?}",
+            d.threads()
+        );
         assert_eq!(d.threads().len(), 1, "{:?}", d.threads());
-        let state = PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap()).join("freeseries-dev/logs");
-        assert_eq!(std::fs::read_to_string(&marker).unwrap(), state.to_string_lossy());
+        let state =
+            PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap()).join("freeseries-dev/logs");
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap(),
+            state.to_string_lossy()
+        );
         assert!(state.is_dir());
 
         // log_subscribe: the ring first (start-up lines, in order, before the ack), then new lines.
@@ -892,11 +1316,16 @@ mod sandbox {
             replay.push(m["data"]["message"].as_str().unwrap().to_string());
         };
         assert!(ack["ok"].is_null(), "{ack}");
-        assert!(replay.len() >= 2, "the ring's lines arrive before the ack: {replay:?}");
+        assert!(
+            replay.len() >= 2,
+            "the ring's lines arrive before the ack: {replay:?}"
+        );
         let stderr = std::fs::read_to_string(sandbox().join("mcp-info.log")).unwrap();
         let mut from = 0;
         for message in &replay {
-            let at = stderr[from..].find(message.as_str()).unwrap_or_else(|| panic!("{message:?} out of order or unknown"));
+            let at = stderr[from..]
+                .find(message.as_str())
+                .unwrap_or_else(|| panic!("{message:?} out of order or unknown"));
             from += at + message.len();
         }
         let mut keep = Raw::new(d.dev);
@@ -905,22 +1334,46 @@ mod sandbox {
         assert!(keep.call("log_subscribe", json!({}))["ok"].is_null());
         // A new line reaches both subscribers.
         let mut other = d.ctl();
-        other.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap();
-        let is_on = |m: &Value| m["event"] == "log" && m["data"]["message"].as_str().is_some_and(|s| s.contains("agent access on"));
+        other
+            .call("set_agent", json!({"enabled": true, "token": TOKEN}))
+            .unwrap();
+        let is_on = |m: &Value| {
+            m["event"] == "log"
+                && m["data"]["message"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("agent access on"))
+        };
         let line = win.until(is_on);
         assert_eq!(line["data"]["level"], "info");
-        assert!(!line["data"]["message"].as_str().unwrap().starts_with('['), "the time and target prefix is dropped");
+        assert!(
+            !line["data"]["message"].as_str().unwrap().starts_with('['),
+            "the time and target prefix is dropped"
+        );
         keep.until(is_on);
         // A second subscribe from the same client changes nothing (no doubled lines).
         assert!(win.call("log_subscribe", json!({}))["ok"].is_null());
         // A client that left stops getting them: the other one gets the next line exactly once.
         drop(win);
-        other.call("set_agent", json!({"enabled": false, "token": ""})).unwrap();
-        other.call("set_agent", json!({"enabled": true, "token": "0123456789abcdef-other"})).unwrap();
+        other
+            .call("set_agent", json!({"enabled": false, "token": ""}))
+            .unwrap();
+        other
+            .call(
+                "set_agent",
+                json!({"enabled": true, "token": "0123456789abcdef-other"}),
+            )
+            .unwrap();
         let line = keep.until(is_on);
-        assert!(line["data"]["message"].as_str().unwrap().contains("agent access on"));
+        assert!(
+            line["data"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("agent access on")
+        );
         let mut extra = 0;
-        keep.1.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        keep.1
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
         let mut buf = String::new();
         while keep.0.read_line(&mut buf).is_ok_and(|n| n > 0) {
             if buf.contains("agent access on") {
@@ -931,9 +1384,13 @@ mod sandbox {
         assert_eq!(extra, 0, "no doubled line");
         // The last one leaving: the daemon carries on and answers.
         drop(keep);
-        other.call("set_agent", json!({"enabled": false, "token": ""})).unwrap();
+        other
+            .call("set_agent", json!({"enabled": false, "token": ""}))
+            .unwrap();
         assert!(other.call("about", json!({})).is_ok());
-        other.call("set_agent", json!({"enabled": true, "token": "short"})).unwrap_err();
+        other
+            .call("set_agent", json!({"enabled": true, "token": "short"}))
+            .unwrap_err();
     }
 
     /// Another request's reply must never answer a request: tickets survive `set_agent`.
@@ -943,31 +1400,49 @@ mod sandbox {
         let d = spawn(false, "mcp-tickets.log", None);
         let mut ctl = d.ctl();
         let mut ui = d.window();
-        ctl.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap();
+        ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
+            .unwrap();
 
         let a = std::thread::spawn(|| curl(47630, &[&auth()], PING));
         let req_a = ui.until(|m| m["event"] == "agent-request");
         let ticket_a = req_a["data"]["id"].as_u64().unwrap();
 
         // Same port and token: nothing is torn down, A keeps waiting.
-        assert_eq!(ctl.call("set_agent", json!({"enabled": true, "token": TOKEN})).unwrap(), "http://127.0.0.1:47630/mcp");
+        assert_eq!(
+            ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
+                .unwrap(),
+            "http://127.0.0.1:47630/mcp"
+        );
         std::thread::sleep(Duration::from_millis(300));
-        assert!(!a.is_finished(), "A is still in flight after an unchanged set_agent");
+        assert!(
+            !a.is_finished(),
+            "A is still in flight after an unchanged set_agent"
+        );
 
         // A new token: A is answered 503 at once (not dropped), and B gets a newer ticket.
         let t = Instant::now();
         let token2 = "fedcba9876543210fedcba9876543210";
-        ctl.call("set_agent", json!({"enabled": true, "token": token2})).unwrap();
+        ctl.call("set_agent", json!({"enabled": true, "token": token2}))
+            .unwrap();
         let (code, _) = a.join().unwrap();
         assert_eq!(code, 503, "A got an HTTP answer");
         assert!(t.elapsed() < Duration::from_secs(5));
-        let b = std::thread::spawn(move || curl(47630, &[&format!("Authorization: Bearer {token2}")], r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#));
+        let b = std::thread::spawn(move || {
+            curl(
+                47630,
+                &[&format!("Authorization: Bearer {token2}")],
+                r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#,
+            )
+        });
         let req_b = ui.until(|m| m["event"] == "agent-request");
         let ticket_b = req_b["data"]["id"].as_u64().unwrap();
         assert!(ticket_b > ticket_a, "{ticket_a} then {ticket_b}");
 
         // The window's late reply for A must not reach B; B's own reply does.
-        ui.call("agent_reply", json!({"id": ticket_a, "message": "ANSWER FOR A"}));
+        ui.call(
+            "agent_reply",
+            json!({"id": ticket_a, "message": "ANSWER FOR A"}),
+        );
         std::thread::sleep(Duration::from_millis(300));
         assert!(!b.is_finished(), "B was answered with A's reply");
         let reply = r#"{"jsonrpc":"2.0","id":7,"result":{}}"#;

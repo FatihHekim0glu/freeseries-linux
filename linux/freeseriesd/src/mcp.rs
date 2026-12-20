@@ -92,7 +92,10 @@ pub trait Handler {
 
 /// Monotonic milliseconds, the clock every deadline here uses (CLOCK_MONOTONIC, like the timerfd).
 pub fn now_ms() -> u64 {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     // SAFETY: valid pointer to a timespec; CLOCK_MONOTONIC always exists on Linux.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
@@ -133,7 +136,11 @@ pub struct Endpoint {
 }
 
 fn cvt(r: libc::c_int) -> io::Result<libc::c_int> {
-    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(r) }
+    if r < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(r)
+    }
 }
 
 fn ctl(epoll: RawFd, op: libc::c_int, fd: RawFd, events: u32, key: u64) -> io::Result<()> {
@@ -150,10 +157,38 @@ impl Endpoint {
         let port = listener.local_addr()?.port();
         // SAFETY: plain syscalls; the results are checked and owned right away.
         let epoll = unsafe { OwnedFd::from_raw_fd(cvt(libc::epoll_create1(libc::EPOLL_CLOEXEC))?) };
-        let timer = unsafe { OwnedFd::from_raw_fd(cvt(libc::timerfd_create(libc::CLOCK_MONOTONIC, libc::TFD_NONBLOCK | libc::TFD_CLOEXEC))?) };
-        ctl(epoll.as_raw_fd(), libc::EPOLL_CTL_ADD, listener.as_raw_fd(), libc::EPOLLIN as u32, LISTENER)?;
-        ctl(epoll.as_raw_fd(), libc::EPOLL_CTL_ADD, timer.as_raw_fd(), libc::EPOLLIN as u32, TIMER)?;
-        Ok(Endpoint { listener, epoll, timer, port, token, conns: Vec::new(), next_ticket: 1, accepting: true, armed: 0, patience: PATIENCE_MS })
+        let timer = unsafe {
+            OwnedFd::from_raw_fd(cvt(libc::timerfd_create(
+                libc::CLOCK_MONOTONIC,
+                libc::TFD_NONBLOCK | libc::TFD_CLOEXEC,
+            ))?)
+        };
+        ctl(
+            epoll.as_raw_fd(),
+            libc::EPOLL_CTL_ADD,
+            listener.as_raw_fd(),
+            libc::EPOLLIN as u32,
+            LISTENER,
+        )?;
+        ctl(
+            epoll.as_raw_fd(),
+            libc::EPOLL_CTL_ADD,
+            timer.as_raw_fd(),
+            libc::EPOLLIN as u32,
+            TIMER,
+        )?;
+        Ok(Endpoint {
+            listener,
+            epoll,
+            timer,
+            port,
+            token,
+            conns: Vec::new(),
+            next_ticket: 1,
+            accepting: true,
+            armed: 0,
+            patience: PATIENCE_MS,
+        })
     }
 
     /// How long a request may wait for its answer before it gets 503 (default 30 s, as Windows).
@@ -194,7 +229,14 @@ impl Endpoint {
         let mut events = [libc::epoll_event { events: 0, u64: 0 }; 16];
         loop {
             // SAFETY: the buffer holds 16 events; timeout 0 never blocks.
-            let n = unsafe { libc::epoll_wait(self.epoll.as_raw_fd(), events.as_mut_ptr(), events.len() as i32, 0) };
+            let n = unsafe {
+                libc::epoll_wait(
+                    self.epoll.as_raw_fd(),
+                    events.as_mut_ptr(),
+                    events.len() as i32,
+                    0,
+                )
+            };
             if n < 0 {
                 let e = io::Error::last_os_error();
                 if e.kind() == io::ErrorKind::Interrupted {
@@ -210,7 +252,9 @@ impl Endpoint {
                     TIMER => {
                         let mut expirations = [0u8; 8];
                         // SAFETY: an 8-byte read from our own non-blocking timerfd.
-                        unsafe { libc::read(self.timer.as_raw_fd(), expirations.as_mut_ptr().cast(), 8) };
+                        unsafe {
+                            libc::read(self.timer.as_raw_fd(), expirations.as_mut_ptr().cast(), 8)
+                        };
                         // The one-shot timer has gone off and is disarmed now. Forget what it was
                         // set to, so `arm` sets it again even if `now` is a little stale and the
                         // same deadline is still the next one (otherwise it would never fire).
@@ -232,7 +276,11 @@ impl Endpoint {
     /// outside `resume`. A ticket that already timed out is ignored. Call `dispatch` or let the
     /// loop do it: the write is attempted right here and parked only if the socket is full.
     pub fn complete(&mut self, ticket: Ticket, reply: Reply, handler: &mut dyn Handler, now: u64) {
-        if let Some(i) = self.conns.iter().position(|c| c.ticket == ticket && matches!(c.phase, Phase::Waiting { .. })) {
+        if let Some(i) = self
+            .conns
+            .iter()
+            .position(|c| c.ticket == ticket && matches!(c.phase, Phase::Waiting { .. }))
+        {
             self.answer(i, reply, now);
             self.sweep(handler);
             self.arm();
@@ -266,7 +314,14 @@ impl Endpoint {
     fn accept(&mut self, handler: &mut dyn Handler, now: u64) {
         while self.conns.len() < MAX_CONNECTIONS {
             // SAFETY: accept4 on our listener; the new fd is owned by the TcpStream below.
-            let fd = unsafe { libc::accept4(self.listener.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut(), libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC) };
+            let fd = unsafe {
+                libc::accept4(
+                    self.listener.as_raw_fd(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+                )
+            };
             if fd < 0 {
                 let e = io::Error::last_os_error();
                 match e.raw_os_error() {
@@ -281,15 +336,35 @@ impl Endpoint {
             let stream = unsafe { TcpStream::from_raw_fd(fd) };
             let ticket = self.next_ticket;
             self.next_ticket += 1;
-            if let Err(e) = ctl(self.epoll.as_raw_fd(), libc::EPOLL_CTL_ADD, fd, libc::EPOLLIN as u32, ticket) {
+            if let Err(e) = ctl(
+                self.epoll.as_raw_fd(),
+                libc::EPOLL_CTL_ADD,
+                fd,
+                libc::EPOLLIN as u32,
+                ticket,
+            ) {
                 handler.warn(&format!("agent endpoint: epoll add: {e}"));
                 continue; // dropping the stream closes it
             }
-            self.conns.push(Conn { stream, ticket, phase: Phase::Reading(Reader { buf: Vec::new(), head: None }), deadline: now + IO_TIMEOUT_MS });
+            self.conns.push(Conn {
+                stream,
+                ticket,
+                phase: Phase::Reading(Reader {
+                    buf: Vec::new(),
+                    head: None,
+                }),
+                deadline: now + IO_TIMEOUT_MS,
+            });
         }
         if self.conns.len() >= MAX_CONNECTIONS && self.accepting {
             // Level-triggered: a waiting backlog would wake us forever. Stop listening for it.
-            let _ = ctl(self.epoll.as_raw_fd(), libc::EPOLL_CTL_MOD, self.listener.as_raw_fd(), 0, LISTENER);
+            let _ = ctl(
+                self.epoll.as_raw_fd(),
+                libc::EPOLL_CTL_MOD,
+                self.listener.as_raw_fd(),
+                0,
+                LISTENER,
+            );
             self.accepting = false;
         }
     }
@@ -341,7 +416,9 @@ impl Endpoint {
                 Parsed::Ready(request) => {
                     let ticket = self.conns[i].ticket;
                     match respond(request, self.port, &self.token, ticket, handler, now) {
-                        Responded::Now(status, extra, body) => self.send(i, status, extra, body, now),
+                        Responded::Now(status, extra, body) => {
+                            self.send(i, status, extra, body, now)
+                        }
                         Responded::Later(step) => self.step(i, step, now),
                     }
                     return;
@@ -359,7 +436,13 @@ impl Endpoint {
                     conn.deadline = now + self.patience;
                     // Interested in nothing while the answer is worked out (agent.rs doesn't read
                     // either); EPOLLERR/EPOLLHUP still arrive.
-                    let _ = ctl(self.epoll.as_raw_fd(), libc::EPOLL_CTL_MOD, conn.stream.as_raw_fd(), 0, conn.ticket);
+                    let _ = ctl(
+                        self.epoll.as_raw_fd(),
+                        libc::EPOLL_CTL_MOD,
+                        conn.stream.as_raw_fd(),
+                        0,
+                        conn.ticket,
+                    );
                 }
                 conn.phase = Phase::Waiting { wake };
             }
@@ -370,16 +453,27 @@ impl Endpoint {
         let (status, body) = match reply {
             Reply::Json(json) => ("200 OK", json),
             Reply::Accepted => ("202 Accepted", String::new()),
-            Reply::Unavailable => ("503 Service Unavailable", "freeseries did not answer in time".to_string()),
+            Reply::Unavailable => (
+                "503 Service Unavailable",
+                "freeseries did not answer in time".to_string(),
+            ),
         };
         self.send(i, status, "", body, now);
     }
 
     /// agent.rs `serve`'s response, byte for byte.
     fn send(&mut self, i: usize, status: &str, extra: &str, body: String, now: u64) {
-        let kind = if body.starts_with('{') || body.starts_with('[') { "application/json" } else { "text/plain; charset=utf-8" };
+        let kind = if body.starts_with('{') || body.starts_with('[') {
+            "application/json"
+        } else {
+            "text/plain; charset=utf-8"
+        };
         let mut out = Vec::with_capacity(160 + body.len());
-        let _ = write!(out, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n", body.len());
+        let _ = write!(
+            out,
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n",
+            body.len()
+        );
         out.extend_from_slice(body.as_bytes());
         let conn = &mut self.conns[i];
         conn.phase = Phase::Writing { out, at: 0 };
@@ -387,7 +481,13 @@ impl Endpoint {
         self.flush(i, now);
         if matches!(self.conns[i].phase, Phase::Writing { .. }) {
             let conn = &self.conns[i];
-            let _ = ctl(self.epoll.as_raw_fd(), libc::EPOLL_CTL_MOD, conn.stream.as_raw_fd(), libc::EPOLLOUT as u32, conn.ticket);
+            let _ = ctl(
+                self.epoll.as_raw_fd(),
+                libc::EPOLL_CTL_MOD,
+                conn.stream.as_raw_fd(),
+                libc::EPOLLOUT as u32,
+                conn.ticket,
+            );
         }
     }
 
@@ -463,7 +563,13 @@ impl Endpoint {
             open // dropping the stream closes it
         });
         if !self.accepting && self.conns.len() < MAX_CONNECTIONS {
-            let _ = ctl(epoll, libc::EPOLL_CTL_MOD, self.listener.as_raw_fd(), libc::EPOLLIN as u32, LISTENER);
+            let _ = ctl(
+                epoll,
+                libc::EPOLL_CTL_MOD,
+                self.listener.as_raw_fd(),
+                libc::EPOLLIN as u32,
+                LISTENER,
+            );
             self.accepting = true;
         }
         if self.conns.is_empty() && self.conns.capacity() > MAX_CONNECTIONS {
@@ -473,15 +579,46 @@ impl Endpoint {
 
     /// The timerfd goes off at the next deadline, or never.
     fn arm(&mut self) {
-        let next = self.conns.iter().flat_map(|c| [Some(c.deadline), if let Phase::Waiting { wake } = c.phase { wake } else { None }]).flatten().min().unwrap_or(0);
+        let next = self
+            .conns
+            .iter()
+            .flat_map(|c| {
+                [
+                    Some(c.deadline),
+                    if let Phase::Waiting { wake } = c.phase {
+                        wake
+                    } else {
+                        None
+                    },
+                ]
+            })
+            .flatten()
+            .min()
+            .unwrap_or(0);
         if next == self.armed {
             return;
         }
         self.armed = next;
-        let at = libc::timespec { tv_sec: (next / 1000) as libc::time_t, tv_nsec: ((next % 1000) * 1_000_000) as libc::c_long };
-        let spec = libc::itimerspec { it_interval: libc::timespec { tv_sec: 0, tv_nsec: 0 }, it_value: at };
+        let at = libc::timespec {
+            tv_sec: (next / 1000) as libc::time_t,
+            tv_nsec: ((next % 1000) * 1_000_000) as libc::c_long,
+        };
+        let spec = libc::itimerspec {
+            it_interval: libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: at,
+        };
         // SAFETY: our timerfd; an all-zero it_value disarms it.
-        unsafe { libc::timerfd_settime(self.timer.as_raw_fd(), libc::TFD_TIMER_ABSTIME, &spec, std::ptr::null_mut()) };
+        unsafe {
+            libc::timerfd_settime(
+                self.timer.as_raw_fd(),
+                libc::TFD_TIMER_ABSTIME,
+                &spec,
+                std::ptr::null_mut(),
+            )
+        };
     }
 }
 
@@ -494,7 +631,10 @@ pub struct Request {
 
 impl Request {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
     }
 }
 
@@ -535,7 +675,11 @@ fn parse(reader: &mut Reader, eof: bool) -> Parsed {
         }
     };
     if reader.buf.len() - (head_end + 4) < length {
-        return if eof { Parsed::Bad("closed before the body ended") } else { Parsed::More };
+        return if eof {
+            Parsed::Bad("closed before the body ended")
+        } else {
+            Parsed::More
+        };
     }
     let mut request = head(&reader.buf[..head_end]);
     let body = reader.buf[head_end + 4..head_end + 4 + length].to_vec();
@@ -553,14 +697,27 @@ fn head(bytes: &[u8]) -> Request {
     let head = String::from_utf8_lossy(bytes);
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or_default().split(' ');
-    let (method, path) = (first.next().unwrap_or_default().to_string(), first.next().unwrap_or_default().to_string());
-    let headers = lines.filter_map(|l| l.split_once(':')).map(|(n, v)| (n.trim().to_lowercase(), v.trim().to_string())).collect();
-    Request { method, path, headers, body: String::new() }
+    let (method, path) = (
+        first.next().unwrap_or_default().to_string(),
+        first.next().unwrap_or_default().to_string(),
+    );
+    let headers = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(n, v)| (n.trim().to_lowercase(), v.trim().to_string()))
+        .collect();
+    Request {
+        method,
+        path,
+        headers,
+        body: String::new(),
+    }
 }
 
 /// Loopback under either of its names, on our port.
 fn is_us(authority: &str, port: u16) -> bool {
-    authority.strip_suffix(port_suffix(port).as_str()).is_some_and(|host| host == "127.0.0.1" || host == "localhost")
+    authority
+        .strip_suffix(port_suffix(port).as_str())
+        .is_some_and(|host| host == "127.0.0.1" || host == "localhost")
 }
 
 fn port_suffix(port: u16) -> String {
@@ -569,7 +726,11 @@ fn port_suffix(port: u16) -> String {
 
 /// Equal without stopping at the first difference, so timing says nothing about the token.
 fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0, |diff, (x, y)| diff | (x ^ y))
+            == 0
 }
 
 enum Responded {
@@ -578,13 +739,22 @@ enum Responded {
 }
 
 /// agent.rs `respond`: who may talk, then the handler.
-fn respond(request: Request, port: u16, token: &str, ticket: Ticket, handler: &mut dyn Handler, now: u64) -> Responded {
+fn respond(
+    request: Request,
+    port: u16,
+    token: &str,
+    ticket: Ticket,
+    handler: &mut dyn Handler,
+    now: u64,
+) -> Responded {
     let refuse = |status, why: &str| Responded::Now(status, "", why.to_string());
     if !request.header("host").is_some_and(|host| is_us(host, port)) {
         return refuse("403 Forbidden", "this endpoint only answers to 127.0.0.1");
     }
     if let Some(origin) = request.header("origin")
-        && !origin.strip_prefix("http://").is_some_and(|authority| is_us(authority, port))
+        && !origin
+            .strip_prefix("http://")
+            .is_some_and(|authority| is_us(authority, port))
     {
         return refuse("403 Forbidden", "web pages may not talk to freeseries");
     }
@@ -592,12 +762,27 @@ fn respond(request: Request, port: u16, token: &str, ticket: Ticket, handler: &m
         return refuse("404 Not Found", "the MCP endpoint is /mcp");
     }
     if request.method != "POST" {
-        return Responded::Now("405 Method Not Allowed", "Allow: POST\r\n", "freeseries answers POST only: it has no event stream".into());
+        return Responded::Now(
+            "405 Method Not Allowed",
+            "Allow: POST\r\n",
+            "freeseries answers POST only: it has no event stream".into(),
+        );
     }
-    if !request.header("authorization").and_then(|v| v.strip_prefix("Bearer ")).is_some_and(|given| same(given, token)) {
-        return Responded::Now("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", "copy the connection command from freeseries Settings: it carries the token".into());
+    if !request
+        .header("authorization")
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|given| same(given, token))
+    {
+        return Responded::Now(
+            "401 Unauthorized",
+            "WWW-Authenticate: Bearer\r\n",
+            "copy the connection command from freeseries Settings: it carries the token".into(),
+        );
     }
-    if request.header("mcp-protocol-version").is_some_and(|v| !PROTOCOL_VERSIONS.contains(&v)) {
+    if request
+        .header("mcp-protocol-version")
+        .is_some_and(|v| !PROTOCOL_VERSIONS.contains(&v))
+    {
         return refuse("400 Bad Request", "unsupported MCP-Protocol-Version");
     }
     Responded::Later(handler.handle(ticket, request.body, now))
@@ -626,7 +811,10 @@ thread_local! {
 static MAIN: OnceLock<std::thread::ThreadId> = OnceLock::new();
 
 fn assert_main() {
-    debug_assert!(MAIN.get().is_none_or(|m| *m == std::thread::current().id()), "mcp: call this from the main loop's thread only");
+    debug_assert!(
+        MAIN.get().is_none_or(|m| *m == std::thread::current().id()),
+        "mcp: call this from the main loop's thread only"
+    );
 }
 
 /// Start-up (plan §4): agent access starts off; the UI's `set_agent` turns it on. This only hooks the
@@ -649,21 +837,39 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
 
 /// True while the endpoint is open on exactly this port with this token (`set_agent` then has nothing to do).
 pub fn is_open_with(port: u16, token: &str) -> bool {
-    LIVE.with(|l| l.borrow().as_ref().is_some_and(|l| l.ep.port() == port && l.ep.token == token))
+    LIVE.with(|l| {
+        l.borrow()
+            .as_ref()
+            .is_some_and(|l| l.ep.port() == port && l.ep.token == token)
+    })
 }
 
 /// Opens `127.0.0.1:port` and puts its fd on the main loop. `handler` answers unless `set_handler`
 /// installed one (that one is kept across `disable`). An open endpoint is closed first (the port is
 /// free again before it is taken). Returns the URL.
-pub fn enable(cx: &Rc<Daemon>, port: u16, token: String, handler: Box<dyn Handler>) -> io::Result<String> {
+pub fn enable(
+    cx: &Rc<Daemon>,
+    port: u16,
+    token: String,
+    handler: Box<dyn Handler>,
+) -> io::Result<String> {
     disable();
     let mut ep = Endpoint::start(port, token)?;
     ep.set_next_ticket(NEXT_TICKET.with(Cell::get));
     let url = ep.url();
-    let src = cx.lp.add_io(Fd(ep.fd()), IoFlags::IN, |_| with(|ep, h| ep.dispatch(h, now_ms())));
+    let src = cx.lp.add_io(Fd(ep.fd()), IoFlags::IN, |_| {
+        with(|ep, h| ep.dispatch(h, now_ms()))
+    });
     let kept = CUSTOM.with(|c| c.borrow_mut().take());
     let custom = kept.is_some();
-    LIVE.with(|l| *l.borrow_mut() = Some(Live { _src: src, ep, handler: kept.unwrap_or(handler), custom }));
+    LIVE.with(|l| {
+        *l.borrow_mut() = Some(Live {
+            _src: src,
+            ep,
+            handler: kept.unwrap_or(handler),
+            custom,
+        })
+    });
     Ok(url)
 }
 
@@ -675,7 +881,12 @@ pub fn disable() {
     if let Some(mut live) = live {
         live.ep.fail_waiting(live.handler.as_mut(), now_ms());
         NEXT_TICKET.with(|t| t.set(live.ep.next_ticket()));
-        let Live { _src, ep, handler, custom } = live;
+        let Live {
+            _src,
+            ep,
+            handler,
+            custom,
+        } = live;
         if custom {
             CUSTOM.with(|c| *c.borrow_mut() = Some(handler));
         }

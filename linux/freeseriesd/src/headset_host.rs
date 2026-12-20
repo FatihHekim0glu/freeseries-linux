@@ -17,9 +17,9 @@ use freeseries::headset::{Headset, State};
 use freeseries::headsets::ALL;
 use serde_json::{Value, json};
 
+use crate::UiBus;
 use crate::daemon::{Daemon, ExitReason, ExitStage};
 use crate::hid::{self, Access, DevNode, DevNodeRo, Hidraw, Release, Roots, Status};
-use crate::UiBus;
 
 struct Host {
     headset: Headset,
@@ -40,7 +40,9 @@ pub fn access() -> Access {
 
 /// The headset's state as the UI and the policy should see it: `dial` is only ours as the owner.
 pub fn state() -> State {
-    let Some(host) = HOST.get() else { return State::default() };
+    let Some(host) = HOST.get() else {
+        return State::default();
+    };
     masked(host.headset.state(), host.status.get())
 }
 
@@ -112,7 +114,9 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     };
     let io = |e: std::io::Error| format!("headset: {e}");
     let (headset, status) = if cx.instance.is_dev() {
-        let transport = Hidraw::with_node(DevNodeRo, roots, Some(on_access)).map_err(io)?.monitor_only();
+        let transport = Hidraw::with_node(DevNodeRo, roots, Some(on_access))
+            .map_err(io)?
+            .monitor_only();
         let status = transport.status();
         (Headset::start(transport, &ALL, on_change), status)
     } else {
@@ -157,7 +161,9 @@ pub fn release_cli() -> i32 {
     let roots = Roots::system(Some(paths.headset_owner()));
     let exit_status = std::env::var("EXIT_STATUS").ok();
     match hid::release(&DevNode, &roots, &ALL, exit_status.as_deref()) {
-        Ok(Release::Released(name)) => log::info!("headset-release: gave the dial and display of {name} back"),
+        Ok(Release::Released(name)) => {
+            log::info!("headset-release: gave the dial and display of {name} back")
+        }
         Ok(other) => log::debug!("headset-release: {other:?}, nothing to do"),
         Err(e) => eprintln!("freeseriesd: headset-release: {e}"),
     }
@@ -169,29 +175,57 @@ mod tests {
     use super::*;
 
     fn with_dial() -> State {
-        State { model: Some("Arctis Nova Pro Wireless"), volume: Some(0.27), dial: Some((0.91, 0.83)), ..State::default() }
+        State {
+            model: Some("Arctis Nova Pro Wireless"),
+            volume: Some(0.27),
+            dial: Some((0.91, 0.83)),
+            ..State::default()
+        }
     }
 
     #[test]
     fn f32_numbers_keep_their_short_form_on_the_wire() {
         let line = to_json(&with_dial()).unwrap().to_string();
         assert!(line.contains("\"dial\":[0.91,0.83]"), "{line}");
-        assert!(line.contains("\"volume\":0.27,") || line.contains("\"volume\":0.27}"), "{line}");
+        assert!(
+            line.contains("\"volume\":0.27,") || line.contains("\"volume\":0.27}"),
+            "{line}"
+        );
     }
 
     #[test]
     fn the_dial_is_ours_only_as_the_owner() {
-        for access in [Access::Absent, Access::NoPermission, Access::ReadOnly, Access::Monitor] {
+        for access in [
+            Access::Absent,
+            Access::NoPermission,
+            Access::ReadOnly,
+            Access::Monitor,
+        ] {
             assert_eq!(masked(with_dial(), access).dial, None, "{access:?}");
         }
         assert_eq!(masked(with_dial(), Access::Owner).dial, Some((0.91, 0.83)));
-        assert_eq!(masked(with_dial(), Access::ReadOnly).volume, Some(0.27), "the rest stays");
+        assert_eq!(
+            masked(with_dial(), Access::ReadOnly).volume,
+            Some(0.27),
+            "the rest stays"
+        );
     }
 
     #[test]
     fn access_words_for_the_ui() {
-        let words: Vec<_> = [Access::Absent, Access::NoPermission, Access::Owner, Access::ReadOnly, Access::Monitor].map(|a| access_json(a)["access"].as_str().unwrap().to_string()).into();
-        assert_eq!(words, ["absent", "noPermission", "owner", "readOnly", "monitor"]);
+        let words: Vec<_> = [
+            Access::Absent,
+            Access::NoPermission,
+            Access::Owner,
+            Access::ReadOnly,
+            Access::Monitor,
+        ]
+        .map(|a| access_json(a)["access"].as_str().unwrap().to_string())
+        .into();
+        assert_eq!(
+            words,
+            ["absent", "noPermission", "owner", "readOnly", "monitor"]
+        );
     }
 
     #[test]

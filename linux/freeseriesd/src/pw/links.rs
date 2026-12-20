@@ -69,16 +69,29 @@ pub struct Want {
 impl Want {
     /// Both nodes by name.
     pub fn new(out_node: &str, out_port: &str, in_node: &str, in_port: &str) -> Self {
-        Want::on_nodes(End::Name(out_node.into()), out_port, End::Name(in_node.into()), in_port)
+        Want::on_nodes(
+            End::Name(out_node.into()),
+            out_port,
+            End::Name(in_node.into()),
+            in_port,
+        )
     }
 
     /// Each node by name or by global id.
     pub fn on_nodes(out_node: End, out_port: &str, in_node: End, in_port: &str) -> Self {
-        Want { out_node, out_port: out_port.into(), in_node, in_port: in_port.into() }
+        Want {
+            out_node,
+            out_port: out_port.into(),
+            in_node,
+            in_port: in_port.into(),
+        }
     }
 
     fn label(&self) -> String {
-        format!("{}:{} -> {}:{}", self.out_node, self.out_port, self.in_node, self.in_port)
+        format!(
+            "{}:{} -> {}:{}",
+            self.out_node, self.out_port, self.in_node, self.in_port
+        )
     }
 }
 
@@ -88,7 +101,9 @@ fn resolve(g: &Snapshot, end: &End, port: &str, out: bool) -> Option<(u32, u32)>
         End::Name(n) => g.find_port(n, port, out),
         End::Id(id) => {
             g.nodes.get(id)?;
-            g.ports_of(*id).find(|p| p.out == out && p.name == port).map(|p| (*id, p.id))
+            g.ports_of(*id)
+                .find(|p| p.out == out && p.name == port)
+                .map(|p| (*id, p.id))
         }
     }
 }
@@ -217,7 +232,13 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
 impl Links {
     /// Creates the reconciler and subscribes it to the graph events of `pw`.
     pub fn new(pw: &Pw) -> Rc<Links> {
-        let links = Rc::new(Links { core: pw.core.clone(), graph: pw.graph.clone(), sets: RefCell::default(), pending: RefCell::default(), _core_listener: RefCell::new(None) });
+        let links = Rc::new(Links {
+            core: pw.core.clone(),
+            graph: pw.graph.clone(),
+            sets: RefCell::default(),
+            pending: RefCell::default(),
+            _core_listener: RefCell::new(None),
+        });
         let weak = Rc::downgrade(&links);
         let listener = pw
             .core
@@ -245,7 +266,10 @@ impl Links {
         pw.observe(move |ev| {
             let Some(links) = weak.upgrade() else { return };
             match ev {
-                Event::Added { kind: crate::pw::registry::Kind::Node | crate::pw::registry::Kind::Port, .. } => links.reconcile(),
+                Event::Added {
+                    kind: crate::pw::registry::Kind::Node | crate::pw::registry::Kind::Port,
+                    ..
+                } => links.reconcile(),
                 Event::Removed(Entry::Node(_) | Entry::Port(_)) => links.reconcile(),
                 Event::Removed(Entry::Link(l)) => {
                     let mut any = false;
@@ -255,7 +279,9 @@ impl Links {
                     }
                     links.reconcile();
                 }
-                Event::Error { id, message, .. } => links.for_each_set(|s| s.proxy_error(*id, message)),
+                Event::Error { id, message, .. } => {
+                    links.for_each_set(|s| s.proxy_error(*id, message))
+                }
                 _ => {}
             }
         });
@@ -276,13 +302,26 @@ impl Links {
     /// Held slots: `lost` if their ports are all still there, `dropped` if not; then reconcile makes the links again.
     fn settle(&self) {
         self.for_each_set(|s| {
-            let held: Vec<(usize, (u32, u32))> = s.held.borrow().iter().enumerate().filter_map(|(i, h)| h.map(|h| (i, h))).collect();
+            let held: Vec<(usize, (u32, u32))> = s
+                .held
+                .borrow()
+                .iter()
+                .enumerate()
+                .filter_map(|(i, h)| h.map(|h| (i, h)))
+                .collect();
             if held.is_empty() {
                 return;
             }
             let found: Vec<_> = {
                 let g = lock(&self.graph);
-                held.iter().map(|(i, _)| (resolve(&g, &s.wants[*i].out_node, &s.wants[*i].out_port, true), resolve(&g, &s.wants[*i].in_node, &s.wants[*i].in_port, false))).collect()
+                held.iter()
+                    .map(|(i, _)| {
+                        (
+                            resolve(&g, &s.wants[*i].out_node, &s.wants[*i].out_port, true),
+                            resolve(&g, &s.wants[*i].in_node, &s.wants[*i].in_port, false),
+                        )
+                    })
+                    .collect()
             };
             let mut h = s.held.borrow_mut();
             for ((i, (op, ip)), (o, n)) in held.into_iter().zip(found) {
@@ -299,14 +338,28 @@ impl Links {
     pub fn add(self: &Rc<Self>, wants: Vec<Want>, notify: Option<Rc<dyn Fn()>>) -> LinkSet {
         let made = (0..wants.len()).map(|_| None).collect();
         let held = vec![None; wants.len()];
-        let inner = Rc::new(SetInner { wants, made: RefCell::new(made), held: RefCell::new(held), stats: Cell::default(), notify });
+        let inner = Rc::new(SetInner {
+            wants,
+            made: RefCell::new(made),
+            held: RefCell::new(held),
+            stats: Cell::default(),
+            notify,
+        });
         self.sets.borrow_mut().push(Rc::downgrade(&inner));
         self.reconcile();
-        LinkSet { inner, links: self.clone() }
+        LinkSet {
+            inner,
+            links: self.clone(),
+        }
     }
 
     fn for_each_set(&self, mut f: impl FnMut(&SetInner)) {
-        let sets: Vec<Rc<SetInner>> = self.sets.borrow().iter().filter_map(Weak::upgrade).collect();
+        let sets: Vec<Rc<SetInner>> = self
+            .sets
+            .borrow()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .collect();
         for s in &sets {
             f(s);
         }
@@ -322,7 +375,15 @@ impl Links {
         // Resolve every want under one short lock; PipeWire calls come after it is released.
         let found: Vec<_> = {
             let g = lock(&self.graph);
-            set.wants.iter().map(|w| (resolve(&g, &w.out_node, &w.out_port, true), resolve(&g, &w.in_node, &w.in_port, false))).collect()
+            set.wants
+                .iter()
+                .map(|w| {
+                    (
+                        resolve(&g, &w.out_node, &w.out_port, true),
+                        resolve(&g, &w.in_node, &w.in_port, false),
+                    )
+                })
+                .collect()
         };
         let mut made = set.made.borrow_mut();
         let held = set.held.borrow();
@@ -354,7 +415,8 @@ impl Links {
                     let listener = link
                         .add_listener_local()
                         .info({
-                            let (state, gid, notify, label) = (state.clone(), gid.clone(), set.notify.clone(), w.label());
+                            let (state, gid, notify, label) =
+                                (state.clone(), gid.clone(), set.notify.clone(), w.label());
                             move |info| {
                                 gid.set(info.id());
                                 let s = match info.state() {
@@ -379,7 +441,15 @@ impl Links {
                             }
                         })
                         .register();
-                    made[i] = Some(Made { proxy_id, out_port: o.1, in_port: n.1, gid, state, _listener: listener, _proxy: link });
+                    made[i] = Some(Made {
+                        proxy_id,
+                        out_port: o.1,
+                        in_port: n.1,
+                        gid,
+                        state,
+                        _listener: listener,
+                        _proxy: link,
+                    });
                     set.bump(|s| s.created += 1);
                 }
                 Err(e) => log::warn!("link-factory failed for {}: {e}", w.label()),
@@ -399,7 +469,11 @@ impl LinkSet {
     pub fn summary(&self) -> (usize, usize, usize) {
         let made = self.inner.made.borrow();
         let n_made = made.iter().flatten().count();
-        let n_ok = made.iter().flatten().filter(|m| m.state.get().is_ok()).count();
+        let n_ok = made
+            .iter()
+            .flatten()
+            .filter(|m| m.state.get().is_ok())
+            .count();
         (n_made, n_ok, self.inner.wants.len())
     }
 
@@ -411,7 +485,12 @@ impl LinkSet {
 
     /// A link of the set is in the error state (not retried here: the engine reopens the session).
     pub fn any_error(&self) -> bool {
-        self.inner.made.borrow().iter().flatten().any(|m| m.state.get() == LinkStatus::Error)
+        self.inner
+            .made
+            .borrow()
+            .iter()
+            .flatten()
+            .any(|m| m.state.get() == LinkStatus::Error)
     }
 
     pub fn stats(&self) -> Stats {
@@ -420,7 +499,12 @@ impl LinkSet {
 
     /// The state of the link for want `i`, if it exists.
     pub fn status(&self, i: usize) -> Option<LinkStatus> {
-        self.inner.made.borrow().get(i)?.as_ref().map(|m| m.state.get())
+        self.inner
+            .made
+            .borrow()
+            .get(i)?
+            .as_ref()
+            .map(|m| m.state.get())
     }
 
     /// Destroys the set's links and makes them again. Only for the passive toggle (pre-work C2): the
@@ -442,7 +526,9 @@ impl LinkSet {
         let made = self.inner.made.borrow();
         let mut s = String::new();
         for (w, m) in self.inner.wants.iter().zip(made.iter()) {
-            let st = m.as_ref().map_or("absent".to_string(), |m| format!("{:?}", m.state.get()));
+            let st = m
+                .as_ref()
+                .map_or("absent".to_string(), |m| format!("{:?}", m.state.get()));
             s.push_str(&format!("  {} [{st}]\n", w.label()));
         }
         s
