@@ -113,7 +113,15 @@ fn write(cx: &Daemon, name: &str) -> bool {
 
 impl DefaultOutput for PwDefaults {
     fn get(&self, _role: Role) -> Option<String> {
-        self.effective().map(|n| format!("{ID_PREFIX}{n}"))
+        // Main's 7.1 sink is still Main to everything above this layer (the window's "Default" badge,
+        // `list_outputs`, the hand-back compare): the surround is how Main plays, not another device.
+        let g = lock(&self.graph);
+        let n = g.defaults.sink.clone()?;
+        let n = match super::routing::surround_channel(&g, &n) {
+            Some(ch) if ch == format!("{}.main", g.prefix) => ch,
+            _ => n,
+        };
+        Some(format!("{ID_PREFIX}{n}"))
     }
 
     fn set(&self, _role: Role, device: &str) -> Result<(), String> {

@@ -587,6 +587,30 @@ fn monitor_level(sink: &str) -> f64 {
 }
 
 /// An app assigned to Media is linked to `freeseries-surround.media` once Media's Virtual surround is on,
+/// Is a port of node `from` linked to a port of node `to`? `pw-link -l` is much quicker than a full dump.
+fn port_linked(from: &str, to: &str) -> bool {
+    let Ok(out) = Command::new("pw-link")
+        .arg("-l")
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let (f, t) = (format!("{from}:"), format!("{to}:"));
+    let mut cur_is_from = false;
+    for line in text.lines() {
+        if let Some(rest) = line.trim_start().strip_prefix("|->") {
+            if cur_is_from && rest.trim_start().starts_with(&t) {
+                return true;
+            }
+        } else if !line.trim_start().starts_with('|') {
+            cur_is_from = line.starts_with(&f);
+        }
+    }
+    false
+}
+
 /// and back to `freeseries.media` when it is off; the channel's monitor keeps its level throughout.
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
@@ -603,29 +627,19 @@ fn virtual_surround_re_pins_an_assigned_app_and_back() {
     let hrir = sandbox().join("front.wav");
     write_front_hrir(&hrir);
     d.ctl("spatial_hrir", json!({ "path": hrir })).unwrap();
+    let t = Instant::now();
     d.ctl("spatial_set", json!({ "channel": "media", "on": true }))
         .unwrap();
-    let mut seen = None;
-    wait_for("the 7.1 sink exists", Duration::from_secs(5), || {
-        let all = dump();
-        if node_id(&all, "freeseries-surround.media").is_some() {
-            seen = Some(Instant::now());
-            true
-        } else {
-            false
-        }
-    });
-    let seen = seen.unwrap();
     wait_for(
         "Foo is linked to the 7.1 sink",
         Duration::from_secs(5),
-        || linked(&dump(), "foo-stream", "freeseries-surround.media"),
+        || port_linked("foo-stream", "freeseries-surround.media"),
     );
-    let took = seen.elapsed();
-    eprintln!("linked to the surround sink {took:?} after the sink appeared");
+    let took = t.elapsed();
+    eprintln!("linked to the surround sink {took:?} after the switch");
     assert!(
-        took < Duration::from_millis(400),
-        "linked {took:?} after the 7.1 sink appeared (300 ms, plus the polling of pw-dump)"
+        took < Duration::from_millis(300),
+        "linked {took:?} after spatial_set (300 ms)"
     );
     let all = dump();
     assert!(!linked(&all, "foo-stream", "freeseries.media"));
@@ -637,15 +651,15 @@ fn virtual_surround_re_pins_an_assigned_app_and_back() {
     eprintln!("through the surround: {level:.1} dBFS");
     assert!(level > -40.0, "the channel monitor went quiet: {level}");
 
+    let t = Instant::now();
     d.ctl("spatial_set", json!({ "channel": "media", "on": false }))
         .unwrap();
-    let t = Instant::now();
     wait_for("Foo is back on Media", Duration::from_secs(5), || {
-        linked(&dump(), "foo-stream", "freeseries.media")
+        port_linked("foo-stream", "freeseries.media")
     });
     eprintln!("back on Media {:?} after the switch went off", t.elapsed());
     assert!(
-        t.elapsed() < Duration::from_millis(600),
+        t.elapsed() < Duration::from_millis(300),
         "{:?}",
         t.elapsed()
     );
@@ -661,6 +675,21 @@ fn virtual_surround_re_pins_an_assigned_app_and_back() {
 
 fn default_output(d: &Daemon) -> String {
     text(&d.ctl("default_output", json!({})).unwrap())
+}
+
+/// The effective `default.audio.sink` as WirePlumber has it (a node name), straight from the metadata.
+fn effective_sink() -> String {
+    let out = Command::new("pw-metadata")
+        .args(["-n", "default", "0", "default.audio.sink"])
+        .stderr(Stdio::null())
+        .output()
+        .expect("pw-metadata");
+    let t = String::from_utf8_lossy(&out.stdout).into_owned();
+    t.split("\"name\":\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap_or("")
+        .to_string()
 }
 
 /// With Main's surround on, the default output is its 7.1 sink; off, Main again; stopping hands it back.
@@ -680,19 +709,21 @@ fn main_surround_takes_the_default_and_gives_it_back() {
     wait_for(
         "the default is the 7.1 sink",
         Duration::from_secs(5),
-        || default_output(&d) == "pw:freeseries-surround.main",
+        || effective_sink() == "freeseries-surround.main",
     );
+    // The window still sees Main (the Default badge), not an output it does not list.
+    assert_eq!(default_output(&d), "pw:freeseries.main");
     d.ctl("spatial_set", json!({ "channel": "main", "on": false }))
         .unwrap();
     wait_for("the default is Main again", Duration::from_secs(5), || {
-        default_output(&d) == "pw:freeseries.main"
+        effective_sink() == "freeseries.main"
     });
     d.ctl("spatial_set", json!({ "channel": "main", "on": true }))
         .unwrap();
     wait_for(
         "the default is the 7.1 sink again",
         Duration::from_secs(5),
-        || default_output(&d) == "pw:freeseries-surround.main",
+        || effective_sink() == "freeseries-surround.main",
     );
     d.ctl("settings_patch", json!({ "patch": { "running": false } }))
         .unwrap();
@@ -704,6 +735,6 @@ fn main_surround_takes_the_default_and_gives_it_back() {
     wait_for(
         "the default is the 7.1 sink once more",
         Duration::from_secs(5),
-        || default_output(&d) == "pw:freeseries-surround.main",
+        || effective_sink() == "freeseries-surround.main",
     );
 }

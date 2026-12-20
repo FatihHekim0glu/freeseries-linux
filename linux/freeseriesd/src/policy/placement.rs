@@ -11,7 +11,7 @@
 //! Adopted from the verified pre-work `policy-placement-dial` (ported from App.tsx's `place()` and
 //! `onAssign`, views.tsx's Mixer, proven against the TypeScript by `tests/policy_placement_dial.rs`).
 //! [`Placer::round`] is one run of App's `place()`. The TS runs it every 5 s; the daemon runs it from
-//! [`PlaceSchedule`] instead, event driven: a new stream, a changed target, a changed `assignments` or
+//! [`PlaceSchedule`] instead (it pins `wanted_pins()`, not `Round::moves`, which only the parity tests use), event driven: a new stream, a changed target, a changed `assignments` or
 //! channel set, audio starting. With nothing pending no timer is armed (§13: main loop at most one
 //! wakeup per 10 s). Deviations from §7 and the pre-work are listed on [`RepinGuard`] and [`PlaceSchedule`].
 //! Main loop only, never the audio thread.
@@ -58,7 +58,8 @@ pub struct Round<'a> {
     /// extra channel, for apps that had no assignment, ahead of the old entries).
     pub assignments: Option<OrdMap<String>>,
     /// `p.apps.assign(pid, device)` calls, in order. A failed one is simply tried again at the next
-    /// round ("not ready yet").
+    /// round ("not ready yet"). Kept for the TypeScript parity tests: the daemon discards it and pins
+    /// `wanted_pins()` instead (which also covers an app on its plain channel while the surround is on).
     pub moves: Vec<(u32, &'a str)>,
 }
 
@@ -486,8 +487,6 @@ fn target_sink(g: &crate::pw::registry::Snapshot, stream: u32) -> Option<u64> {
     node.is_sink().then_some(node.serial)
 }
 
-/// One `place()`: list the apps, work out the moves, pin the streams the guard lets through, remember
-/// an adoption.
 /// The channel a node name belongs to (`freeseries-dev.media` of prefix `freeseries-dev`).
 fn role_of_channel(prefix: &str, name: &str) -> Option<freeseries::engine::DeviceRole> {
     name.strip_prefix(prefix)?.strip_prefix('.')?.parse().ok()
@@ -512,6 +511,8 @@ fn wanted_pins(
         .collect()
 }
 
+/// One `place()`: list the apps, work out the moves, pin the streams the guard lets through, remember
+/// an adoption.
 fn round(cx: &Rc<Daemon>) {
     use crate::pw::registry::ID_PREFIX;
     use crate::pw::routing::{MetaWrite, pin_writes};
@@ -577,6 +578,11 @@ fn round(cx: &Rc<Daemon>) {
                 let Some(stream) = g.nodes.get(&id).map(|n| n.serial) else {
                     continue;
                 };
+                // A stream that already sits right needs no write, so it is neither held nor retried.
+                let w = pin_writes(&g, id, sink);
+                if w.is_empty() {
+                    continue;
+                }
                 let held = with_rt(|rt| {
                     let now = rt.now();
                     rt.guard.held_until(stream, now)
@@ -586,12 +592,9 @@ fn round(cx: &Rc<Daemon>) {
                     retry = Some(retry.map_or(at, |t| t.min(at)));
                     continue;
                 }
-                let w = pin_writes(&g, id, sink);
-                if !w.is_empty() {
-                    writes.extend(w);
-                    wrote.push((stream, sink));
-                    streams_pinned += 1;
-                }
+                writes.extend(w);
+                wrote.push((stream, sink));
+                streams_pinned += 1;
             }
         }
     }
