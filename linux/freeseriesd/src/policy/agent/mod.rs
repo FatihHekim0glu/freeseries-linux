@@ -18,14 +18,10 @@ mod tests;
 
 pub use tools::{Agent, INSTRUCTIONS_JSON, TOOL_NAMES, TOOLS_JSON};
 
-/// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
-///
-/// Stays false until the integrator flips the whole of Stage 2 (WP26): the agent's tools act on the daemon's
-/// settings, which the window only writes once it follows `settings-changed` like the plan area does. While
-/// false, [`start`] does nothing and the Stage 1 bridge forwards to the window.
-pub const OWNED: bool = false;
+/// This area runs in the daemon (`hello.owns`, plan §15). Stage 2: the window only shows and edits settings.
+pub const OWNED: bool = true;
 
-/// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox tests).
+/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox tests).
 pub const FORCE_ENV: &str = "FREESERIES_AGENT_FORCE";
 
 /// The tools patch the settings, comparisons live in the plan area's RT state and settings reach the engine

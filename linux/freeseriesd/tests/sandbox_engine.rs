@@ -1668,25 +1668,15 @@ fn stage_one_commands() {
             .is_err()
     );
 
-    // The last plan survives a restart: state.json holds it and the engine takes it up again.
+    // Stage 2: a restart does not resurrect the plan state.json holds (settings.json derives the plan, and
+    // there is none here), so the engine stays stopped; sandbox_plan covers the restart from settings.
     let state =
         PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap()).join("freeseries/state.json");
     wait_for("the plan is saved", Duration::from_secs(3), || {
         std::fs::read_to_string(&state).is_ok_and(|s| s.contains("pw:test.headphones"))
     });
-    d.ok("set_plan", json!({ "plan": Value::Null }));
-    wait_for("stopped", Duration::from_secs(3), || {
-        d.status()["state"] == "stopped"
-    });
-    d.ok(
-        "set_plan",
-        json!({ "plan": plan(&[(HEADPHONES, flat())], flat()) }),
-    );
-    d.wait_running(HEADPHONES, Duration::from_secs(5));
-    wait_for("the plan is saved", Duration::from_secs(3), || {
-        std::fs::read_to_string(&state).is_ok_and(|s| s.contains("pw:test.headphones"))
-    });
     drop(d);
     let mut d = start_daemon();
-    d.wait_running(HEADPHONES, Duration::from_secs(10));
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(d.status()["state"], "stopped", "a stale plan came back");
 }

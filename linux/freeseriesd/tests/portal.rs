@@ -480,22 +480,57 @@ impl Setup {
         let id = self.send("set_hotkeys", json!({ "enabled": enabled }));
         self.reply(id, SHORT)
     }
+
+    /// Stage 2: the daemon binds from `settings.hotkeys` by itself; a window only edits the setting.
+    fn patch(&mut self, patch: Value) {
+        let id = self.send("settings_patch", json!({ "patch": patch }));
+        let r = self.reply(id, SHORT);
+        assert!(r.get("err").is_none(), "{r}");
+    }
+
+    /// `hotkeys_state` (the payload of the last `hotkeys` event), asked until `ok` accepts it.
+    fn state_until(&mut self, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
+        let until = Instant::now() + SHORT;
+        loop {
+            let id = self.send("hotkeys_state", json!({}));
+            let r = self.reply(id, SHORT);
+            if ok(&r["ok"]) {
+                return r["ok"].clone();
+            }
+            assert!(Instant::now() < until, "{what}: last state {r}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The daemon's effective `bypass`, told to the window as `settings-changed` when an action flips it.
+    fn bypass_became(&mut self, want: bool) {
+        let ev = self.window.wait(
+            |v| v["event"] == "settings-changed" && v["data"]["bypass"] == json!(want),
+            SHORT,
+        );
+        assert_eq!(ev["data"]["bypass"], json!(want));
+    }
+}
+
+fn bound_count(st: &Value) -> usize {
+    st["bound"].as_array().map_or(0, Vec::len)
 }
 
 const BIND: &str = "BindShortcuts session=freeseries1 shortcuts=previous-sound:CTRL+SHIFT+F9,next-sound:CTRL+SHIFT+F10,bypass:CTRL+SHIFT+F11 descriptions=Previous sound|Next sound|EQ on or off parent=\"\"";
 
 // ---- tests ----------------------------------------------------------------------------------------
 
-/// Register, CreateSession and BindShortcuts with the three ids and their triggers; an Activated becomes
-/// the `hotkey` event; unbound shortcuts are `refused`; switching off closes the session.
+/// Stage 2: the daemon starts the flow by itself from `settings.hotkeys` (default on): Register,
+/// CreateSession and BindShortcuts with the three ids and their triggers, with no window. An Activated
+/// runs the action in the daemon (bypass flips and the window is told `settings-changed`); unbound
+/// shortcuts are `refused`; `settings.hotkeys` off closes the session and on binds again.
 #[test]
 #[ignore]
 fn the_portal_flow_binds_the_three_shortcuts_and_forwards_activations() {
     let portal = FakePortal::start(&["previous-sound"], &[], false);
     let mut s = Setup::start("portal-flow.log", &[]);
 
-    let r = s.set_hotkeys(true);
-    assert_eq!(r["ok"], json!(["Ctrl+Shift+F9"]), "{r}");
+    portal.calls.wait("BindShortcuts", 1);
     assert_eq!(
         portal.calls.with(""),
         [
@@ -505,8 +540,8 @@ fn the_portal_flow_binds_the_three_shortcuts_and_forwards_activations() {
         ]
     );
 
-    // The window is told what the portal really bound (the real trigger_description).
-    let ev = s.window.event("hotkeys", SHORT);
+    // What the portal really bound (the real trigger_description) is `hotkeys_state`.
+    let ev = s.state_until("bound", |st| bound_count(st) == 2);
     assert_eq!(
         ev["bound"],
         json!([
@@ -516,37 +551,39 @@ fn the_portal_flow_binds_the_three_shortcuts_and_forwards_activations() {
     );
     assert_eq!(ev["refused"], json!(["Ctrl+Shift+F9"]));
 
-    portal.send("fire next-sound");
-    assert_eq!(s.window.event("hotkey", SHORT), json!("next-sound"));
+    // An activation is the daemon's own action: bypass flips, and nothing is emitted as `hotkey`.
     portal.send("fire bypass");
-    assert_eq!(s.window.event("hotkey", SHORT), json!("bypass"));
+    s.bypass_became(true);
+    portal.send("fire bypass");
+    s.bypass_became(false);
 
-    // A second `on` reuses the session: no second Register, CreateSession or bind.
+    // `set_hotkeys on` (still an RPC) reuses the session: no second Register, CreateSession or bind.
     let r = s.set_hotkeys(true);
     assert_eq!(r["ok"], json!(["Ctrl+Shift+F9"]));
     assert_eq!(portal.calls.count_of("CreateSession"), 1);
 
-    // Off: the session is closed, and activations no longer reach the window.
-    let r = s.set_hotkeys(false);
-    assert_eq!(r["ok"], json!([]), "{r}");
+    // Off (the setting): the session is closed, and activations no longer do anything.
+    s.patch(json!({ "hotkeys": false }));
     portal.calls.wait("Session.Close freeseries1", 1);
     portal.send("fire bypass");
-    portal.calls.wait("fired bypass", 2);
+    portal.calls.wait("fired bypass", 3);
     assert!(
         s.window
             .within(Duration::from_millis(300))
             .iter()
-            .all(|v| v["event"] != "hotkey"),
-        "no hotkey event once switched off"
+            .all(|v| v["event"] != "hotkey" && v["event"] != "settings-changed"),
+        "no action once switched off"
     );
 
     // On again: a new session on the same registration.
-    let r = s.set_hotkeys(true);
-    assert_eq!(r["ok"], json!(["Ctrl+Shift+F9"]));
-    assert_eq!(portal.calls.count_of("Register"), 1, "once per connection");
+    s.patch(json!({ "hotkeys": true }));
     portal
         .calls
         .wait("CreateSession handle_token=freeseries3", 1);
+    assert_eq!(portal.calls.count_of("Register"), 1, "once per connection");
+    s.state_until("bound again", |st| bound_count(st) == 2);
+    portal.send("fire bypass");
+    s.bypass_became(true);
 }
 
 impl Calls {
@@ -563,10 +600,9 @@ impl Calls {
 fn unbound_and_keyless_shortcuts_are_refused_until_the_user_sets_a_key() {
     let portal = FakePortal::start(&["previous-sound"], &["bypass"], false);
     let mut s = Setup::start("portal-nokey.log", &[]);
-    let r = s.set_hotkeys(true);
-    assert_eq!(r["ok"], json!(["Ctrl+Shift+F9", "Ctrl+Shift+F11"]), "{r}");
-    let ev = s.window.event("hotkeys", SHORT);
-    assert_eq!(ev["refused"], json!(["Ctrl+Shift+F9", "Ctrl+Shift+F11"]));
+    let ev = s.state_until("refused", |st| {
+        st["refused"] == json!(["Ctrl+Shift+F9", "Ctrl+Shift+F11"])
+    });
     assert!(
         ev["hint"].as_str().unwrap().contains("System Settings"),
         "{ev}"
@@ -586,42 +622,31 @@ fn unbound_and_keyless_shortcuts_are_refused_until_the_user_sets_a_key() {
         "{ev}"
     );
     portal.send("fire bypass");
-    assert_eq!(s.window.event("hotkey", SHORT), json!("bypass"));
+    s.bypass_became(true);
 }
 
-/// KDE's first BindShortcuts waits for a dialog with no timeout: `set_hotkeys` must not block the daemon,
-/// switching off answers the waiting call and cancels the dialog, and a later `on` works.
+/// KDE's first BindShortcuts waits for a dialog with no timeout: the daemon's start must not block on it,
+/// switching `settings.hotkeys` off cancels the dialog, and a later on works.
 #[test]
 #[ignore]
 fn a_waiting_dialog_never_blocks_and_off_answers_the_pending_call() {
     let portal = FakePortal::start(&[], &[], true);
     let mut s = Setup::start("portal-dialog.log", &[]);
-    let first = s.send("set_hotkeys", json!({ "enabled": true }));
     portal.calls.wait("dialog open", 1);
 
     // The daemon still answers everything else while the dialog is up.
     assert_eq!(ctl("idle_seconds", json!({})), Ok(json!(0)));
-    let off = s.send("set_hotkeys", json!({ "enabled": false }));
-    // The waiting call is answered first (an error), then the off call itself.
-    let r = s.reply(first, SHORT);
-    assert_eq!(
-        r["err"],
-        json!("hotkeys were switched off before the portal answered"),
-        "{r}"
-    );
-    let r = s.reply(off, SHORT);
-    assert_eq!(r["ok"], json!([]), "{r}");
+    s.patch(json!({ "hotkeys": false }));
     portal.calls.wait("dialog cancelled", 1);
 
     // The cancelled answer arrives stale and is dropped; switching on again starts a fresh flow.
-    let again = s.send("set_hotkeys", json!({ "enabled": true }));
+    s.patch(json!({ "hotkeys": true }));
     portal.calls.wait("dialog open", 2);
     portal.send("approve");
-    let r = s.reply(again, SHORT);
-    assert_eq!(r["ok"], json!([]), "{r}");
+    s.state_until("bound after approval", |st| bound_count(st) == 3);
     assert_eq!(portal.calls.count_of("Register"), 1);
     portal.send("fire bypass");
-    assert_eq!(s.window.event("hotkey", SHORT), json!("bypass"));
+    s.bypass_became(true);
 }
 
 /// A portal that does not work (the name has an owner that knows no portal interfaces, so nothing is
@@ -630,32 +655,31 @@ fn a_waiting_dialog_never_blocks_and_off_answers_the_pending_call() {
 #[test]
 #[ignore]
 fn a_broken_portal_refuses_everything_and_a_restarted_portal_is_bound_again() {
-    let mut s = Setup::start("portal-gone.log", &[]);
     // Owns the name but implements nothing. (With no owner at all the bus would try to activate the real
-    // xdg-desktop-portal, which must not happen in a test.)
+    // xdg-desktop-portal, which must not happen in a test.) It is there before the daemon starts, which
+    // binds at once.
     let dummy = connect_dummy();
-    let r = s.set_hotkeys(true);
-    assert_eq!(
-        r["ok"],
-        json!(["Ctrl+Shift+F9", "Ctrl+Shift+F10", "Ctrl+Shift+F11"]),
-        "{r}"
-    );
+    let mut s = Setup::start("portal-gone.log", &[]);
+    s.state_until("all refused", |st| {
+        st["refused"] == json!(["Ctrl+Shift+F9", "Ctrl+Shift+F10", "Ctrl+Shift+F11"])
+    });
 
     drop(dummy);
     let portal = FakePortal::start(&[], &[], false);
     // Wanted, and a portal showed up: the daemon registers and binds by itself.
     portal.calls.wait("Register dev.freeseries.app", 1);
     portal.calls.wait("BindShortcuts", 1);
+    s.state_until("bound", |st| bound_count(st) == 3);
     portal.send("fire bypass");
-    assert_eq!(s.window.event("hotkey", SHORT), json!("bypass"));
+    s.bypass_became(true);
 
     // A new portal instance knows nothing about us.
     portal.send("restart");
     portal.calls.wait("restarted", 1);
     portal.calls.wait("Register dev.freeseries.app", 2);
     portal.calls.wait("BindShortcuts", 2);
-    portal.send("fire next-sound");
-    assert_eq!(s.window.event("hotkey", SHORT), json!("next-sound"));
+    portal.send("fire bypass");
+    s.bypass_became(false);
 }
 
 /// A connection that owns the portal's name and answers every call with UnknownMethod.
@@ -700,35 +724,56 @@ impl Drop for Dummy {
     }
 }
 
-/// `freeseriesd action bypass` is the fallback for desktops without the portal: the window hears the same
-/// `hotkey` event. An unknown id is an error, and so is no window.
+/// `freeseriesd action bypass` is the fallback for desktops without the portal: the daemon runs the same
+/// action itself (Stage 2), and a window hears the settings change, not a `hotkey` event. With no window
+/// it works as well.
 #[test]
 #[ignore]
 fn freeseriesd_action_reaches_the_window() {
     let mut s = Setup::start("portal-action.log", &[]);
     assert_eq!(ctl("action", json!({ "id": "bypass" })), Ok(Value::Null));
-    assert_eq!(s.window.event("hotkey", SHORT), json!("bypass"));
+    s.bypass_became(true);
+    // The real command line, too.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_freeseriesd"))
+        .args(["action", "bypass"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    s.bypass_became(false);
+    // The two preset actions are accepted, and nobody is sent a `hotkey` event.
     assert_eq!(
         ctl("action", json!({ "id": "next-sound" })),
         Ok(Value::Null)
     );
-    assert_eq!(s.window.event("hotkey", SHORT), json!("next-sound"));
-    assert!(
-        ctl("action", json!({ "id": "dance" }))
-            .unwrap_err()
-            .contains("no action")
-    );
-    // The real command line, too.
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_freeseriesd"))
         .args(["action", "previous-sound"])
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(s.window.event("hotkey", SHORT), json!("previous-sound"));
+    assert!(
+        s.window
+            .within(Duration::from_millis(300))
+            .iter()
+            .all(|v| v["event"] != "hotkey"),
+        "Stage 2 sends the window no hotkey event"
+    );
 
+    // With no window the action still runs in the daemon.
     drop(s.window);
-    let err = ctl("action", json!({ "id": "bypass" })).unwrap_err();
-    assert!(err.contains("not open"), "{err}");
+    assert_eq!(ctl("action", json!({ "id": "bypass" })), Ok(Value::Null));
+    let mut again = Window::open();
+    assert_eq!(ctl("action", json!({ "id": "bypass" })), Ok(Value::Null));
+    let ev = again.wait(
+        |v| v["event"] == "settings-changed" && v["data"]["bypass"].is_boolean(),
+        SHORT,
+    );
+    assert_eq!(
+        ev["data"]["bypass"],
+        json!(false),
+        "the no-window action took effect: {ev}"
+    );
+    // An id that is no action is an error when there is nobody to tell.
+    assert!(ctl("action", json!({ "id": "dance" })).is_err());
 }
 
 /// Count of open sockets of a process: the bus, the UI socket and its clients, PipeWire, and (only while

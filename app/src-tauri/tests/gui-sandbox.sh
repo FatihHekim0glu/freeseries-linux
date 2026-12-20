@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # WP17 live-ish acceptance in a headless compositor (kwin_wayland --virtual), inside the PipeWire sandbox, so no
 # window reaches the user's screen:  tools/pw-sandbox/run.sh app/src-tauri/tests/gui-sandbox.sh
-# Checks: the window opens (kwin sees it), a second launch exits 0 at once (already-open + raise), close = hide in
-# Stage 1 (process survives, window not visible), raise shows it again, the client says hello again after a daemon
-# restart, `quit` ends the client and every WebKit child. Also: the page's own invoke('rpc') reaches the daemon
+# Checks: the window opens (kwin sees it), a second launch exits 0 at once (already-open + raise), close = exit in
+# Stage 2 (the client and every WebKit child are gone within 2 s), a new launch opens a fresh window, the client says
+# hello again after a daemon restart,
+# `quit` ends the client and every WebKit child. Also: the page's own invoke('rpc') reaches the daemon
 # and is answered `ok` (a socat logging proxy between client and daemon sees the pair), the reader does not poll
 # while the daemon is gone. Window activation by token is NOT checked here (the live focus check, plan section
 # 21 item 8, stays open).
@@ -69,13 +70,17 @@ t0=$(date +%s%N); rc=$(exitcode_within 5 "$UI"); t1=$(date +%s%N)
 check "second launch exits 0 (already-open)" "$rc" 0
 echo "(second launch took $(( (t1-t0)/1000000 )) ms)"
 check "first client survives the second launch" "$([ -d /proc/$ui ] && echo yes || echo no)" yes
+kids0=$(desc $ui | tr '\n' ' ')
 kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
-sleep 1
-check "close = hide: client still alive (Stage 1)" "$([ -d /proc/$ui ] && echo yes || echo no)" yes
-check "close = hide: window gone from the compositor" "$(vis)" N0
+for _ in $(seq 20); do [ -d /proc/$ui ] || break; sleep 0.1; done; sleep 0.2
+left=0; for p in $ui $kids0; do [ -d /proc/$p ] && left=$((left+1)); done
+check "close = exit: no client or WebKit process within 2 s (Stage 2)" "$left" 0
+check "close = exit: window gone from the compositor" "$(vis)" N0
 echo "after close: windows=$(vis)"
-"$UI" >/dev/null 2>&1; sleep 1
-check "raise shows the hidden window again" "$(vis)" N1
+"$UI" >"$W/ui2.log" 2>&1 & ui=$!; pids+=("$ui")
+for _ in $(seq 20); do [ "$(vis)" = N1 ] && break; sleep 1; done
+check "a new launch opens a fresh window" "$(vis)" N1
+check "the new client is a new process" "$([ -d /proc/$ui ] && echo yes || echo no)" yes
 kill "$dpid"; wait "$dpid" 2>/dev/null; rm -f "$XDG_RUNTIME_DIR/freeseries/daemon.sock"
 # With the daemon gone the reader must back off, not poll: count its voluntary context switches over 8 s.
 tid=$(for t in /proc/$ui/task/*; do [ "$(cat $t/comm)" = fs-reader ] && basename $t; done)

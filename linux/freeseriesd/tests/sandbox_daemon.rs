@@ -199,7 +199,20 @@ fn lists_outputs_and_ends_on_sigterm() {
     assert_eq!(hello["protocol"], 1);
     assert_eq!(hello["platform"], "linux");
     assert_eq!(hello["instance"], "release");
-    assert_eq!(hello["owns"], json!(["settings"]));
+    assert_eq!(
+        hello["owns"],
+        json!([
+            "settings",
+            "plan",
+            "placement",
+            "dial",
+            "tray",
+            "hotkeys",
+            "screen",
+            "agent",
+            "autoeq"
+        ])
+    );
     assert_eq!(hello["virtualMic"], true);
 
     let outputs = ctl.call("list_outputs", json!({})).unwrap();

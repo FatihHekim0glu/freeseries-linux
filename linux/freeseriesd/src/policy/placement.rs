@@ -33,15 +33,10 @@ use crate::pw::registry::{Entry, Kind, lock};
 use crate::pw::routing::{PwRouting, streams_of_pid};
 use crate::pw::{Event, loopguard};
 
-/// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
-///
-/// Stays false for the same reason as `plan::OWNED`: while the window still saves to localStorage the
-/// daemon would place by a `settings.json` the window never writes, and two placers would fight. The
-/// integrator flips it with the UI change (App.tsx's `owns("placement")`). While false, [`start`] does
-/// nothing unless [`FORCE_ENV`] is set.
-pub const OWNED: bool = false;
+/// This area runs in the daemon (`hello.owns`, plan §15). Stage 2: the window only shows and edits settings.
+pub const OWNED: bool = true;
 
-/// Environment switch that runs the area in the daemon although [`OWNED`] is false (sandbox tests;
+/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (sandbox tests;
 /// `hello.owns` is not changed by it).
 pub const FORCE_ENV: &str = "FREESERIES_PLACEMENT_FORCE";
 

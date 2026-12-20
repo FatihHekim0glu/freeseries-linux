@@ -25,21 +25,8 @@ fn stage2_makes_no_hidden_launch_at_login_and_a_tray_click_opens_the_window() {
     let dir = sandbox();
     let (ui, rec) = recorder(&dir);
     let mocks = Mocks::start(&UNITS, true, &[("REC", rec.to_str().unwrap())]);
-    let mut env: Vec<(String, &str)> = [
-        "PLAN",
-        "AGENT",
-        "PLACEMENT",
-        "DIAL",
-        "TRAY",
-        "HOTKEYS",
-        "SCREEN",
-    ]
-    .iter()
-    .map(|a| (format!("FREESERIES_{a}_FORCE"), "1"))
-    .collect();
-    env.push((freeseriesd::rpc::OWNS_ALL_ENV.to_string(), "1"));
-    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-    let daemon = start_daemon("dbus-stage2.log", &ui, &rec, &env);
+    // No FREESERIES_*_FORCE and no FREESERIES_OWNS_ALL: the flipped consts alone make the daemon own everything.
+    let daemon = start_daemon("dbus-stage2.log", &ui, &rec, &[]);
     let service = format!("org.kde.StatusNotifierItem-{}-1", daemon.pid());
     mocks
         .log

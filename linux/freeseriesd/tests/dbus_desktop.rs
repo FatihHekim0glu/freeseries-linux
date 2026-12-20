@@ -28,7 +28,7 @@ fn item(name: &str, checked: Option<bool>) -> Value {
     }
 }
 
-/// Stage 1 start-up, the tray's registration, the menu mirrored from `set_tray_menu`, its diffing, the
+/// Stage 2 start-up (nothing launched), the tray's registration, the menu mirrored from `set_tray_menu`, its diffing, the
 /// tooltip, a click that raises the window with its activation token, one that launches it, and Quit.
 #[test]
 #[ignore]
@@ -39,34 +39,14 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
     let daemon = start_daemon("dbus-tray.log", &ui, &rec, &[]);
     let service = format!("org.kde.StatusNotifierItem-{}-1", daemon.pid());
 
-    // The registration, and the Stage 1 launch: hidden, as a transient unit of its own.
+    // The registration. Stage 2: with a tray there is nothing to launch at start; no window, no unit.
     mocks
         .log
         .wait(&format!("watcher Register {service}"), 1, SHORT);
-    let first = recorded(&rec, 1, SHORT);
-    assert_eq!(first[0], "ARGV --minimized", "{first:?}");
-    let launch = mocks.log.wait("systemd StartTransientUnit", 1, SHORT);
-    assert!(
-        launch[0].contains(&format!(
-            "app-dev.freeseries.app@{}x1.service",
-            daemon.pid()
-        )),
-        "{launch:?}"
-    );
-    assert!(launch[0].contains("slice=app.slice"), "{launch:?}");
-    assert!(
-        launch[0].contains(&format!(
-            "exec={} {} --minimized",
-            ui.display(),
-            ui.display()
-        )),
-        "{launch:?}"
-    );
-    assert_eq!(
-        mocks.log.count("systemd ListUnitsByPatterns"),
-        1,
-        "asks whether a UI unit still runs first"
-    );
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(mocks.log.count("systemd StartTransientUnit"), 0);
+    assert_eq!(mocks.log.count("systemd ListUnitsByPatterns"), 0);
+    assert!(!rec.exists(), "no window is started at start-up");
 
     // What a host sees.
     let host = Host::new(&service);
@@ -75,63 +55,30 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
     assert_eq!(host.item_prop("Status"), "Active");
     assert_eq!(host.item_prop("Menu"), "/MenuBar");
     assert!(host.item_prop("ToolTip").contains("FreeSeries"));
-    let (rev0, layout) = host.menu_layout();
-    assert_eq!(
-        layout.outline(),
-        ["Open FreeSeries", "-", "Quit (stops audio processing)"]
-    );
-
-    // The menu follows set_tray_menu, with the Windows shell's frame around it.
-    let mut window = Window::open();
-    host.listen("type='signal',interface='com.canonical.dbusmenu'");
-    host.listen("type='signal',interface='org.kde.StatusNotifierItem'");
-    let tree = |bypass: bool| {
-        json!([
-            { "id": "outputs", "label": "Play on", "items": [item("output:pw:a", Some(true)), item("output:pw:b", Some(false))] },
-            item("bypass", Some(bypass)),
-            { "id": "x", "label": "-" },
-            item("running", Some(true)),
-        ])
-    };
-    let set = |window: &mut Window, tree: Value, id: u64| {
-        window.send(json!({ "id": id, "cmd": "set_tray_menu", "args": { "items": tree } }));
-        let r = window.wait(|v| v["id"] == id, SHORT);
-        assert_eq!(r["ok"], Value::Null, "{r}");
-        assert!(r.get("err").is_none(), "{r}");
-    };
-    set(&mut window, tree(true), 1);
-    assert_eq!(host.signals(Duration::from_millis(300)), ["LayoutUpdated"]);
-    let (rev1, layout) = host.menu_layout();
-    assert!(rev1 > rev0);
+    // Stage 2: the menu is the daemon's own (policy/tray.rs), not what a window sent.
+    let (_, layout) = host.menu_layout();
     assert_eq!(
         layout.outline(),
         [
             "Open FreeSeries",
             "-",
-            "Play on",
-            "  output:pw:a [x]",
-            "  output:pw:b [ ]",
-            "bypass [x]",
-            "-",
-            "running [x]",
+            "Sound",
+            "  Footsteps [ ]",
+            "  Bass boost [ ]",
+            "  Voice clarity [ ]",
+            "  Late night [ ]",
+            "  PSense Game [ ]",
+            "  PSense Media [ ]",
+            "EQ on [x]",
+            "Audio processing [ ]",
             "-",
             "Quit (stops audio processing)",
         ]
     );
-    // The same tree again: nothing is sent. A flipped check mark: properties only, same revision.
-    set(&mut window, tree(true), 2);
-    assert!(
-        host.signals(Duration::from_millis(300)).is_empty(),
-        "an identical menu says nothing"
-    );
-    set(&mut window, tree(false), 3);
-    assert_eq!(
-        host.signals(Duration::from_millis(300)),
-        ["ItemsPropertiesUpdated"]
-    );
-    let (rev2, layout) = host.menu_layout();
-    assert_eq!(rev2, rev1);
-    assert_eq!(layout.find("bypass").unwrap().toggle, Some(0));
+    let mut window = Window::open();
+    host.listen("type='signal',interface='com.canonical.dbusmenu'");
+    host.listen("type='signal',interface='org.kde.StatusNotifierItem'");
+    let _ = host.signals(Duration::from_millis(200));
 
     // The tooltip: the name, then the problems; a problem asks for attention.
     ctl(
@@ -162,8 +109,13 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
 
     // A click on one of the UI's items goes to the window; "Open" with a window open raises it.
     let (_, layout) = host.menu_layout();
-    host.menu_click(layout.find("bypass").unwrap().id);
-    assert_eq!(window.event("tray", SHORT), json!("bypass"));
+    // Stage 2: a click on a daemon item is the daemon's action; the window is told the setting, not the click.
+    host.menu_click(layout.find("EQ on").unwrap().id);
+    let ev = window.wait(
+        |v| v["event"] == "settings-changed" && v["data"]["bypass"] == json!(true),
+        SHORT,
+    );
+    assert_eq!(ev["data"]["bypass"], json!(true));
     host.item_call("ProvideXdgActivationToken", |m| m.append1("tok-raise"));
     host.item_call("Activate", |m| m.append2(0i32, 0i32));
     assert_eq!(
@@ -172,8 +124,8 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
     );
     assert_eq!(
         mocks.log.count("systemd StartTransientUnit"),
-        1,
-        "no second window"
+        0,
+        "raising an open window starts no other"
     );
 
     // No window open: Activate launches it, visible, with the token the host gave.
@@ -181,24 +133,24 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
     std::thread::sleep(Duration::from_millis(200));
     host.item_call("ProvideXdgActivationToken", |m| m.append1("tok-launch"));
     host.item_call("Activate", |m| m.append2(0i32, 0i32));
-    let two = recorded(&rec, 2, SHORT);
+    let one = recorded(&rec, 1, SHORT);
     assert_eq!(
-        (two[5].as_str(), two[6].as_str()),
+        (one[0].as_str(), one[1].as_str()),
         ("ARGV ", "TOKEN tok-launch"),
-        "{two:?}"
+        "{one:?}"
     );
-    let second = mocks.log.wait("systemd StartTransientUnit", 2, SHORT);
+    let first = mocks.log.wait("systemd StartTransientUnit", 1, SHORT);
     assert!(
-        second[1].contains("x2.service") && second[1].contains("XDG_ACTIVATION_TOKEN=tok-launch"),
-        "{second:?}"
+        first[0].contains("x1.service") && first[0].contains("XDG_ACTIVATION_TOKEN=tok-launch"),
+        "{first:?}"
     );
     // The token is spent: the next launch gets none.
     ctl("open_ui", json!({ "page": "ear" })).unwrap();
-    let three = recorded(&rec, 3, SHORT);
+    let two = recorded(&rec, 2, SHORT);
     assert_eq!(
-        (three[10].as_str(), three[11].as_str()),
+        (two[5].as_str(), two[6].as_str()),
         ("ARGV --page ear", "TOKEN "),
-        "{three:?}"
+        "{two:?}"
     );
     assert!(ctl("open_ui", json!({ "page": "nonsense" })).is_err());
 
@@ -244,8 +196,8 @@ fn the_tray_registers_again_when_the_watcher_restarts() {
         .wait(&format!("watcher Register {service}"), 2, SHORT);
     assert_eq!(
         mocks.log.count("systemd StartTransientUnit"),
-        1,
-        "a new watcher does not launch the UI again"
+        0,
+        "Stage 2 launches no window at start, and a new watcher launches none either"
     );
 }
 
@@ -263,7 +215,8 @@ fn no_watcher_opens_the_window_at_start() {
     assert_eq!(run[0], "ARGV ", "visible: no --minimized, {run:?}");
 }
 
-/// A UI unit that outlived the previous daemon is still reconnecting: no second window at start.
+/// A UI unit that outlived the previous daemon is still reconnecting: Stage 2 starts no window at start
+/// (the one that survived finds the daemon by itself).
 #[test]
 #[ignore]
 fn a_surviving_ui_unit_is_not_started_twice() {
@@ -272,21 +225,17 @@ fn a_surviving_ui_unit_is_not_started_twice() {
     let mocks = Mocks::start(&UNITS, true, &[("REC", rec.to_str().unwrap())]);
     mocks.cmd("transient add app-dev.freeseries.app@999x1.service");
     let daemon = start_daemon("dbus-survivor.log", &ui, &rec, &[]);
-    mocks.log.wait(
-        &format!(
-            "watcher Register org.kde.StatusNotifierItem-{}-1",
-            daemon.pid()
-        ),
-        1,
-        SHORT,
-    );
-    mocks.log.wait("systemd ListUnitsByPatterns", 1, SHORT);
+    let service = format!("org.kde.StatusNotifierItem-{}-1", daemon.pid());
+    mocks
+        .log
+        .wait(&format!("watcher Register {service}"), 1, SHORT);
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(mocks.log.count("systemd StartTransientUnit"), 0);
     assert!(!rec.exists());
 }
 
-/// The user manager cannot start the unit: the daemon starts the UI itself (posix_spawn plus setsid).
+/// The user manager cannot start the unit: the daemon starts the UI itself (posix_spawn plus setsid). Stage 2
+/// starts it on a click, visible.
 #[test]
 #[ignore]
 fn the_ui_is_started_directly_when_systemd_refuses() {
@@ -295,8 +244,16 @@ fn the_ui_is_started_directly_when_systemd_refuses() {
     let mocks = Mocks::start(&UNITS, false, &[]);
     mocks.cmd("transient fail");
     let daemon = start_daemon("dbus-fallback.log", &ui, &rec, &[]);
+    let service = format!("org.kde.StatusNotifierItem-{}-1", daemon.pid());
+    mocks
+        .log
+        .wait(&format!("watcher Register {service}"), 1, SHORT);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!rec.exists(), "nothing is started at start-up");
+    let host = Host::new(&service);
+    host.item_call("Activate", |m| m.append2(0i32, 0i32));
     let run = recorded(&rec, 1, SHORT);
-    assert_eq!(run[0], "ARGV --minimized");
+    assert_eq!(run[0], "ARGV ", "visible: no --minimized, {run:?}");
     let pid: u32 = run[3].strip_prefix("PID ").unwrap().parse().unwrap();
     let sid: u32 = run[4].strip_prefix("SID ").unwrap().parse().unwrap();
     assert_eq!(
