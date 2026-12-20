@@ -799,3 +799,22 @@ Later packages must know: WP25 calls `mcp::set_handler(policy_agent)` once at st
 **BLOCKED / notes:** `sandbox_daemon` run all together: `pipewire_gone_exits_75` kills the shared sandbox pipewire so the two following tests fail; each passes alone (as ci-linux.sh runs them).
 
 **Later packages must know:** see the deviations above (hardening block, LAUNCH_AT_START semantics).
+
+## WP10 (per-app routing, icon lookup, per-stream release), 2026-12-20
+
+**Landed:** `pw/routing.rs` (apps through `target.object`, `audio_apps`/`assign_app`/`app_icon`, per-stream `release_ours`), `icons.rs` (KDE kconfig cascade: `$XDG_CONFIG_HOME/kdeglobals`, `kdedefaults/kdeglobals`, `$XDG_CONFIG_DIRS`, else breeze), `tests/icons.rs` (9), `tests/sandbox_routing.rs` (6, ignored). Merged as "Merge wp/WP10" (commits `82736aa`, `534569d`).
+
+**Gate (merged tree):** freeseriesd lib 65 + icons 9 + other plain suites ok, root `--lib` 46, `clippy -p freeseriesd --all-targets --no-deps -D warnings` clean, Windows `cargo check --release --lib --target x86_64-pc-windows-gnu` ok, `sandbox_routing --ignored` 6/6 (each run alone in the sandbox; the Pulse test with `SANDBOX_PULSE=1`).
+
+**Measurements (sandbox, idle, 5 s):** RSS 7816 kB, PSS 3197 kB, Private_Dirty 912 kB, 2 threads; within section 13.
+
+**Deviations (add to section 14):**
+- `AudioApp.name` has no `.desktop Name` fallback (application.name, binary, node.name).
+- The icon key does not use the portal app id; `registry::Client` (WP06) does not keep `pipewire.access.portal.app_id`.
+- Notification and Event streams are skipped (no pid-0 "System sounds"), as on Windows.
+- `AudioApp.pid` is an opaque handle for Pulse apps: `0x8000_0000 | client id`. One app with several connections appears as several entries with the same name.
+- Two section 7 lookup steps (portal app id, .desktop Name) are not implemented.
+
+**BLOCKED / notes:** Root `cargo test --workspace` fails on Windows-only examples on Linux (old); use `--lib`. Root `clippy -D warnings` fails on `engine.rs` collapsible_if (not WP10). The restore test polls WirePlumber's `stream-properties` file format.
+
+**Later packages must know:** WP06 should keep `pipewire.access.portal.app_id` on `registry::Client` so the icon key can use it. The UI groups apps by name and assigns every pid with that name.
