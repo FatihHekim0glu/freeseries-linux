@@ -118,7 +118,6 @@ pub struct Pw {
     pub lp: &'static pw::loop_::Loop,
 }
 
-/// The client name PipeWire tools show for us.
 /// The context's `default.clock.quantum-limit` (client.conf merged into its properties): what libpipewire
 /// sizes the port buffers for. libpipewire's own default is 8192.
 fn quantum_limit(context: &pw::context::ContextRc) -> u32 {
@@ -143,6 +142,7 @@ fn quantum_limit(context: &pw::context::ContextRc) -> u32 {
         .unwrap_or(8192)
 }
 
+/// The client name PipeWire tools show for us.
 fn app_name(instance: Instance) -> &'static str {
     match instance {
         Instance::Release => "FreeSeries",

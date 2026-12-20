@@ -57,7 +57,8 @@ pub const MAX_PORTS: usize = 16;
 
 /// Implemented by the RT DSP state. Runs on the data loop thread.
 pub trait Dsp: Send + 'static {
-    /// `n_samples` is `position.clock.duration` for this cycle.
+    /// `n_samples` is `min(position.clock.duration, BUFFER_FRAMES)` for this cycle: the frames the port buffers can hold.
+    /// Slice by it, never by `position.clock.duration`.
     fn process(&mut self, ports: &Ports<'_>, n_samples: u32, position: &spa_io_position);
 }
 

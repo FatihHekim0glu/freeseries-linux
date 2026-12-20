@@ -9,7 +9,8 @@
 #         rate, CPU <= 0.5 % of one core (--silence: 0.1 %, the exact-zero skip)
 #         Also the trim gates (docs/linux-port-status.md, mem-trim): Private_Dirty and Pss_Shmem of the daemon itself,
 #         which are stable to about 20 kB from run to run, where PSS moves by 400 kB with the libraries other
-#         processes share. The numbers are the measured dist build plus about 15 %, so heap or buffer growth fails.
+#         processes share. The S1/S2 numbers are the measured dist build plus about 15 %; S0 (940 kB) is tight, about 3 % above the measured
+#         900-920 kB, on purpose so the untrimmed base (960 kB) fails. A different libpipewire/glibc may need it raised.
 #         S2: S1 limits for threads/wakeups, RSS 15.5 MB, Private_Dirty 5 MB; section 13 gives S2 no PSS and no CPU figure,
 #         so those two are printed, not asserted. CPU = sum of /proc/<pid>/task/*/schedstat run time over the window.
 #       The named threads (main, engine, headset, and data-loop.0 outside S0) must exist, else their wakeup limit would pass
