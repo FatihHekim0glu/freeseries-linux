@@ -73,19 +73,19 @@ stage_lint() { # static checks of the packaging files and scripts; needs no buil
 	((ran_any)) || skip lint "no packaging files yet"
 }
 
-stage_root() { need root cargo || return 0; cargo test --release --lib; }
+stage_root() { need root cargo || return 0; cargo test --release --locked --lib; }
 
 stage_daemon() {
 	has_daemon || { skip daemon "linux/freeseriesd does not exist yet"; return 0; }
 	need daemon cargo || return 0
-	cargo test --release -p freeseriesd
+	cargo test --release --locked -p freeseriesd
 }
 
 stage_clippy() {
 	has_daemon || { skip clippy "linux/freeseriesd does not exist yet"; return 0; }
 	need clippy cargo || return 0
 	# --no-deps: the root crate (upstream code, plan 5.2) is not held to the daemon's lint bar
-	cargo clippy --release -p freeseriesd --all-targets --no-deps -- -D warnings
+	cargo clippy --release --locked -p freeseriesd --all-targets --no-deps -- -D warnings
 }
 
 stage_sandbox() {
@@ -95,7 +95,24 @@ stage_sandbox() {
 	tools/pw-sandbox/run.sh sh -c 'pw-dump | jq -e "[.[]|select(.type==\"PipeWire:Interface:Node\")|.info.props.\"node.name\"] | index(\"test.speakers\") != null" >/dev/null'
 	if has_daemon && compgen -G 'linux/freeseriesd/tests/sandbox_*.rs' >/dev/null; then
 		need sandbox cargo || return 0
-		tools/pw-sandbox/run.sh cargo test --release -p freeseriesd -- --ignored --test-threads=1
+		# One test per sandbox: some tests kill the sandbox's PipeWire, one runs the daemon inside
+		# the test process, and they share the daemon log (see the header of sandbox_daemon.rs).
+		# Only sandbox_*.rs targets run here: other #[ignore] tests (hid, dbus) have their own stages.
+		local f t n failed=() total=0
+		for f in linux/freeseriesd/tests/sandbox_*.rs; do
+			n=$(basename "$f" .rs)
+			cargo test --release --locked -p freeseriesd --test "$n" --no-run
+			while read -r t; do
+				total=$((total + 1))
+				echo "--- sandbox $n::$t"
+				tools/pw-sandbox/run.sh cargo test --release --locked -p freeseriesd --test "$n" -- --ignored --exact "$t" || failed+=("$n::$t")
+			done < <(cargo test --release --locked -p freeseriesd --test "$n" -- --ignored --list --format=terse 2>/dev/null | sed -n 's/: test$//p')
+		done
+		((total)) || { echo "FAIL sandbox: sandbox_*.rs lists no #[ignore] tests" >&2; exit 1; }
+		if ((${#failed[@]})); then
+			echo "FAIL sandbox: ${#failed[@]} of $total failed: ${failed[*]}" >&2; exit 1
+		fi
+		echo "sandbox: $total tests passed, one sandbox each"
 	else
 		echo "NOTE sandbox: no sandbox_*.rs tests yet, ran the smoke only"
 	fi
@@ -117,12 +134,16 @@ stage_client() { # the Linux thin client compiles (WebKitGTK headers needed)
 stage_windows() { # plan 5.3: the Windows build keeps compiling (check only; it does not link)
 	need windows cargo rustup || return 0
 	rustup target add x86_64-pc-windows-gnu
-	cargo check --release --lib --target x86_64-pc-windows-gnu
-	if git rev-parse --verify -q origin/master >/dev/null 2>&1; then
+	cargo check --release --locked --lib --target x86_64-pc-windows-gnu
+	local base= b
+	for b in origin/master master; do
+		git rev-parse --verify -q "$b" >/dev/null 2>&1 && { base=$b; break; }
+	done
+	if [ -n "$base" ]; then
 		# plan 5.3: these must stay byte-identical to master
-		git diff --exit-code origin/master -- examples/ app/src-tauri/tauri.conf.json .github/workflows/build.yml
+		git diff --exit-code "$base" -- examples/ app/src-tauri/tauri.conf.json .github/workflows/build.yml
 	else
-		echo "NOTE windows: origin/master not available, skipped the unchanged-files diff"
+		echo "NOTE windows: neither origin/master nor master exists, skipped the unchanged-files diff"
 	fi
 }
 
@@ -167,7 +188,8 @@ done
 for s in "${all_stages[@]}"; do
 	[[ " ${stages[*]} " == *" $s "* ]] || continue
 	echo "=== $s ($(date +%T))"
+	before=${#skipped[@]}
 	"stage_$s"
-	ran+=("$s")
+	((${#skipped[@]} > before)) || ran+=("$s")
 done
 echo "=== done: ran ${ran[*]}; skipped ${skipped[*]:-none}"
