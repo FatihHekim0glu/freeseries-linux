@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { transport } from "./api";
 import type { AgentApi, HeadsetApi, HeadsetFeatures, HeadsetState, AppsApi, AutoEqApi, Device, EngineApi, HotkeyApi, InfoApi, LogApi, LogEntry, MicApi, MicSnapshot, Preset, SetupApi, StartupApi, Status, TrayApi, WindowApi } from "./api";
 import { trayMenu, trayPick } from "./tray";
 import { findVirtualDevice, isCable, isCableInput, isCableUnnamed, shortName } from "./devices";
@@ -8,8 +9,9 @@ import { useScreen } from "./screen";
 import type { AgentHost } from "./agent";
 import { DEFAULT_CHANNEL, FLAT } from "./store";
 import type { NamedPreset, SavedMic, SavedOutput, SettingsStore } from "./store";
-import { activeOutput, adoptOutputs, assignApp, channelsOf, chooseSetting, comparisonResult, dialBalance, editingChannelOf, editingOutput, findSound, followActive, followMic, followsNow, headsetReport, idleCorrections, isSearching, listeningOutput, matchDbOf, matchHeadphones, mergeBackups, micRoute, monitorOutput, orderedOutputs, placeRound, planOf, planShape, plannedChannels as planChannels, plannedOutputs, replaceSound as replaced, resendSettings, saveCurve, savePreset, soundOf, startedComparison, stepSound, stillComparing, trayState, virtualId, withAdopted, withCorrection, withPreset, withRule, withSound } from "./policy";
-import type { Comparison } from "./policy";
+import { platform } from "./platform";
+import { NO_AREAS, activeOutput, adoptOutputs, assignApp, channelsOf, chooseSetting, comparisonResult, dialBalance, editingChannelOf, editingOutput, findSound, followActive, followMic, followsNow, headsetReport, idleCorrections, isSearching, listeningOutput, matchDbOf, matchHeadphones, mergeBackups, micRoute, monitorOutput, orderedOutputs, ownedAreas, ownsAtStart, placeRound, planOf, planShape, plannedChannels as planChannels, plannedOutputs, replaceSound as replaced, resendSettings, saveCurve, savePreset, soundOf, startedComparison, stepSound, stillComparing, trayState, uiRuns, virtualId, withAdopted, withCorrection, withPreset, withRule, withSound } from "./policy";
+import type { Comparison, PolicyArea } from "./policy";
 import { BlindTest, Devices, EarTest, Equalizer, Log, Mic, Mixer, Plugins, PresetPicker, Settings, Setup, channelColor } from "./views";
 
 /** "channel" is the EQ page of the channel in `editingKey`: its sound, its presets, its switches. */
@@ -80,6 +82,17 @@ export default function App(p: {
   const [agentError, setAgentError] = useState<string>();
   const [status, setStatus] = useState<Status>({ state: "stopped" });
   const [entries, setEntries] = useState<(LogEntry & { time: string })[]>([]);
+  // The policy areas the daemon runs itself (Linux, plan §15): each effect of an area below starts with
+  // `runs(area)`. Windows owns none, so everything runs as it always has. Linux: unknown (null) until
+  // the daemon's hello answers, and a hello that fails leaves every area to the UI.
+  const [owns, setOwns] = useState<readonly PolicyArea[] | null>(() => ownsAtStart(platform, "__TAURI_INTERNALS__" in globalThis));
+  const runs = (area: PolicyArea) => uiRuns(owns, area);
+  useEffect(() => {
+    if (owns) return;
+    transport()
+      .then((invoke) => invoke("hello", { client: "ui" }))
+      .then((reply) => setOwns(ownedAreas(reply)), () => setOwns(NO_AREAS));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Subscribed for the whole life of the app, so the Log page has history whenever it is opened.
   useEffect(() => {
@@ -90,8 +103,11 @@ export default function App(p: {
   }, [p.log]);
 
   useEffect(() => {
+    if (!runs("plan")) return;
     engine.setBypass(saved.bypass);
     engine.setLoud(saved.loud);
+  }, [engine, owns]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     engine.listOutputs().then((found) => {
       setDevices(found);
       // Nothing to play into yet: this PC hasn't been set up (unless the user picked their own virtual cable).
@@ -109,11 +125,12 @@ export default function App(p: {
   // The mic path follows its settings; the backend keeps it open and reopens it by itself.
   // A monitor comes back from a restart under a new endpoint id; the saved entry follows it.
   useEffect(() => {
+    if (!runs("plan")) return;
     const moved = adoptOutputs(outputs, chosenOutput, devices);
     if (!moved) return;
     setOutputs(moved.outputs);
     if (moved.chosen !== undefined) setChosenOutput(moved.chosen);
-  }, [devices]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [devices, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   const cable = devices.find(isCableInput);
   // A cable still under VB-Audio's names gets ours: "FreeSeries Mic" to pick, "FreeSeries Mic Feed - do not pick" the other end.
   useEffect(() => {
@@ -127,21 +144,23 @@ export default function App(p: {
   const listening = listeningOutput(status, outputs, chosenOutput);
   const monitor = monitorOutput(mic, listening);
   useEffect(() => {
+    if (!runs("plan")) return;
     p.mic.setMic(micRoute(mic, cable, monitor)).catch((e) => setMicStatus({ running: false, error: String(e) }));
-  }, [p.mic, mic.on, mic.device, cable?.id, monitor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.mic, mic.on, mic.device, cable?.id, monitor, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   // The headset re-detected over USB comes back as a new mic ("8-" for "7-"); the old id stays
   // listed by Windows as unplugged and fails to open for ever. Follow it by name, and re-list the
   // mics whenever the path reports an error so that happens without a restart.
   useEffect(() => {
+    if (!runs("plan")) return;
     const change = followMic(mics, mic);
     if (change) setMicSettings((m) => ({ ...m, ...change }));
-  }, [mics]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mics, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (micStatus.error) p.mic.listMics().then(setMics, () => {});
   }, [p.mic, micStatus.error]);
-  useEffect(() => void p.mic.setStrength(mic.strength).catch(() => {}), [p.mic, mic.strength]);
-  useEffect(() => void p.mic.setVolume(mic.volumeDb).catch(() => {}), [p.mic, mic.volumeDb]);
-  useEffect(() => void p.mic.setEq(mic.eq).catch(() => {}), [p.mic, mic.eq]);
+  useEffect(() => void (runs("plan") && p.mic.setStrength(mic.strength).catch(() => {})), [p.mic, mic.strength, owns]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void (runs("plan") && p.mic.setVolume(mic.volumeDb).catch(() => {})), [p.mic, mic.volumeDb, owns]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void (runs("plan") && p.mic.setEq(mic.eq).catch(() => {})), [p.mic, mic.eq, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!mic.on) return;
     const check = () => p.mic.snapshot().then(setMicStatus, () => {});
@@ -152,7 +171,7 @@ export default function App(p: {
   useEffect(() => {
     if (view === "mic") p.mic.listMics().then(setMics, () => {});
   }, [p.mic, view]);
-  useEffect(() => void p.hotkeys.setEnabled(hotkeysOn).then(setRefused, () => {}), [p.hotkeys, hotkeysOn]);
+  useEffect(() => void (runs("hotkeys") && p.hotkeys.setEnabled(hotkeysOn).then(setRefused, () => {})), [p.hotkeys, hotkeysOn, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The virtual device is found by name; `source` only matters when that fails and the user picked one.
   const virtual = virtualId(devices, source);
@@ -177,19 +196,20 @@ export default function App(p: {
   // of error (2026-11-16 council: the first error came before the new id was listed, then none).
   const searching = isSearching(running, ordered, activeNow, mic.on, micStatus.error);
   useEffect(() => {
-    if (!searching) return;
+    if (!searching || !runs("plan")) return;
     const look = setInterval(() => {
       engine.listOutputs().then(setDevices, () => {});
       p.mic.listMics().then(setMics, () => {});
     }, 5000);
     return () => clearInterval(look);
-  }, [searching, engine, p.mic]);
+  }, [searching, engine, p.mic, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   const idle = idleCorrections(planned, activeNow);
   const shape = planShape(running, plannedChannels, planned, idle);
   useEffect(() => {
+    if (!runs("plan")) return;
     const now = latest.current;
     engine.setPlan(shape ? planOf(now.plannedChannels, now.planned) : null);
-  }, [engine, shape]);
+  }, [engine, shape, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Windows keeps an app pinned to a channel's device whether FreeSeries runs or not, and without the
   // engine that device is a dead end. So quitting hands every app back to the Windows default
@@ -200,7 +220,7 @@ export default function App(p: {
   placing.current.channels = channels;
   const audioOn = status.state === "running";
   useEffect(() => {
-    if (!audioOn) return;
+    if (!audioOn || !runs("placement")) return;
     const place = async () => {
       const found = await p.apps.list().catch(() => []);
       const now = placing.current;
@@ -214,11 +234,11 @@ export default function App(p: {
     place();
     const poll = setInterval(place, 5000);
     return () => clearInterval(poll);
-  }, [p.apps, audioOn]);
+  }, [p.apps, audioOn, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The headset's own dial is the balance, for as long as there is a second channel to balance against.
   const hasBalance = channels.length > 1;
-  useEffect(() => void p.headset.setDial(dialOn && hasBalance).catch(() => {}), [p.headset, dialOn, hasBalance]);
+  useEffect(() => void (runs("dial") && p.headset.setDial(dialOn && hasBalance).catch(() => {})), [p.headset, dialOn, hasBalance, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     p.headset.state().then(setHeadset, () => {});
     const stop = p.headset.subscribe(setHeadset);
@@ -232,21 +252,22 @@ export default function App(p: {
     if (!model) return setFeatures(null);
     p.headset.features().then((found) => {
       setFeatures(found);
-      for (const [key, value] of resendSettings(found, chosen.current)) p.headset.set(key, value).catch(() => {});
+      if (runs("dial")) for (const [key, value] of resendSettings(found, chosen.current)) p.headset.set(key, value).catch(() => {});
     }, () => {});
-  }, [p.headset, model]);
+  }, [p.headset, model, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [dialGame, dialChat] = headset?.dial ?? [null, null];
   useEffect(() => {
+    if (!runs("dial")) return;
     const turned = dialBalance(dialGame, dialChat, dialOn);
     if (turned !== null) setBalance(turned);
-  }, [dialGame, dialChat, dialOn]);
+  }, [dialGame, dialChat, dialOn, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const second = channels[1]?.label;
   useScreen({
     headset: p.headset,
     idle: p.info.idleSeconds,
-    features,
+    features: runs("screen") ? features : null,
     state: headset,
     settings: screen,
     balance: dialOn && displayOn && second ? { value: balance, left: "Game", right: second } : null,
@@ -308,13 +329,13 @@ export default function App(p: {
   // Only on a real change of output, so a reconnect to the same one doesn't undo an edit.
   const followed = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!followsNow(activeId, followed.current)) return;
+    if (!runs("plan") || !followsNow(activeId, followed.current)) return;
     followed.current = activeId;
     const result = followActive(mixer, outputs, activeId, sounds);
     if (!result) return;
     setMixer(result.channels);
     if (result.backups.length) setLibrary((old) => mergeBackups(old, result.backups));
-  }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeId, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyCorrection = (outputId: string, correction: SavedOutput["correction"]) => {
     setOutputs(withCorrection(outputs, outputId, correction));
@@ -334,14 +355,15 @@ export default function App(p: {
     }
   };
   useEffect(() => {
+    if (!runs("hotkeys")) return;
     const stop = p.hotkeys.subscribe((action) => onHotkey.current(action));
     return () => void stop.then((unsubscribe) => unsubscribe());
-  }, [p.hotkeys]);
+  }, [p.hotkeys, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tray's right-click menu shows the same state as the pages and acts through the same setters.
   const trayItems = trayMenu(trayState({ outputs, listening, sounds, sound, bypass, running, cable, mic }));
   const trayKey = JSON.stringify(trayItems);
-  useEffect(() => void p.tray.setMenu(JSON.parse(trayKey)).catch(() => {}), [p.tray, trayKey]);
+  useEffect(() => void (runs("tray") && p.tray.setMenu(JSON.parse(trayKey)).catch(() => {})), [p.tray, trayKey, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   const onTray = useRef<(id: string) => void>(() => {});
   onTray.current = (id) => {
     const [kind, value] = trayPick(id);
@@ -356,9 +378,10 @@ export default function App(p: {
     else if (kind === "running") setRunning(!running);
   };
   useEffect(() => {
+    if (!runs("tray")) return;
     const stop = p.tray.subscribe((id) => onTray.current(id));
     return () => void stop.then((unsubscribe) => unsubscribe());
-  }, [p.tray]);
+  }, [p.tray, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // An agent's tools act on whatever the state is when they are called, through the same setters as the UI.
   const agentHost = useRef<AgentHost>(null!);
@@ -418,15 +441,17 @@ export default function App(p: {
     },
   };
   useEffect(() => {
+    if (!runs("agent")) return;
     const version = p.info.about().then((a) => a.version, () => "unknown");
     const answer = async (message: string) => createAgent(agentHost.current, await version)(message);
     const stop = p.agent.subscribe(answer);
     return () => void stop.then((unsubscribe) => unsubscribe());
-  }, [p.agent, p.info]);
+  }, [p.agent, p.info, owns]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (!runs("agent")) return;
     setAgentError(undefined);
     p.agent.setEnabled(agentOn && !!agentToken, agentToken).then(setAgentUrl, (e) => (setAgentUrl(null), setAgentError(String(e))));
-  }, [p.agent, agentOn, agentToken]);
+  }, [p.agent, agentOn, agentToken, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nameOf = (id: string) => shortName(devices.find((d) => d.id === id)?.name ?? outputs.find((o) => o.id === id)?.name ?? "Unknown device");
   const statusHead = status.state === "running" ? "Playing on" : status.state === "reconnecting" ? "Reconnecting" : "Stopped";

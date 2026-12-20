@@ -6,12 +6,41 @@
 // Every runtime import names its .ts file, so Node runs this module as it is.
 
 import type { AudioApp, AutoEqEntry, Device, HeadsetFeatures, HeadsetState, Plan, Preset, Status } from "./api";
+import type { Platform } from "./platform";
 import type { VirtualChannel } from "./devices";
 import type { NamedPreset, SavedChannel, SavedMic, SavedOutput } from "./store";
 import type { TrayState } from "./tray";
 import { adoptRenamed, findVirtualDevice, isCable, sameDevice, shortName, virtualChannels } from "./devices.ts";
 import { levelMatch } from "./eqmath.ts";
 import { DEFAULT_CHANNEL, FLAT, followOutput } from "./store.ts";
+
+// ---- Which side runs the policy ---------------------------------------------------------------
+
+/**
+ * The areas of the policy (§15). On Linux the daemon's `hello` lists in `owns` the ones it runs
+ * itself; the UI skips its own code for those. Windows has no daemon: the UI runs every area.
+ */
+export const POLICY_AREAS = ["settings", "plan", "placement", "dial", "tray", "hotkeys", "screen", "agent", "autoeq"] as const;
+export type PolicyArea = (typeof POLICY_AREAS)[number];
+
+/** The daemon runs none of them: Windows, the browser preview, and Linux Stage 1. */
+export const NO_AREAS: readonly PolicyArea[] = Object.freeze([]);
+
+/** What the UI knows when it starts. Null: Linux in the Tauri window, where the daemon's `hello` tells. */
+export function ownsAtStart(platform: Platform, inTauri: boolean): readonly PolicyArea[] | null {
+  return platform === "linux" && inTauri ? null : NO_AREAS;
+}
+
+/** `owns` of a `hello` reply: the known areas it lists, in `POLICY_AREAS` order. Anything else owns none. */
+export function ownedAreas(hello: unknown): readonly PolicyArea[] {
+  const owns = typeof hello === "object" && hello !== null ? (hello as { owns?: unknown }).owns : undefined;
+  if (!Array.isArray(owns)) return NO_AREAS;
+  const known = POLICY_AREAS.filter((area) => owns.includes(area));
+  return known.length ? known : NO_AREAS;
+}
+
+/** Whether the UI runs an area itself: not while it waits for the daemon to say, and not when the daemon does. */
+export const uiRuns = (owns: readonly PolicyArea[] | null, area: PolicyArea): boolean => owns !== null && !owns.includes(area);
 
 // ---- Plan: channels, gains, outputs -----------------------------------------------------------
 
