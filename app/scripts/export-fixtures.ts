@@ -20,6 +20,8 @@
 // the real AutoEq INDEX.md (third-party data, not committed), these use a made-up index. New here:
 // plan/linux-*, agent/linux/ (role-based devices, the Linux copy) and agent/to-preset.jsonl. The
 // pre-work's placement/mixer.json (views.tsx's Mixer, UI only) is left out; its random draws are kept.
+// Also left out: mcp-agent's node/mathprobe.mjs / math.txt (plan/jsmath.json covers the same functions).
+// The manifest's `notes` repeat these for the readers of the fixtures.
 //
 // Layout of DIR (default linux/freeseriesd/tests/fixtures/policy):
 //   plan/       js_numbers, jsmath, eqmath, eartest, builtin, devices, follow, app (WP21); linux-devices, linux-app
@@ -292,6 +294,148 @@ async function loadApp() {
   return { App: mod.default as (p: any) => unknown, names: { states, refs }, lines: { start: start + 1, open: open + 1, end: end + 1 } };
 }
 const loaded = await loadApp();
+// What App.tsx must still say for the transcriptions below to be what App does (the pre-work kept the same guards).
+// Each block is a run of App.tsx lines: the plan area's mount effects (adopt, setMic, followMic, setPlan, follow-output),
+// the closures planActions copies (applyPreset .. applyCorrection), onHotkey, the tray menu and onTray, and the agent's setSound/usePreset/savePreset.
+{
+  const appLines = readFileSync(path.join(SRC, "App.tsx"), "utf8").split("\n");
+  const guard = (what: string, ...lines: string[]) => { if (!appLines.join("\n").includes(lines.join("\n"))) throw new Error(`App.tsx changed, the transcription of ${what} is stale (first line: ${lines[0].trim()})`); };
+  guard("stillComparing",
+    "  useEffect(() => setComparison((c) => stillComparing(c, view, editingKey)), [view, editingKey]);");
+  guard("the adopt-outputs effect",
+    "  useEffect(() => {",
+    "    if (!runs(\"plan\")) return;",
+    "    const moved = adoptOutputs(outputs, chosenOutput, devices);",
+    "    if (!moved) return;",
+    "    setOutputs(moved.outputs);",
+    "    if (moved.chosen !== undefined) setChosenOutput(moved.chosen);",
+    "  }, [devices, owns]); // eslint-disable-line react-hooks/exhaustive-deps");
+  guard("the mic route effect",
+    "  const listening = listeningOutput(status, outputs, chosenOutput);",
+    "  const monitor = monitorOutput(mic, listening);",
+    "  useEffect(() => {",
+    "    if (!runs(\"plan\")) return;",
+    "    p.mic.setMic(micRoute(mic, cable, monitor)).catch((e) => setMicStatus({ running: false, error: String(e) }));",
+    "  }, [p.mic, mic.on, mic.device, cable?.id, monitor, owns]); // eslint-disable-line react-hooks/exhaustive-deps");
+  guard("the mic-follow effect",
+    "  useEffect(() => {",
+    "    if (!runs(\"plan\")) return;",
+    "    const change = followMic(mics, mic);",
+    "    if (change) setMicSettings((m) => ({ ...m, ...change }));",
+    "  }, [mics, owns]); // eslint-disable-line react-hooks/exhaustive-deps");
+  guard("the setPlan effect",
+    "  useEffect(() => {",
+    "    if (!runs(\"plan\")) return;",
+    "    const now = latest.current;",
+    "    engine.setPlan(shape ? planOf(now.plannedChannels, now.planned) : null);",
+    "  }, [engine, shape, owns]); // eslint-disable-line react-hooks/exhaustive-deps");
+  guard("applyPreset .. applyCorrection and the follow-output effect",
+    "  const applyPreset = (next: Preset, name?: string) => {",
+    "    if (!editingChannel) return;",
+    "    setMixer({ ...mixer, [editingChannel.key]: withPreset(sound, next, name) });",
+    "  };",
+    "",
+    "  /** An agent's write. A curve tuned by hand that was never saved goes into the presets first, so it can't be lost. */",
+    "  const replaceSound = (key: string, name: string, preset: Preset) => {",
+    "    const next = replaced(mixer, library, key, name, preset);",
+    "    if (next.library) setLibrary(next.library);",
+    "    setMixer(next.mixer);",
+    "  };",
+    "  const viewRef = useRef(view);",
+    "  viewRef.current = view;",
+    "  const analyserOff = useRef(0);",
+    "  const micAnalyserOff = useRef(0);",
+    "",
+    "  const startComparison = (channel: string, a: NamedPreset, b: NamedPreset) => {",
+    "    const next = startedComparison(channel, a, b, Math.random());",
+    "    setPickerOpen(false);",
+    "    setEditingKey(channel);",
+    "    setView(\"channel\");",
+    "    setComparison(next);",
+    "  };",
+    "  /** Ends the test. `keep`: load that one (1 or 2, as the person heard it) into the channel. */",
+    "  const endComparison = (keep: 0 | 1 | null) => {",
+    "    if (!comparison) return null;",
+    "    const result = comparisonResult(comparison, keep);",
+    "    if (keep !== null) {",
+    "      const named = comparison.presets[keep];",
+    "      setMixer((old) => withSound(old, comparison.channel, named));",
+    "    }",
+    "    setComparison(null);",
+    "    return result;",
+    "  };",
+    "",
+    "  /** The preset a channel loads whenever this output starts playing. Null removes the rule. */",
+    "  const setRule = (outputId: string, key: string, name: string | null) => setOutputs((old) => withRule(old, outputId, key, name));",
+    "",
+    "  // Presets that follow the output: when another output starts playing, its rules load their presets.",
+    "  // Only on a real change of output, so a reconnect to the same one doesn't undo an edit.",
+    "  const followed = useRef<string | undefined>(undefined);",
+    "  useEffect(() => {",
+    "    if (!runs(\"plan\") || !followsNow(activeId, followed.current)) return;",
+    "    followed.current = activeId;",
+    "    const result = followActive(mixer, outputs, activeId, sounds);",
+    "    if (!result) return;",
+    "    setMixer(result.channels);",
+    "    if (result.backups.length) setLibrary((old) => mergeBackups(old, result.backups));",
+    "  }, [activeId, owns]); // eslint-disable-line react-hooks/exhaustive-deps",
+    "",
+    "  const applyCorrection = (outputId: string, correction: SavedOutput[\"correction\"]) => {",
+    "    setOutputs(withCorrection(outputs, outputId, correction));",
+    "    if (outputId === activeId) engine.setPreset(correction?.preset ?? FLAT);",
+    "  };");
+  guard("onHotkey, the tray menu and onTray",
+    "  const onHotkey = useRef<(action: string) => void>(() => {});",
+    "  onHotkey.current = (action) => {",
+    "    if (action === \"bypass\") {",
+    "      setBypass(!bypass);",
+    "      engine.setBypass(!bypass);",
+    "    } else if (editingChannel) {",
+    "      const next = stepSound(sounds, sound, action);",
+    "      applyPreset(next.preset, next.name);",
+    "    }",
+    "  };",
+    "  useEffect(() => {",
+    "    if (!runs(\"hotkeys\")) return;",
+    "    const stop = p.hotkeys.subscribe((action) => onHotkey.current(action));",
+    "    return () => void stop.then((unsubscribe) => unsubscribe());",
+    "  }, [p.hotkeys, owns]); // eslint-disable-line react-hooks/exhaustive-deps",
+    "",
+    "  // The tray's right-click menu shows the same state as the pages and acts through the same setters.",
+    "  const trayItems = trayMenu(trayState({ outputs, listening, sounds, sound, bypass, running, cable, mic }));",
+    "  const trayKey = JSON.stringify(trayItems);",
+    "  useEffect(() => void (runs(\"tray\") && p.tray.setMenu(JSON.parse(trayKey)).catch(() => {})), [p.tray, trayKey, owns]); // eslint-disable-line react-hooks/exhaustive-deps",
+    "  const onTray = useRef<(id: string) => void>(() => {});",
+    "  onTray.current = (id) => {",
+    "    const [kind, value] = trayPick(id);",
+    "    if (kind === \"output\") setChosenOutput(value);",
+    "    else if (kind === \"sound\") {",
+    "      const named = findSound(sounds, value);",
+    "      if (named) applyPreset(named.preset, named.name);",
+    "    } else if (kind === \"bypass\") {",
+    "      setBypass(!bypass);",
+    "      engine.setBypass(!bypass);",
+    "    } else if (kind === \"mic\") setMicSettings((m) => ({ ...m, on: !m.on }));",
+    "    else if (kind === \"running\") setRunning(!running);",
+    "  };",
+    "  useEffect(() => {",
+    "    if (!runs(\"tray\")) return;",
+    "    const stop = p.tray.subscribe((id) => onTray.current(id));",
+    "    return () => void stop.then((unsubscribe) => unsubscribe());",
+    "  }, [p.tray, owns]); // eslint-disable-line react-hooks/exhaustive-deps");
+  guard("the agent's setSound, usePreset and savePreset",
+    "    setSound: (key, name, preset) => replaceSound(key, name, preset),",
+    "    usePreset: (key, name) => {",
+    "      const named = name === \"Flat\" ? { name, preset: FLAT } : findSound(sounds, name);",
+    "      if (named) replaceSound(key, named.name, named.preset);",
+    "      return !!named;",
+    "    },",
+    "    savePreset: (key, name) => {",
+    "      const next = savePreset(mixer, library, key, name);",
+    "      setLibrary(next.library);",
+    "      setMixer(next.mixer);",
+    "    },");
+}
 let exposed: any = null;
 g.__expose = (o: unknown) => (exposed = o);
 
@@ -1717,11 +1861,17 @@ async function placementFixtures() {
     const negZero = F32.find((row) => row.bits === "80000000")!;
     const text = (d: any[]) => `{"model":"Arctis Nova Pro Wireless","online":true,"battery":null,"micMuted":null,"volume":null,"dial":[${d[0].json},${d[1].json}],"activity":0}`;
     const devOf = (d: any) => ({ ...d, channels: 2, sampleRate: 48000 });
+    const noDial = `{"model":"Arctis Nova Pro Wireless","online":true,"battery":null,"micMuted":null,"volume":null,"dial":null,"activity":0}`;
     const base = { featuresByModel: { "Arctis Nova Pro Wireless": NOVA }, apps0: [], assignFails: [false] };
     return [
       // The dial reports -0 where it said 0: Object.is tells them apart, so the effect fires again and
       // takes back a balance set by hand in between (a headset cannot report -0; covered anyway).
       { ...base, stored: { balance: 0, assignments: {}, dial: true, display: true, headsetSettings: { "Arctis Nova Pro Wireless:anc": 2 } }, headset0: text([full, zero]), headset0Dial: [full.bits, zero.bits], devices0: [devOf(MAIN_DEVICES[0]), devOf(EXTRA_DEVICES[0])], steps: [{ t: "balanceUI", value: 0.5 }, { t: "headset", text: text([full, negZero]), dial: [full.bits, negZero.bits] }, { t: "balanceUI", value: 0.25 }, { t: "headset", text: text([full, negZero]), dial: [full.bits, negZero.bits] }, { t: "dialOn", on: false }, { t: "dialOn", on: true }] },
+      // (Added by the pre-work's verifier.) The dial is released and reports the same position again: headset.rs
+      // sets `dial = None` when the dial is let go (here: a channel disappears, setDial(false)), and a
+      // balance set by hand in between is taken back when the same position is reported (null -> value
+      // changes the effect's deps). Random sequences never produced this.
+      { ...base, stored: { balance: 0, assignments: {}, dial: true, display: true, headsetSettings: {} }, headset0: text([full, PERCENT[50]]), headset0Dial: [full.bits, PERCENT[50].bits], devices0: [devOf(MAIN_DEVICES[0]), devOf(EXTRA_DEVICES[0])], steps: [{ t: "devices", devices: [devOf(MAIN_DEVICES[0])] }, { t: "headset", text: noDial, dial: null }, { t: "balanceUI", value: 0.25 }, { t: "devices", devices: [devOf(MAIN_DEVICES[0]), devOf(EXTRA_DEVICES[0])] }, { t: "headset", text: text([full, PERCENT[50]]), dial: [full.bits, PERCENT[50].bits] }] },
       // Two devices give the key "media": an assignment pins to the first.
       { ...base, stored: { balance: 0, assignments: { Discord: "media" }, dial: true, display: true, headsetSettings: {} }, headset0: text([full, full]), headset0Dial: [full.bits, full.bits], devices0: [devOf(MAIN_DEVICES[1]), devOf(EXTRA_DEVICES[0]), devOf(EXTRA_DEVICES[5])], apps0: [{ pid: 7, name: "Discord", path: "", device: null }, { pid: 8, name: "Discord", path: "", device: EXTRA_DEVICES[5].id }], steps: [{ t: "status", running: true, output: REAL_DEVICES[0].id }, { t: "tick" }, { t: "devices", devices: [devOf(MAIN_DEVICES[1]), devOf(EXTRA_DEVICES[5]), devOf(EXTRA_DEVICES[0])] }, { t: "tick" }] },
     ];
@@ -1949,8 +2099,12 @@ async function ownsChecks() {
   // Saved: a rule that loads Footsteps on "out", a monitor "old" that came back as "spk", a mic
   // "mic1" that came back as "mic2" (its snapshot reports the error that makes App list the mics again).
   const stored = { outputs: [{ id: "out", name: "Headphones", presets: { main: "Footsteps" } }, { id: "old", name: "Speakers (7- Realtek)" }], running: true, hotkeys: true, agent: true, agentToken: "t", dial: true, headsetSettings: { "N:anc": 2 }, assignments: { Discord: "media" }, mic: { device: "mic1", deviceName: "Microphone (7- Arctis)", on: true } };
-  g.localStorage = { getItem: () => JSON.stringify(stored), setItem: () => {} };
-  const run = async (platform: "windows" | "linux", tauri: boolean, hello: (cmd: string, args: unknown) => Promise<unknown>) => {
+  // The same, with nothing left for the plan area to change (the monitor and the mic already under their new ids, no rule to follow):
+  // after a late hello only `owns` changes, so an effect that lost it from its dependencies has nothing else to wake it.
+  const settled = { ...stored, outputs: [{ id: "out", name: "Headphones" }, { id: "spk", name: "Speakers (8- Realtek)" }], mic: { device: "mic2", deviceName: "Microphone (8- Arctis)", on: true } };
+  let quietNow = false;
+  g.localStorage = { getItem: () => JSON.stringify(quietNow ? settled : stored), setItem: () => {} };
+  const run = async (platform: "windows" | "linux", tauri: boolean, hello: (cmd: string, args: unknown) => Promise<unknown>, gate?: { release: () => void }, quiet = false) => {
     const calls: string[] = [];
     intervals = [];
     let saved: any = null;
@@ -1958,7 +2112,7 @@ async function ownsChecks() {
     const answers: Record<string, unknown> = {
       "engine.listOutputs": [device("m", "FreeSeries (FxSound)", "main"), device("x", "FreeSeries Media (FxSound)", "media"), device("c", "FreeSeries Mic Feed (VB-Audio Virtual Cable)", "micFeed"), device("out", "Headphones"), device("spk", "Speakers (8- Realtek)")],
       "engine.snapshot": { status: { state: "running", output: "out" }, bypass: false },
-      "headset.state": { model: "N", online: true, battery: 1, micMuted: false, volume: null, dial: [1, 0.5], activity: 0 },
+      "headset.state": { model: "N", online: true, battery: 1, micMuted: false, volume: null, dial: quiet ? null : [1, 0.5], activity: 0 }, // the dial moves the balance, which changes the plan
       "headset.features": { model: "N", dial: true, settings: [{ key: "anc", label: "ANC", min: 0, max: 2, names: [] }], display: [128, 64] },
       "apps.list": [{ pid: 1, name: "Discord", path: "", device: null }],
       "info.about": { version: "0" },
@@ -1975,12 +2129,17 @@ async function ownsChecks() {
     plat.setPlatform(platform);
     if (tauri) g.__TAURI_INTERNALS__ = {};
     g.__hello = hello;
+    quietNow = quiet;
     const rootApp = new Root(loaded.App, p, loaded.names);
     try {
       rootApp.render();
       await rootApp.settle();
       rootApp.setters.status({ state: "running", output: "out" }); // audio on: placement runs
       await rootApp.settle();
+      if (gate) {
+        gate.release(); // the hello reply lands only now: devices, mics and the status are all known, owns goes null -> known
+        await rootApp.settle();
+      }
       // What the plan area's effects did to the saved settings, and whether App looked for a lost output every 5 s.
       const plan = { adopted: saved.outputs[1].id === "spk", micFollowed: saved.mic.device === "mic2", followed: saved.channels.main?.presetName === "Footsteps", searched: intervals.some((t) => t.ms === 5000 && t.fn.name !== "place") };
       return { calls, owns: exposed.owns, balance: exposed.balance, screen: g.__screen.features, plan };
@@ -2012,6 +2171,13 @@ async function ownsChecks() {
     assert(preview.owns === P.NO_AREAS && helloCalls === 0 && same(guarded(preview.calls), guarded(windows.calls)) && same(preview.plan, windows.plan), "the Linux browser preview runs every area");
     const stage1 = await run("linux", true, async (cmd, args) => (assert(cmd === "hello" && same(args, { client: "ui" }), "hello as the ui"), { protocol: 1, owns: [] }));
     assert(same(stage1.owns, []) && same(guarded(stage1.calls), guarded(windows.calls)) && same(stage1.plan, windows.plan), "Linux Stage 1 (owns nothing) runs every area");
+    // The daemon's hello answers after the lists and the status: every plan-area effect depends on owns and must start then.
+    const gate = { release: () => {} };
+    const late = await run("linux", true, () => new Promise((resolve) => (gate.release = () => resolve({ protocol: 1, owns: [] }))), gate);
+    assert(same(late.owns, []) && same(guarded(late.calls), guarded(windows.calls)) && same(late.plan, windows.plan), "a hello that answers after the devices, mics and status still starts every area");
+    const quietGate = { release: () => {} };
+    const lateQuiet = await run("linux", true, () => new Promise((resolve) => (quietGate.release = () => resolve({ protocol: 1, owns: [] }))), quietGate, true);
+    for (const c of all) assert(lateQuiet.calls.includes(c), `a late hello with nothing else to change: App calls ${c}`);
     const failed = await run("linux", true, async () => Promise.reject(new Error("daemon away")));
     assert(failed.owns === P.NO_AREAS && same(guarded(failed.calls), guarded(windows.calls)) && same(failed.plan, windows.plan), "a failed hello leaves every area to the UI");
     const stage2 = await run("linux", true, async () => ({ owns: P.POLICY_AREAS }));
@@ -2047,7 +2213,13 @@ await autoEqUrls();
 await agentFixtures();
 await placementFixtures();
 const sources = ["App.tsx", "policy.ts", "store.ts", "devices.ts", "tray.ts", "eqmath.ts", "eartest.ts", "builtin.ts", "agent.ts", "api.ts", "platform.ts", "screen.ts"];
-put("manifest.json", JSON.stringify({ node: process.version, v8: process.versions.v8, seed: SEED, scale: SCALE, appLines: loaded.lines, sources: Object.fromEntries(sources.map((f) => [`app/src/${f}`, sha256(path.join(SRC, f))])), files: Object.fromEntries([...files.keys()].sort().map((k) => [k, counts[k]])) }, null, 1) + "\n");
+const notes = [
+  "files[name] is the number of cases in that file (the pre-work's placement/manifest.json `counts` is replaced by this one top-level manifest).",
+  "The default scale is 0.1: counts are about a tenth of the pre-work's (--scale 1 gives the pre-work's), so a test that asserts a pre-work count (mcp-agent fuzz n >= 3000, ...) has to read the count from here or use --scale 1 locally.",
+  "placement/mixer.json (views.tsx's Mixer, UI only) is NOT exported: the pre-work test mixer_matches_ts has no fixture; Stage-1 move_app is covered by placement/onassign.json and place.json.",
+  "agent/ has no math.txt (node/mathprobe.mjs is not ported): plan/jsmath.json holds the same V8 pow/log/log10/sin/cos bit patterns, so fdlibm.rs reads that.",
+];
+put("manifest.json", JSON.stringify({ notes, node: process.version, v8: process.versions.v8, seed: SEED, scale: SCALE, appLines: loaded.lines, sources: Object.fromEntries(sources.map((f) => [`app/src/${f}`, sha256(path.join(SRC, f))])), files: Object.fromEntries([...files.keys()].sort().map((k) => [k, counts[k]])) }, null, 1) + "\n");
 
 if (CHECK) {
   // The committed fixtures are what the TypeScript writes now. The manifest's Node version, source

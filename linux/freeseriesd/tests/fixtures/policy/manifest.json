@@ -1,4 +1,10 @@
 {
+ "notes": [
+  "files[name] is the number of cases in that file (the pre-work's placement/manifest.json `counts` is replaced by this one top-level manifest).",
+  "The default scale is 0.1: counts are about a tenth of the pre-work's (--scale 1 gives the pre-work's), so a test that asserts a pre-work count (mcp-agent fuzz n >= 3000, ...) has to read the count from here or use --scale 1 locally.",
+  "placement/mixer.json (views.tsx's Mixer, UI only) is NOT exported: the pre-work test mixer_matches_ts has no fixture; Stage-1 move_app is covered by placement/onassign.json and place.json.",
+  "agent/ has no math.txt (node/mathprobe.mjs is not ported): plan/jsmath.json holds the same V8 pow/log/log10/sin/cos bit patterns, so fdlibm.rs reads that."
+ ],
  "node": "v22.24.0",
  "v8": "12.4.254.21-node.57",
  "seed": 20261219,
@@ -99,8 +105,8 @@
    "cases": 600
   },
   "placement/scenarios.json": {
-   "bytes": 3711000,
-   "cases": 152
+   "bytes": 3719264,
+   "cases": 153
   },
   "placement/u8.json": {
    "bytes": 11065,
