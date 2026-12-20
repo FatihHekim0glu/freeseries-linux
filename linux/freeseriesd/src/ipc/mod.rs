@@ -543,6 +543,23 @@ pub fn reply(client: ClientId, rid: &Value, result: Result<Value, String>) {
     send(client, to_line(&msg));
 }
 
+/// `reply` with an answer that is already JSON text, sent as it is (main loop).
+pub fn reply_raw(
+    client: ClientId,
+    rid: &Value,
+    result: Result<Box<serde_json::value::RawValue>, String>,
+) {
+    match result {
+        Ok(raw) => {
+            let mut line = format!("{{\"id\":{},\"ok\":", rid).into_bytes();
+            line.extend_from_slice(raw.get().as_bytes());
+            line.push(b'}');
+            send(client, line);
+        }
+        Err(e) => reply(client, rid, Err(e)),
+    }
+}
+
 /// A `Responder` now owes `client` a reply (main loop): a half-closed client stays until it is sent.
 pub fn owe(client: ClientId) {
     with_server(|s| {
@@ -575,6 +592,14 @@ pub fn emit(event: &str, data: &Value) {
 /// Sends an event to one client (e.g. `log` to a `ctl` that subscribed).
 pub fn send_event(client: ClientId, event: &str, data: &Value) {
     send(client, to_line(&json!({ "event": event, "data": data })));
+}
+
+/// `send_event` with data that is already JSON text (main loop).
+pub fn send_event_raw(client: ClientId, event: &str, data: &serde_json::value::RawValue) {
+    let mut line = format!("{{\"event\":{},\"data\":", Value::from(event)).into_bytes();
+    line.extend_from_slice(data.get().as_bytes());
+    line.push(b'}');
+    send(client, line);
 }
 
 /// The connected window, if any.
