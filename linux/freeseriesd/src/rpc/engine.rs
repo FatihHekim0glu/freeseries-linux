@@ -82,6 +82,7 @@ fn with_engine(call: &Call, engine: &dyn EngineHandle) -> Result<Value, String> 
         "set_analysing" => {
             let on: bool = call.get("on")?;
             dsp.set_analysing(on);
+            crate::policy::agent::ui_analysing(false, on);
             if !on {
                 // The rings and FFT scratch were just freed: hand the pages back (§13).
                 // SAFETY: malloc_trim only returns free heap pages to the system.
