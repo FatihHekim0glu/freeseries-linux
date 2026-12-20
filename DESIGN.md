@@ -1,6 +1,6 @@
 ---
 name: FreeSeries
-description: A free, open-source Sonar alternative for Windows, drawn as a record sleeve for sound.
+description: A free, open-source Sonar alternative for Windows and Linux, drawn as a record sleeve for sound.
 colors:
   ground: "#111214"
   rail: "#0d0e10"
@@ -223,12 +223,12 @@ A hue appears on: the 10px swatch beside the channel's name (rail, toolbar title
 
 **Body Font:** Segoe UI Variable Text (with Segoe UI, system-ui)
 
-**Character:** One Windows-native face, so the app sits in the OS like a tool rather than a web page. Hierarchy comes from size and weight, never from case or tracking. `font-variant-numeric: tabular-nums` is set on the body, so every dB, Hz and Q value aligns in columns.
+**Character:** One native-feeling face on Windows and on Linux (Segoe UI is absent on Linux, so the stack falls through to `system-ui`; sizes and weights are unchanged), so the app sits in the OS like a tool rather than a web page. Hierarchy comes from size and weight, never from case or tracking. `font-variant-numeric: tabular-nums` is set on the body, so every dB, Hz and Q value aligns in columns.
 
 ### Hierarchy
 - **Display** (400, 22px): large live figures only: a mixer strip's fader level, the mic's outgoing dBFS. Never prose, never a heading.
 - **Title** (600, 15px): the toolbar page title, mixer strip plates, setup step titles.
-- **Heading** (600, 13px, Ink): page section headings ("Your Windows output", "Mic EQ"), 28px above, 10px below.
+- **Heading** (600, 13px, Ink): page section headings ("Your Windows output" on Windows, "Your system output" on Linux; "Mic EQ"), 28px above, 10px below.
 - **Body** (400, 13px, line-height 1.45): everything readable. Hints cap at 62ch.
 - **Small** (400, 12px): row subtitles, readouts, select cells, log lines, help text under the EQ, popover hints.
 - **Label** (500, 12px, Dim, sentence case): table row and column heads (Band, Type, Freq, Gain, Q, Preamp), popover group heads ("Built in", "Yours"), status heads ("Playing on"), segmented options, Mute, the "Preset" field label inside its trigger, the flat-graph state line. Axis ticks are 11px Faint.
