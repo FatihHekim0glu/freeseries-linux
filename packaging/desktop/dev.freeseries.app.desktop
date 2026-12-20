@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=FreeSeries
+GenericName=Audio Mixer and Equalizer
+Comment=Parametric EQ and virtual mixer for headsets
+Exec=freeseries
+TryExec=freeseries
+Icon=dev.freeseries.app
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=equalizer;eq;mixer;sonar;steelseries;arctis;headset;
+StartupNotify=true
+SingleMainWindow=true
+StartupWMClass=freeseries
