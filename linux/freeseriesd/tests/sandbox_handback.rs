@@ -165,7 +165,10 @@ fn wait_effective(want: &str) {
 /// `default_output` is the daemon's own snapshot: WirePlumber's change reaches it a moment after pw-dump shows it.
 fn wait_output(want: Value) {
     wait_for(
-        &format!("default_output = {want} (now {:?})", ctl("default_output", json!({}))),
+        &format!(
+            "default_output = {want} (now {:?})",
+            ctl("default_output", json!({}))
+        ),
         Duration::from_secs(8),
         || ctl("default_output", json!({})).ok().as_ref() == Some(&want),
     );
@@ -531,7 +534,10 @@ fn a_failing_mic_is_shown_and_told_once() {
     );
     assert_eq!(ok("mic_snapshot", json!({}))["running"], false);
     std::thread::sleep(Duration::from_secs(5));
-    assert!(seen.lock().unwrap().notes.is_empty(), "a hiccup says nothing");
+    assert!(
+        seen.lock().unwrap().notes.is_empty(),
+        "a hiccup says nothing"
+    );
     wait_for("Mic off", Duration::from_secs(10), || {
         !seen.lock().unwrap().notes.is_empty()
     });
@@ -545,9 +551,16 @@ fn a_failing_mic_is_shown_and_told_once() {
         assert!(last[1].starts_with("Mic off: "));
     }
     // Switched off: the line goes.
-    ok("set_mic", json!({ "from": null, "into": null, "monitor": null }));
+    ok(
+        "set_mic",
+        json!({ "from": null, "into": null, "monitor": null }),
+    );
     wait_for("the tooltip clears", Duration::from_secs(3), || {
-        seen.lock().unwrap().tooltips.last().is_some_and(|l| l.len() == 1)
+        seen.lock()
+            .unwrap()
+            .tooltips
+            .last()
+            .is_some_and(|l| l.len() == 1)
     });
     assert_eq!(seen.lock().unwrap().notes.len(), 1);
     ok("quit", json!({}));
@@ -581,7 +594,10 @@ fn a_saved_hand_back_is_taken_back_at_the_next_start() {
 /// number of tasks. (A thread of ours that woke every second would show up here, not only the main one.)
 fn switches(pid: u32, except: &[&str]) -> (u64, usize) {
     let (mut n, mut tasks) = (0, 0);
-    for t in std::fs::read_dir(format!("/proc/{pid}/task")).unwrap().flatten() {
+    for t in std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .flatten()
+    {
         let dir = t.path();
         let comm = std::fs::read_to_string(dir.join("comm")).unwrap_or_default();
         tasks += 1;
@@ -606,7 +622,11 @@ fn quiet_for(d: &Daemon, what: &str) {
     let t = Instant::now();
     std::thread::sleep(Duration::from_secs(12));
     let (b, tasks_b) = switches(pid, &except);
-    eprintln!("{what}: {} context switches in {:?}, {tasks_b} threads", b - a, t.elapsed());
+    eprintln!(
+        "{what}: {} context switches in {:?}, {tasks_b} threads",
+        b - a,
+        t.elapsed()
+    );
     assert_eq!(tasks_a, tasks_b, "{what}: no thread came or went");
     assert!(
         b - a <= 3,
@@ -726,14 +746,22 @@ fn a_daemon_started_before_wireplumber_still_takes_back() {
     assert_eq!(handback()["moved_to"], HEADPHONES);
     let _ = std::fs::remove_file(socket());
 
-    let wp: u32 = std::env::var("SANDBOX_WP_PID").expect("SANDBOX_WP_PID").parse().unwrap();
+    let wp: u32 = std::env::var("SANDBOX_WP_PID")
+        .expect("SANDBOX_WP_PID")
+        .parse()
+        .unwrap();
     let st = Command::new("kill").arg(wp.to_string()).status().unwrap();
     assert!(st.success());
-    wait_for("the default metadata to go with WirePlumber", Duration::from_secs(5), || {
-        !dump().iter().any(|o| {
-            o["type"] == "PipeWire:Interface:Metadata" && o["props"]["metadata.name"] == "default"
-        })
-    });
+    wait_for(
+        "the default metadata to go with WirePlumber",
+        Duration::from_secs(5),
+        || {
+            !dump().iter().any(|o| {
+                o["type"] == "PipeWire:Interface:Metadata"
+                    && o["props"]["metadata.name"] == "default"
+            })
+        },
+    );
 
     let _d2 = start("freeseriesd2.log");
     std::thread::sleep(Duration::from_secs(2));
