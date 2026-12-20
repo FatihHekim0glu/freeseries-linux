@@ -1,0 +1,294 @@
+// The app shell, laid out as App.tsx does: 208 px sidebar (brand, channel codes, nav, status), 56 px toolbar
+// with the page title, page-specific header controls and the window buttons, then the page.
+// Pages are separate components in ui/pages/*.slint; `if` creates a page only while it is shown, so a hidden
+// page costs no memory and its Rust module (src/pages/*.rs) can stop its streams on the page change.
+import { Theme, Swatch, StatusDot, Toast, Cap } from "theme.slint";
+import { Shell, Titles, NavItem } from "shell.slint";
+import { EqPage, EqHeader, EqState } from "pages/eq.slint";
+import { PresetPicker, PresetsState } from "pages/presets.slint";
+import { MixerPage, MixerState } from "pages/mixer.slint";
+import { DevicesPage, SetupPage, DevicesState } from "pages/devices.slint";
+import { MicPage, MicHeader, MicState } from "pages/mic.slint";
+import { HeadsetPage, HeadsetState } from "pages/headset.slint";
+import { ComparePage, CompareState } from "pages/compare.slint";
+import { EarTestPage, EarTestState } from "pages/eartest.slint";
+import { SettingsPage, LogPage, SettingsState } from "pages/settings.slint";
+
+// Globals Rust reaches through app.global::<..>(): the shell's own and one per page package.
+export { Shell, Theme, EqState, PresetsState, MixerState, DevicesState, MicState, HeadsetState, CompareState, EarTestState, SettingsState }
+
+component NavButton inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    in property <color> swatch: transparent;
+    in property <bool> current;
+    callback clicked();
+    height: Theme.nav-h;
+    border-radius: Theme.r-control;
+    background: root.current ? Theme.raise : ta.has-hover ? Theme.surface : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    animate background { duration: Theme.t-fast; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        if root.swatch != transparent: Swatch { channel: root.swatch; y: (parent.height - self.height) / 2; }
+        Text {
+            text: root.label;
+            font-size: Theme.fs-body;
+            color: root.current || ta.has-hover ? Theme.ink : Theme.dim;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.detail;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: Theme.fs-note;
+            color: Theme.faint;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component StatusButton inherits Rectangle {
+    in property <string> state;
+    in property <string> head;
+    in property <string> line;
+    in property <string> small;
+    in property <bool> alert: false;
+    callback clicked();
+    min-height: col.preferred-height + 24px;
+    accessible-role: button;
+    accessible-label: root.head + " " + root.line;
+    Rectangle { y: 0px; height: 1px; background: Theme.line; }
+    col := VerticalLayout {
+        padding: 12px;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 8px;
+            StatusDot { state: root.state; y: (parent.height - self.height) / 2; }
+            Cap { text: root.head; }
+        }
+        if root.line != "": Text {
+            text: root.line;
+            font-size: Theme.fs-body;
+            font-weight: 500;
+            color: Theme.ink;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 38px;
+        }
+        if root.small != "": Text {
+            text: root.small;
+            font-size: Theme.fs-note;
+            color: root.alert ? Theme.amber : Theme.dim;
+            overflow: elide;
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component WinButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> close: false;
+    callback clicked();
+    width: 46px;
+    background: ta.has-hover ? (root.close ? Theme.close-hover : Theme.raise) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    Path {
+        x: (parent.width - 10px) / 2;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.glyph;
+        fill: transparent;
+        stroke: ta.has-hover ? #ffffff : Theme.dim;
+        stroke-width: 1px;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component AppWindow inherits Window {
+    title: "FreeSeries";
+    no-frame: true;
+    resize-border-width: 6px;
+    background: Theme.ground;
+    preferred-width: 1040px;
+    preferred-height: 700px;
+    min-width: 860px;
+    min-height: 600px;
+    default-font-size: Theme.fs-body;
+    // Everything else the shell needs from Rust is in the Shell global (shell.slint).
+
+    HorizontalLayout {
+        // ---- sidebar ----
+        Rectangle {
+            width: Theme.sidebar-w;
+            background: Theme.rail;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+            VerticalLayout {
+                padding-bottom: 18px;
+                // brand (drag region)
+                Rectangle {
+                    height: 42px;
+                    Text {
+                        x: 22px;
+                        y: parent.height - self.height;
+                        text: "FreeSeries";
+                        font-size: 14px;
+                        font-weight: 650;
+                        color: Theme.ink;
+                    }
+                    if Shell.dev: Rectangle {
+                        x: 22px + 82px;
+                        y: parent.height - 18px;
+                        width: 30px;
+                        height: 17px;
+                        border-radius: Theme.r-tag;
+                        background: Theme.amber-wash;
+                        Text { text: "dev"; font-size: Theme.fs-note; font-weight: 600; color: Theme.amber; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Shell.win-drag(); } } }
+                }
+                // channel colour codes (drag region)
+                Rectangle {
+                    height: 33px;
+                    HorizontalLayout {
+                        padding-left: 22px;
+                        padding-top: 10px;
+                        spacing: 3px;
+                        alignment: start;
+                        if Shell.channels.length == 0: Rectangle { width: 18px; height: 5px; border-radius: 3px; background: Theme.game; }
+                        for c in Shell.channels: Rectangle { width: 18px; height: 5px; border-radius: 3px; background: c.color; }
+                    }
+                    TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Shell.win-drag(); } } }
+                }
+                // primary navigation
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: nav1.preferred-height;
+                    nav1 := VerticalLayout {
+                        spacing: 2px;
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        alignment: start;
+                        NavButton { label: "Mixer"; current: Shell.page == "mixer"; clicked => { Shell.navigate("mixer", ""); } }
+                        for c in Shell.channels: NavButton {
+                            label: c.label;
+                            detail: c.detail;
+                            swatch: c.color;
+                            current: Shell.page == "channel" && Shell.channel == c.key;
+                            clicked => { Shell.navigate("channel", c.key); }
+                        }
+                        NavButton {
+                            label: "Mic";
+                            detail: Shell.mic-detail;
+                            swatch: Theme.mic;
+                            current: Shell.page == "mic";
+                            clicked => { Shell.navigate("mic", ""); }
+                        }
+                        Rectangle { height: 21px; Rectangle { x: 12px; y: 10px; width: parent.width - 24px; height: 1px; background: Theme.line; } }
+                        NavButton { label: "Devices"; current: Shell.page == "devices" || Shell.page == "ear"; clicked => { Shell.navigate("devices", ""); } }
+                        if Shell.has-plugins: NavButton { label: "Plugins"; current: Shell.page == "plugins"; clicked => { Shell.navigate("plugins", ""); } }
+                    }
+                }
+                // secondary
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-bottom: 10px;
+                    NavButton { label: "Settings"; current: Shell.page == "settings" || Shell.page == "log"; clicked => { Shell.navigate("settings", ""); } }
+                }
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    StatusButton {
+                        state: Shell.status-state;
+                        head: Shell.status-head;
+                        line: Shell.status-line;
+                        small: Shell.status-battery;
+                        clicked => { Shell.navigate("devices", ""); }
+                    }
+                    if Shell.mic-alert != "": StatusButton {
+                        state: "reconnecting";
+                        head: "Mic off";
+                        small: Shell.mic-alert;
+                        alert: true;
+                        clicked => { Shell.navigate("mic", ""); }
+                    }
+                }
+            }
+        }
+
+        // ---- main ----
+        VerticalLayout {
+            horizontal-stretch: 1;
+            // toolbar (drag region)
+            Rectangle {
+                height: Theme.toolbar-h;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+                TouchArea {
+                    pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Shell.win-drag(); } }
+                    double-clicked => { Shell.win-toggle-maximize(); }
+                }
+                HorizontalLayout {
+                    padding-left: Theme.sp-xxl;
+                    spacing: Theme.sp-md;
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 10px;
+                        alignment: start;
+                        if Shell.page == "channel": Swatch { channel: Theme.channel-color(Shell.channel); y: (parent.height - self.height) / 2; }
+                        Text {
+                            text: Shell.page == "channel" ? Shell.channel-label : Titles.of(Shell.page);
+                            font-size: Theme.fs-title;
+                            font-weight: 600;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    if Shell.page == "channel": PresetPicker { }
+                    if Shell.page == "channel": EqHeader { }
+                    if Shell.page == "mic": MicHeader { }
+                    HorizontalLayout {
+                        WinButton { glyph: "M1 5 L9 5"; label: "Minimize"; clicked => { Shell.win-minimize(); } }
+                        WinButton { glyph: "M1.5 1.5 L8.5 1.5 L8.5 8.5 L1.5 8.5 Z"; label: "Maximize"; clicked => { Shell.win-toggle-maximize(); } }
+                        WinButton { glyph: "M1.5 1.5 L8.5 8.5 M8.5 1.5 L1.5 8.5"; label: "Close"; close: true; clicked => { Shell.win-close(); } }
+                    }
+                }
+            }
+            // page
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                if Shell.page == "mixer": MixerPage { }
+                if Shell.page == "channel" && !Shell.comparing: EqPage { }
+                if Shell.page == "channel" && Shell.comparing: ComparePage { }
+                if Shell.page == "devices": DevicesPage { }
+                if Shell.page == "setup": SetupPage { }
+                if Shell.page == "ear": EarTestPage { }
+                if Shell.page == "mic": MicPage { }
+                if Shell.page == "plugins": HeadsetPage { }
+                if Shell.page == "settings": SettingsPage { }
+                if Shell.page == "log": LogPage { }
+            }
+        }
+    }
+
+    // toast, above everything
+    Toast {
+        y: root.height - self.height - 24px;
+        x: (root.width - self.width) / 2;
+        text: Shell.toast;
+        shown: Shell.toast-shown;
+        dismissed => { Shell.toast-dismiss(); }
+    }
+}

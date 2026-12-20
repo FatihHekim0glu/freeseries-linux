@@ -1,0 +1,15 @@
+// Package page "eq": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/eq.rs fills in (app.global::<EqState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global EqState {
+    // in property <...> and callback ... for this page
+}
+
+export component EqPage inherits Rectangle {
+    PageStub { title: "Equalizer"; }
+}
+export component EqHeader inherits Rectangle {
+    // Toolbar content of the channel page (EQ on / Bypass, Headroom / Loud). Placed in the header by app.slint.
+    width: 0px;
+}

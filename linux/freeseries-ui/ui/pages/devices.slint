@@ -1,0 +1,15 @@
+// Package page "devices": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/devices.rs fills in (app.global::<DevicesState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global DevicesState {
+    // in property <...> and callback ... for this page
+}
+
+export component DevicesPage inherits Rectangle {
+    PageStub { title: "Devices"; }
+}
+// The first-run page (App.tsx Setup, view "setup") lives here too.
+export component SetupPage inherits Rectangle {
+    PageStub { title: "Set up FreeSeries"; }
+}

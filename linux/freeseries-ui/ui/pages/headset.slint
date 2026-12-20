@@ -1,0 +1,12 @@
+// Package page "headset": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/headset.rs fills in (app.global::<HeadsetState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global HeadsetState {
+    // in property <...> and callback ... for this page
+}
+
+export component HeadsetPage inherits Rectangle {
+    PageStub { title: "Plugins"; }
+}
+

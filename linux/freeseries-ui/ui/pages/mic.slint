@@ -1,0 +1,15 @@
+// Package page "mic": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/mic.rs fills in (app.global::<MicState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global MicState {
+    // in property <...> and callback ... for this page
+}
+
+export component MicPage inherits Rectangle {
+    PageStub { title: "Mic"; }
+}
+export component MicHeader inherits Rectangle {
+    // Toolbar content of the mic page (the "Live in FreeSeries Mic" switch).
+    width: 0px;
+}

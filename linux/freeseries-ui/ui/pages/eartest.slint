@@ -1,0 +1,12 @@
+// Package page "eartest": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/eartest.rs fills in (app.global::<EarTestState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global EarTestState {
+    // in property <...> and callback ... for this page
+}
+
+export component EarTestPage inherits Rectangle {
+    PageStub { title: "Ear test"; }
+}
+
