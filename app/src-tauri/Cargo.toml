@@ -18,10 +18,23 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Linux: the thin client (plan 11.2). No tray-icon, no plugins: the daemon owns tray, hotkeys, notifications.
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri = { version = "2", features = [] }
+# Named only to reach WebKitSettings and GtkWindow::set_startup_id; both are already transitive through
+# wry. The webkit2gtk major must always equal wry's (webkit2gtk-sys has `links`), so keep "2" with the
+# locked tauri 2.11.x.
+webkit2gtk = "2"
+gtk = "0.18"
+# Named only to cap the async runtime at one worker.
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
 freeseries = { path = "../.." }
 tauri-plugin-log = "2"
 log = "0.4.34"
@@ -29,6 +42,9 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 
+[features]
+# tauri 2.11 embeds no assets when devUrl is set, unless this feature is on. Release builds use it.
+custom-protocol = ["tauri/custom-protocol"]
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

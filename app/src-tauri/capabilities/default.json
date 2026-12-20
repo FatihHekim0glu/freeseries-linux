@@ -15,5 +15,8 @@
     "log:default",
     "core:window:allow-hide",
     "core:window:allow-show"
+  ],
+  "platforms": [
+    "windows"
   ]
 }

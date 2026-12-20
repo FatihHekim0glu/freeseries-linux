@@ -1,3 +1,4 @@
+#![cfg(windows)]
 mod agent;
 mod autostart;
 mod failing;
