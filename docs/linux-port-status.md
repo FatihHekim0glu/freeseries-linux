@@ -608,3 +608,79 @@ DSP CPU is unchanged, because the arithmetic is the same and the golden tests pr
   - `Settings::set_analysing` allocates or frees 32 KiB, so call it from the main loop only.
 - **WP00 and WP29 (toolchain):** the root `cargo test --lib` needs Rust ≥ 1.88 (deviation 4). Stable satisfies this. If a pinned toolchain is ever used in `tools/ci-linux.sh`, it must be 1.88 or newer.
 - **Windows behaviour:** native.rs and mic.rs run the same arithmetic as before; the golden tests check this bit for bit. native.rs's audio thread now uses `take_changed_into`. `src/wasapi.rs` still calls the allocating `take_changed` (the wave-2 known item, unchanged).
+
+---
+
+## Wave 3: WP06 (2026-12-20)
+
+**Gate: green, with one BLOCKED item:** the Windows CI dispatch (push and the user's approval). This section covers WP06 only. The merge `f7ce02d` was integrated by a first integrator that was stopped mid-gate; this pass committed the regenerated Cargo.lock, ran the gate, fixed one test race, and recorded the result. Toolchain: cargo, rustc and clippy 1.100.1.
+
+### What landed
+
+- **Workspace.** The root `Cargo.toml` gains `[workspace]` (member `linux/freeseriesd`, `default-members = "."`, `exclude = ["app/src-tauri"]`) and `[profile.dist]`. "." is deliberately not listed in `members`: cargo then treats every path below it as an explicit member and ignores `exclude`, which broke `cargo metadata` in app/src-tauri. `Cargo.lock` is committed (`9c2a4b4`): +475 lines for the daemon's dependencies; `cargo metadata --locked` and `cargo build --locked` accept it.
+- **Daemon skeleton** (`linux/freeseriesd`, Linux only; other systems get a stub main). One main thread on the PipeWire main loop, iterated by hand so iteration hooks choose the timeout (no periodic wakeup); `Main` posts jobs from other threads through an eventfd; exit paths Quit, SessionEnd (SIGTERM, SIGINT, SIGHUP) and PipeWireGone (exit 75), with staged exit hooks (`ExitStage`) and a final `core.sync` flush so exit-hook metadata writes reach the server; signals blocked before any thread; `mallopt(M_ARENA_MAX, 1)`; `sd_notify` without libsystemd.
+- **pw/**: connect with retries for 10 s, `cpu.zero.denormals`, the registry snapshot (`Arc<Mutex<Snapshot>>`) of sinks, playback streams and devices, default and settings metadata, `outputs()` per §6.3 (`pw:<node.name>`, channels from non-monitor playback ports, role, USB ids only for `device.bus=usb`), Level 1 spatial detection (§6.7).
+- **ipc/**: the 0700/0600 socket with SO_PEERCRED, newline JSON up to 1 MiB, non-blocking clients, 32 clients at most, accept errors (EMFILE) pause the listener and are logged once; coalesced `devices`/`apps` events; the blocking `ctl` client (exit 3 when the daemon is not running).
+- **rpc/**: `hello` (one UI, `raise`), `quit`, `Call::arg` (Tauri camelCase keys only, no snake_case alias), deferred `Responder`, `owns()` from the policy OWNED flags; `rpc/engine.rs` holds a placeholder `list_outputs` until WP09.
+- **Every other module is a stub** naming its owner (`//! owned by WPxx`), declared up front in lib.rs, pw/mod.rs, rpc/mod.rs, dbus/mod.rs and policy/mod.rs; all crate dependencies are declared. Interfaces are traits in lib.rs: `DesktopSink`, `UiBus`, `EngineHandle` (implemented for `freeseries::engine::Engine`).
+- **Fixtures** (scrubbed per risk 14): `pw-dump-sandbox.json`, `pw-dump-live.json`, `pw-dump-bluetooth.json` (90 KB in all). Tests: `tests/registry.rs` (11), 22 lib unit tests, `tests/sandbox_daemon.rs` (5, ignored, sandbox only).
+
+### Gate results on the merged tree (`7ea9ca0`, after the Cargo.lock commit `9c2a4b4`)
+
+| Check | Result | Evidence |
+|---|---|---|
+| `cargo metadata --locked` and `cargo build --locked --workspace` | PASS | rc 0 with the regenerated lock. |
+| `cargo build --release --locked --lib --bins` and `-p freeseriesd` | PASS | rc 0. |
+| `cargo test --release --locked --lib` (root) | PASS | 46 passed. It runs only the root package. |
+| `cargo test --release --locked -p freeseriesd` | PASS | lib 22 passed, registry 11 passed, sandbox_daemon 5 ignored (run below). |
+| `cargo clippy --release --locked -p freeseriesd --all-targets` | PASS | 0 warnings from freeseriesd; the only output is the 2 upstream `collapsible_if` warnings of the root lib (engine.rs:475/485), unchanged. |
+| Windows guard: `cargo check --release --locked --lib --target x86_64-pc-windows-gnu` | PASS | rc 0; `--lib --bins --tests` also rc 0. |
+| `git diff master -- examples/ app/src-tauri/tauri.conf.json .github/workflows/build.yml` | PASS | 0 lines. |
+| `cargo metadata --locked` in app/src-tauri | PASS | rc 0. |
+| `cargo tree -e normal --depth 1` (root) | PASS | still `log`, `nnnoiseless`, `serde`. |
+| Sandbox: `ctl list_outputs` | PASS | lists `pw:test.speakers` and `pw:test.headphones` ("Arctis Nova Pro Wireless"), 2 channels, 48000 Hz, spatial false. |
+| Sandbox: SIGTERM exits 0 within 1 s | PASS | `lists_outputs_and_ends_on_sigterm`, `many_clients_neither_spin_nor_flood`, and a manual run (exit 0). |
+| Sandbox: killing pipewire gives exit 75 | PASS | `pipewire_gone_exits_75` (also the 10 s give-up). |
+| Sandbox: `quit_from_ctl_exits_zero`, `quit_flushes_the_exit_hooks_writes` | PASS | each run in its own sandbox. |
+| Windows CI dispatch | **BLOCKED** | `gh workflow run build.yml --ref linux-port` needs a push and the user's approval. Nothing was pushed. |
+
+Not run: `cargo test --workspace` in debug fails to build the root crate's Windows-only examples on Linux (`cpal`, `windows`, `wasapi` unresolved). This is how master already behaves; use `--lib` for the root and `-p freeseriesd` for the daemon.
+
+### Fix made by the integrator
+
+`many_clients_neither_spin_nor_flood` failed deterministically with 2 "accept failed" lines instead of 1. Cause: `start()`'s probe client hangs up, and the daemon reaps it one iteration later, which resets the log-once flag and resumes the listener, so a second failure line lands inside the burst. The daemon behaves as designed; the test now sleeps 300 ms after `start()`. After it, 3 of 3 runs pass.
+
+### Measurements (daemon, sandbox, release build, 12 s idle window after 3 s)
+
+| Metric | Measured | §13 / WP06 limit |
+|---|---|---|
+| RSS | 6096 kB | ≤ 10240 kB (WP06 acceptance), S0 ≤ 12 MB |
+| PSS | 1761 kB | ≤ 5 MB |
+| Private_Dirty | 732 kB | ≤ 3 MB |
+| RssShmem | 0 kB | |
+| Threads | 1 | ≤ 4 |
+| Main-thread voluntary context switches in 12 s | 0 | ≤ 1 per 10 s |
+
+`tools/budget.sh --check` passed all five checks. The release binary is 1.3 MB and links libpipewire-0.3, libgcc_s and libc only (libdbus-1 arrives with WP14). These are S0 numbers for the skeleton with no nodes, no engine, no D-Bus and no HID, so they only show the floor; the budgets must be re-measured by WP09 (S1), WP12 (S2) and WP26.
+
+### Deviations from the plan
+
+1. **`"."` is not in `[workspace] members`** (it is a member implicitly), as explained above.
+2. **`quit` is a UI-socket command that §11.1 does not list** (recorded in rpc/mod.rs); the `ctl` client exits 3 when the daemon is not running, and 1 stays the daemon's own error.
+3. **Client cap of 32 and the EMFILE pause** are hardening added in review; they are not in the plan.
+4. **Cargo.lock is not part of the work package**; the integrator regenerates it (done).
+
+### BLOCKED items (user action needed)
+
+- **Windows CI dispatch**, still pending from waves 1 to 3; it now also covers the workspace change in the root Cargo.toml. Needs the user's approval to push.
+
+### What later work packages must know
+
+- **Sandbox tests need one sandbox per test.** `pipewire_gone_exits_75` kills the sandbox's pipewire, so run the ignored tests one at a time: `tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_daemon -- --ignored --exact <name>`. A single `-- --ignored --test-threads=1` run reports the later tests as failed.
+- **Root tests:** `cargo test --lib` (or `--release --lib`) at the root, and `-p freeseriesd` for the daemon; plain `cargo test` or `--workspace` also builds Windows-only examples and fails on Linux.
+- **Never edit the daemon's Cargo.toml or module lists;** ask the integrator for a dependency (§18).
+- **Exit hooks:** put writes to PipeWire in `ExitStage::Apps` or `::Defaults`; they are flushed with a final `core.sync` (1.5 s patience, skipped after PipeWireGone).
+- **RPC arguments:** the UI sends camelCase keys and only those count; handlers ask `Call::arg("after_eq")` with the Rust name.
+- **Handlers:** return `Handled::NotMine` for foreign commands; the placeholder `list_outputs` in rpc/engine.rs is WP09's to replace.
+- **The 10 s PipeWire connect retry** treats a stop signal as a session end (exit 0), not exit 75.
+- **Fixtures** in `tests/fixtures/` are scrubbed; scrub any new pw-dump the same way (risk 14).
