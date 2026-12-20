@@ -132,11 +132,15 @@ impl Daemon {
 /// Two adjacent free ports, picked once per test process (installed = base, dev = base + 1).
 fn agent_base() -> u16 {
     static BASE: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
-    *BASE.get_or_init(|| loop {
-        let a = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let p = a.local_addr().unwrap().port();
-        if (1024..65535).contains(&p) && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok() {
-            return p;
+    *BASE.get_or_init(|| {
+        loop {
+            let a = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let p = a.local_addr().unwrap().port();
+            if (1024..65535).contains(&p)
+                && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok()
+            {
+                return p;
+            }
         }
     })
 }
