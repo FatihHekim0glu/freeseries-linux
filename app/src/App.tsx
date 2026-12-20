@@ -161,7 +161,8 @@ export default function App(p: {
 
   // The daemon runs the hotkeys / the agent endpoint: what the desktop bound, what the endpoint did.
   useEffect(() => {
-    if (!daemon("hotkeys") || !p.hotkeys.state) return;
+    // On Linux whenever the API exists (the daemon binds through the portal in both stages).
+    if (!p.hotkeys.state) return;
     const apply = (state: HotkeyState | null) => state && (setHotkeyState(state), setRefused(state.refused ?? []));
     p.hotkeys.state().then(apply, () => {});
     const stop = p.hotkeys.onState?.(apply);
@@ -818,7 +819,7 @@ export default function App(p: {
             problems={entries.filter((e) => e.level !== "info").length}
             hotkeys={hotkeysOn}
             refusedHotkeys={refused}
-            boundHotkeys={daemon("hotkeys") ? hotkeyState : undefined}
+            boundHotkeys={p.hotkeys.state ? hotkeyState ?? undefined : undefined}
             onHotkeys={setHotkeysOn}
             agent={{ on: agentOn, url: agentUrl, token: agentToken, error: agentError }}
             onAgent={(on) => {

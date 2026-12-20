@@ -1746,7 +1746,10 @@ export function Plugins(p: {
       {p.access === "noPermission" && (
         <p className="notice">FreeSeries may not open the headset: the udev rule that grants access is missing. Reinstall the freeseries package, then unplug and plug the headset in again.</p>
       )}
-      {(p.access === "readOnly" || p.access === "monitor") && (
+      {p.access === "monitor" && (
+        <p className="notice">This development build only listens to the headset; the installed FreeSeries drives it.</p>
+      )}
+      {p.access === "readOnly" && (
         <>
           <p className="notice">Arctis Sound Manager holds the headset, so FreeSeries can only watch it: no dial, display or settings from here.</p>
           {p.onTakeOver && (
@@ -1773,7 +1776,7 @@ export function Plugins(p: {
     return (
       <div className="page">
         {access}
-        <p className="hint">Nothing FreeSeries has a plugin for is plugged in right now.</p>
+        {(p.access === "absent" || p.access === "owner" || !p.access) && <p className="hint">Nothing FreeSeries has a plugin for is plugged in right now.</p>}
       </div>
     );
   }

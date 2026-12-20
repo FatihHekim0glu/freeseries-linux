@@ -477,6 +477,14 @@ mod tests {
     }
 
     #[test]
+    fn json_keeps_the_order_of_the_page() {
+        // The settings records are ordered data; every Value between the page and the daemon must keep it.
+        let line = r#"{"b":{"volume":1,"muted":false,"presetName":"Flat"},"a":2}"#;
+        let v: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(serde_json::to_string(&v).unwrap(), line);
+    }
+
+    #[test]
     fn the_launch_page_is_taken_once() {
         *LAUNCH_PAGE.lock().unwrap() = Some("compare".into());
         assert_eq!(launch_page().as_deref(), Some("compare"));
