@@ -176,11 +176,14 @@ struct State {
     /// The start-up launch has been decided (done, or skipped because a window already exists).
     startup_done: bool,
     startup_deadline: Option<Instant>,
+    /// A click (activation token, page) that found a surviving UI unit not yet connected: it is delivered
+    /// as a `raise` once that window says hello.
+    pending_raise: Option<(Option<String>, Option<String>)>,
     _sigchld: Option<SignalSource<'static>>,
 }
 
 thread_local! {
-    static STATE: RefCell<State> = const { RefCell::new(State { launches: 0, children: Vec::new(), started: false, early_verdict: None, startup_done: false, startup_deadline: None, _sigchld: None }) };
+    static STATE: RefCell<State> = const { RefCell::new(State { launches: 0, children: Vec::new(), started: false, early_verdict: None, startup_done: false, startup_deadline: None, pending_raise: None, _sigchld: None }) };
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
@@ -278,12 +281,57 @@ fn launch_at_start(hidden: bool) {
 
 /// Opens the window, or raises it when it is already open. `token` is the XDG activation token of the
 /// click that asked (KDE gives it to the tray just before `Activate`).
+///
+/// No window connected is not "no window": a UI unit that outlived the previous daemon (or one this daemon
+/// started a moment ago) is still reconnecting with backoff, and a second window would only be told
+/// "already open". So the click asks systemd for such a unit first, at click time (the start-up check in
+/// `launch_at_start` is long past): found, the click is kept and becomes a `raise` as soon as that window
+/// says hello (`window_connected`); none, the window starts. Without systemd there is no unit to find (a
+/// fallback UI dies with the daemon), so it starts at once.
 pub fn open(page: Option<&str>, token: Option<String>) {
     if cx().ui.present() {
         crate::ipc::emit("raise", &json!({ "token": token, "page": page }));
         return;
     }
-    launch(page, token, false);
+    if conn().is_none() {
+        return launch(page, token, false);
+    }
+    let page = page.map(str::to_string);
+    let pattern = format!("{}@*.service", unit_prefix(cx().instance));
+    systemd::call(
+        systemd::list_units_by_patterns(&["active", "activating"], &[&pattern]),
+        move |r| {
+            let Some(cx) = try_cx() else { return };
+            if cx.ui.present() {
+                // It connected while we asked.
+                crate::ipc::emit("raise", &json!({ "token": token, "page": page }));
+            } else if let Ok(units) = r.and_then(|m| systemd::parse_units(&m))
+                && !units.is_empty()
+            {
+                log::info!(
+                    "ui: {} is still reconnecting; raising it when it is up instead of starting another",
+                    units[0].name
+                );
+                with(|s| s.pending_raise = Some((token, page)));
+            } else {
+                launch(page.as_deref(), token, false);
+            }
+        },
+    );
+}
+
+/// A window has said hello: a click that waited for it (`open`) raises it now, one iteration later so the
+/// reply to its `hello` is on the wire first.
+pub fn window_connected() {
+    if with(|s| s.pending_raise.is_none()) {
+        return;
+    }
+    let Some(cx) = try_cx() else { return };
+    cx.main.post(|| {
+        if let Some((token, page)) = with(|s| s.pending_raise.take()) {
+            crate::ipc::emit("raise", &json!({ "token": token, "page": page }));
+        }
+    });
 }
 
 /// Starts the UI process: a transient unit, or `posix_spawn` when systemd is not reachable.
