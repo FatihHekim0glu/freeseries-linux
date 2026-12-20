@@ -17,6 +17,7 @@
 //!   (pre-work verifier check V3).
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -28,7 +29,7 @@ use crate::pw::defaults::PwDefaults;
 use crate::pw::metadata::{Change, Which};
 use crate::pw::registry::{ID_PREFIX, Kind, lock};
 use crate::shared::failing::{Failing, HICCUP};
-use crate::shared::handback::{FileStore, Handback};
+use crate::shared::handback::{Handback, Saved, Store as SavedStore};
 
 /// What the tray's tooltip starts with (the Windows shell uses the package name).
 const NAME: &str = "FreeSeries";
@@ -156,7 +157,26 @@ impl Tracker {
     }
 }
 
-type Store = Handback<PwDefaults, FileStore>;
+type Store = Handback<PwDefaults, AtomicStore>;
+
+/// `handback.json` through `paths::write_atomic` (0600, fsync, rename): a crash while writing leaves the
+/// old file, never a torn one. The shared `FileStore` writes in place.
+struct AtomicStore(PathBuf);
+
+impl SavedStore for AtomicStore {
+    fn load(&self) -> Saved {
+        std::fs::read_to_string(&self.0)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+    fn save(&self, saved: &Saved) {
+        let text = serde_json::to_string(saved).unwrap_or_default();
+        if let Err(e) = crate::paths::write_atomic(&self.0, text.as_bytes()) {
+            log::warn!("couldn't remember where the default output belongs: {e}");
+        }
+    }
+}
 
 /// The impure part: the tracker, what the engine said last, and the handles it acts through.
 struct Follower {
@@ -274,7 +294,7 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         status: RefCell::new(Status::Stopped),
         handback: Handback {
             defaults: PwDefaults::new(),
-            store: FileStore(cx.paths.handback()),
+            store: AtomicStore(cx.paths.handback()),
         },
         tooltip: RefCell::new(vec![NAME.to_string()]),
         busy: Cell::new(false),
