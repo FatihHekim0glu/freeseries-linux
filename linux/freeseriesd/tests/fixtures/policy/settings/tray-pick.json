@@ -1,0 +1,107 @@
+[
+ {
+  "id": "bypass",
+  "pick": [
+   "bypass",
+   ""
+  ]
+ },
+ {
+  "id": "mic",
+  "pick": [
+   "mic",
+   ""
+  ]
+ },
+ {
+  "id": "running",
+  "pick": [
+   "running",
+   ""
+  ]
+ },
+ {
+  "id": "output:pw:a",
+  "pick": [
+   "output",
+   "pw:a"
+  ]
+ },
+ {
+  "id": "output:wasapi:{x}:{y}",
+  "pick": [
+   "output",
+   "wasapi:{x}:{y}"
+  ]
+ },
+ {
+  "id": "sound:Footsteps",
+  "pick": [
+   "sound",
+   "Footsteps"
+  ]
+ },
+ {
+  "id": "sound:",
+  "pick": [
+   "sound",
+   ""
+  ]
+ },
+ {
+  "id": "output:",
+  "pick": [
+   "output",
+   ""
+  ]
+ },
+ {
+  "id": "output",
+  "pick": [
+   "output",
+   ""
+  ]
+ },
+ {
+  "id": "",
+  "pick": [
+   "",
+   ""
+  ]
+ },
+ {
+  "id": ":",
+  "pick": [
+   "",
+   ""
+  ]
+ },
+ {
+  "id": ":x",
+  "pick": [
+   "",
+   "x"
+  ]
+ },
+ {
+  "id": "a:b:c:d",
+  "pick": [
+   "a",
+   "b:c:d"
+  ]
+ },
+ {
+  "id": "sound:Foo (edited)",
+  "pick": [
+   "sound",
+   "Foo (edited)"
+  ]
+ },
+ {
+  "id": "sound:日本:語",
+  "pick": [
+   "sound",
+   "日本:語"
+  ]
+ }
+]

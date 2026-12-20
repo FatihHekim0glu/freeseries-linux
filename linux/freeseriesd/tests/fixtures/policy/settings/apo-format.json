@@ -1,0 +1,1998 @@
+[
+ {
+  "preset": {
+   "preampDb": 0,
+   "bands": []
+  },
+  "text": "Preamp: 0.0 dB\n"
+ },
+ {
+  "preset": {
+   "preampDb": -4.7,
+   "bands": []
+  },
+  "text": "Preamp: -4.7 dB\n"
+ },
+ {
+  "preset": {
+   "preampDb": -4.7,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 110,
+     "gainDb": -4,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 250,
+     "gainDb": -2,
+     "q": 1
+    },
+    {
+     "kind": "peak",
+     "fc": 2500,
+     "gainDb": 4,
+     "q": 1.2
+    },
+    {
+     "kind": "peak",
+     "fc": 4500,
+     "gainDb": 3,
+     "q": 1.5
+    },
+    {
+     "kind": "highShelf",
+     "fc": 9000,
+     "gainDb": 1.5,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -4.7 dB\nFilter 1: ON LSC Fc 110 Hz Gain -4.0 dB Q 0.71\nFilter 2: ON PK Fc 250 Hz Gain -2.0 dB Q 1.00\nFilter 3: ON PK Fc 2500 Hz Gain 4.0 dB Q 1.20\nFilter 4: ON PK Fc 4500 Hz Gain 3.0 dB Q 1.50\nFilter 5: ON HSC Fc 9000 Hz Gain 1.5 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -6,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 90,
+     "gainDb": 6,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 250,
+     "gainDb": -1.5,
+     "q": 1
+    }
+   ]
+  },
+  "text": "Preamp: -6.0 dB\nFilter 1: ON LSC Fc 90 Hz Gain 6.0 dB Q 0.71\nFilter 2: ON PK Fc 250 Hz Gain -1.5 dB Q 1.00\n"
+ },
+ {
+  "preset": {
+   "preampDb": -3.5,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 120,
+     "gainDb": -3,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 300,
+     "gainDb": -2,
+     "q": 1
+    },
+    {
+     "kind": "peak",
+     "fc": 3000,
+     "gainDb": 3.5,
+     "q": 1
+    },
+    {
+     "kind": "highShelf",
+     "fc": 8000,
+     "gainDb": 1,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -3.5 dB\nFilter 1: ON LSC Fc 120 Hz Gain -3.0 dB Q 0.71\nFilter 2: ON PK Fc 300 Hz Gain -2.0 dB Q 1.00\nFilter 3: ON PK Fc 3000 Hz Gain 3.5 dB Q 1.00\nFilter 4: ON HSC Fc 8000 Hz Gain 1.0 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -4,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 80,
+     "gainDb": 4,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 1000,
+     "gainDb": -1,
+     "q": 0.8
+    },
+    {
+     "kind": "highShelf",
+     "fc": 8000,
+     "gainDb": 3,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -4.0 dB\nFilter 1: ON LSC Fc 80 Hz Gain 4.0 dB Q 0.71\nFilter 2: ON PK Fc 1000 Hz Gain -1.0 dB Q 0.80\nFilter 3: ON HSC Fc 8000 Hz Gain 3.0 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -4.5,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 31,
+     "gainDb": 2.2,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 62,
+     "gainDb": 4.5,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 125,
+     "gainDb": -2,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 250,
+     "gainDb": -2.2,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 500,
+     "gainDb": -0.6,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 1000,
+     "gainDb": -0.3,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 2000,
+     "gainDb": 2.5,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 4000,
+     "gainDb": 0.1,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 8000,
+     "gainDb": 3.3,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 16000,
+     "gainDb": 1.3,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -4.5 dB\nFilter 1: ON PK Fc 31 Hz Gain 2.2 dB Q 1.41\nFilter 2: ON PK Fc 62 Hz Gain 4.5 dB Q 1.41\nFilter 3: ON PK Fc 125 Hz Gain -2.0 dB Q 1.41\nFilter 4: ON PK Fc 250 Hz Gain -2.2 dB Q 1.41\nFilter 5: ON PK Fc 500 Hz Gain -0.6 dB Q 1.41\nFilter 6: ON PK Fc 1000 Hz Gain -0.3 dB Q 1.41\nFilter 7: ON PK Fc 2000 Hz Gain 2.5 dB Q 1.41\nFilter 8: ON PK Fc 4000 Hz Gain 0.1 dB Q 1.41\nFilter 9: ON PK Fc 8000 Hz Gain 3.3 dB Q 1.41\nFilter 10: ON PK Fc 16000 Hz Gain 1.3 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -6.1,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 31,
+     "gainDb": 5,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 62,
+     "gainDb": 5.5,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 125,
+     "gainDb": -2.4,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 250,
+     "gainDb": -1.6,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 500,
+     "gainDb": -1.1,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 1000,
+     "gainDb": -0.6,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 2000,
+     "gainDb": 2.1,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 4000,
+     "gainDb": -0.3,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 8000,
+     "gainDb": 2.9,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 16000,
+     "gainDb": 1.8,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -6.1 dB\nFilter 1: ON PK Fc 31 Hz Gain 5.0 dB Q 1.41\nFilter 2: ON PK Fc 62 Hz Gain 5.5 dB Q 1.41\nFilter 3: ON PK Fc 125 Hz Gain -2.4 dB Q 1.41\nFilter 4: ON PK Fc 250 Hz Gain -1.6 dB Q 1.41\nFilter 5: ON PK Fc 500 Hz Gain -1.1 dB Q 1.41\nFilter 6: ON PK Fc 1000 Hz Gain -0.6 dB Q 1.41\nFilter 7: ON PK Fc 2000 Hz Gain 2.1 dB Q 1.41\nFilter 8: ON PK Fc 4000 Hz Gain -0.3 dB Q 1.41\nFilter 9: ON PK Fc 8000 Hz Gain 2.9 dB Q 1.41\nFilter 10: ON PK Fc 16000 Hz Gain 1.8 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -0.04,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 105.5,
+     "gainDb": -0.05,
+     "q": 0.705
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 31.4999,
+     "gainDb": 0.25,
+     "q": 0.355
+    },
+    {
+     "kind": "highShelf",
+     "fc": 0.5,
+     "gainDb": 2.675,
+     "q": 1.005
+    }
+   ]
+  },
+  "text": "Preamp: -0.0 dB\nFilter 1: ON PK Fc 106 Hz Gain -0.1 dB Q 0.70\nFilter 2: ON LSC Fc 31 Hz Gain 0.3 dB Q 0.35\nFilter 3: ON HSC Fc 1 Hz Gain 2.7 dB Q 1.00\n"
+ },
+ {
+  "preset": {
+   "preampDb": 2.2,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 3941,
+     "gainDb": -4.4,
+     "q": 2.04
+    },
+    {
+     "kind": "peak",
+     "fc": 6605.5,
+     "gainDb": -7.324643801897764,
+     "q": 0.715
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 2861,
+     "gainDb": -8,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 11546.5,
+     "gainDb": 4,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: 2.2 dB\nFilter 1: ON PK Fc 3941 Hz Gain -4.4 dB Q 2.04\nFilter 2: ON PK Fc 6606 Hz Gain -7.3 dB Q 0.71\nFilter 3: ON LSC Fc 2861 Hz Gain -8.0 dB Q 1.41\nFilter 4: ON PK Fc 11547 Hz Gain 4.0 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": 5.7,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 15730,
+     "gainDb": -10.85,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 5441,
+     "gainDb": -10.2,
+     "q": 1.15
+    },
+    {
+     "kind": "highShelf",
+     "fc": 13548,
+     "gainDb": -10.148319572210312,
+     "q": 2.991957711055875
+    },
+    {
+     "kind": "peak",
+     "fc": 13623.693461045623,
+     "gainDb": -5.65,
+     "q": 0.8620045194402337
+    },
+    {
+     "kind": "highShelf",
+     "fc": 15901,
+     "gainDb": 7.256920974701643,
+     "q": 0.91
+    },
+    {
+     "kind": "peak",
+     "fc": 6962,
+     "gainDb": -9.8,
+     "q": 1.35
+    },
+    {
+     "kind": "highShelf",
+     "fc": 12699.5,
+     "gainDb": -8.5,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: 5.7 dB\nFilter 1: ON HSC Fc 15730 Hz Gain -10.8 dB Q 0.71\nFilter 2: ON HSC Fc 5441 Hz Gain -10.2 dB Q 1.15\nFilter 3: ON HSC Fc 13548 Hz Gain -10.1 dB Q 2.99\nFilter 4: ON PK Fc 13624 Hz Gain -5.7 dB Q 0.86\nFilter 5: ON HSC Fc 15901 Hz Gain 7.3 dB Q 0.91\nFilter 6: ON PK Fc 6962 Hz Gain -9.8 dB Q 1.35\nFilter 7: ON HSC Fc 12700 Hz Gain -8.5 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": 1.6,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 2150.5,
+     "gainDb": 6.75,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 15201.5,
+     "gainDb": -11.7,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 12843,
+     "gainDb": 1.1,
+     "q": 4.82
+    },
+    {
+     "kind": "peak",
+     "fc": 19689.5,
+     "gainDb": -5.09075908921659,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 7559.3770495429635,
+     "gainDb": 5.05,
+     "q": 1.425
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16595,
+     "gainDb": 3.3,
+     "q": 4.793061453383416
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 14100,
+     "gainDb": -7.6,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 17457,
+     "gainDb": -1.75,
+     "q": 1.56
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 9197,
+     "gainDb": -6.05,
+     "q": 3.235
+    }
+   ]
+  },
+  "text": "Preamp: 1.6 dB\nFilter 1: ON PK Fc 2151 Hz Gain 6.8 dB Q 0.71\nFilter 2: ON PK Fc 15202 Hz Gain -11.7 dB Q 0.71\nFilter 3: ON PK Fc 12843 Hz Gain 1.1 dB Q 4.82\nFilter 4: ON PK Fc 19690 Hz Gain -5.1 dB Q 0.71\nFilter 5: ON HSC Fc 7559 Hz Gain 5.0 dB Q 1.43\nFilter 6: ON LSC Fc 16595 Hz Gain 3.3 dB Q 4.79\nFilter 7: ON LSC Fc 14100 Hz Gain -7.6 dB Q 1.41\nFilter 8: ON PK Fc 17457 Hz Gain -1.8 dB Q 1.56\nFilter 9: ON LSC Fc 9197 Hz Gain -6.0 dB Q 3.23\n"
+ },
+ {
+  "preset": {
+   "preampDb": -10.5,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 12715,
+     "gainDb": -11.8,
+     "q": 1
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 2221,
+     "gainDb": -2.8,
+     "q": 0.813535227207467
+    },
+    {
+     "kind": "highShelf",
+     "fc": 1253,
+     "gainDb": 4.972351731732488,
+     "q": 0.595
+    },
+    {
+     "kind": "highShelf",
+     "fc": 17424.936151579022,
+     "gainDb": 4.1,
+     "q": 3.36
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16118.5,
+     "gainDb": 8.378797933459282,
+     "q": 3.66
+    },
+    {
+     "kind": "peak",
+     "fc": 6696.601725630462,
+     "gainDb": 6.85,
+     "q": 0.8456014434341341
+    }
+   ]
+  },
+  "text": "Preamp: -10.5 dB\nFilter 1: ON HSC Fc 12715 Hz Gain -11.8 dB Q 1.00\nFilter 2: ON LSC Fc 2221 Hz Gain -2.8 dB Q 0.81\nFilter 3: ON HSC Fc 1253 Hz Gain 5.0 dB Q 0.59\nFilter 4: ON HSC Fc 17425 Hz Gain 4.1 dB Q 3.36\nFilter 5: ON LSC Fc 16119 Hz Gain 8.4 dB Q 3.66\nFilter 6: ON PK Fc 6697 Hz Gain 6.8 dB Q 0.85\n"
+ },
+ {
+  "preset": {
+   "preampDb": -4.9,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 171.5,
+     "gainDb": -11.1,
+     "q": 0.1
+    },
+    {
+     "kind": "peak",
+     "fc": 8368,
+     "gainDb": 6.261691220104694,
+     "q": 3.9
+    },
+    {
+     "kind": "peak",
+     "fc": 18718,
+     "gainDb": -6.439640566706657,
+     "q": 2.62
+    },
+    {
+     "kind": "highShelf",
+     "fc": 12095.47815516591,
+     "gainDb": -0.8351369686424732,
+     "q": 2.6240445161238313
+    },
+    {
+     "kind": "peak",
+     "fc": 14577.5,
+     "gainDb": 0.9,
+     "q": 1.225
+    },
+    {
+     "kind": "highShelf",
+     "fc": 7382.988837994635,
+     "gainDb": 2.7,
+     "q": 4.945721841650084
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 1405,
+     "gainDb": 9.2,
+     "q": 4.76
+    },
+    {
+     "kind": "peak",
+     "fc": 6242,
+     "gainDb": -3.8886363990604877,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 3907,
+     "gainDb": -0.6055040471255779,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 19490.5,
+     "gainDb": 4.552619352936745,
+     "q": 1.385
+    },
+    {
+     "kind": "peak",
+     "fc": 4402,
+     "gainDb": 3.5,
+     "q": 1.0199248953722417
+    }
+   ]
+  },
+  "text": "Preamp: -4.9 dB\nFilter 1: ON PK Fc 172 Hz Gain -11.1 dB Q 0.10\nFilter 2: ON PK Fc 8368 Hz Gain 6.3 dB Q 3.90\nFilter 3: ON PK Fc 18718 Hz Gain -6.4 dB Q 2.62\nFilter 4: ON HSC Fc 12095 Hz Gain -0.8 dB Q 2.62\nFilter 5: ON PK Fc 14578 Hz Gain 0.9 dB Q 1.23\nFilter 6: ON HSC Fc 7383 Hz Gain 2.7 dB Q 4.95\nFilter 7: ON LSC Fc 1405 Hz Gain 9.2 dB Q 4.76\nFilter 8: ON PK Fc 6242 Hz Gain -3.9 dB Q 0.71\nFilter 9: ON HSC Fc 3907 Hz Gain -0.6 dB Q 0.71\nFilter 10: ON HSC Fc 19491 Hz Gain 4.6 dB Q 1.39\nFilter 11: ON PK Fc 4402 Hz Gain 3.5 dB Q 1.02\n"
+ },
+ {
+  "preset": {
+   "preampDb": 5,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 16143.550767078996,
+     "gainDb": -9.25,
+     "q": 0.955
+    },
+    {
+     "kind": "highShelf",
+     "fc": 14982.799092754722,
+     "gainDb": 6.2,
+     "q": 2.69
+    },
+    {
+     "kind": "highShelf",
+     "fc": 6018.5,
+     "gainDb": -8.448036130517721,
+     "q": 2
+    },
+    {
+     "kind": "peak",
+     "fc": 19083,
+     "gainDb": 8.487924445420504,
+     "q": 0.02
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 15791.5,
+     "gainDb": 0.6353488583117723,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 9332,
+     "gainDb": 11.95,
+     "q": 3.26
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 11878.746828511357,
+     "gainDb": 3.29907432384789,
+     "q": 2.73
+    },
+    {
+     "kind": "highShelf",
+     "fc": 19897,
+     "gainDb": -1.2,
+     "q": 1.2728189886547625
+    }
+   ]
+  },
+  "text": "Preamp: 5.0 dB\nFilter 1: ON LSC Fc 16144 Hz Gain -9.3 dB Q 0.95\nFilter 2: ON HSC Fc 14983 Hz Gain 6.2 dB Q 2.69\nFilter 3: ON HSC Fc 6019 Hz Gain -8.4 dB Q 2.00\nFilter 4: ON PK Fc 19083 Hz Gain 8.5 dB Q 0.02\nFilter 5: ON LSC Fc 15792 Hz Gain 0.6 dB Q 0.71\nFilter 6: ON HSC Fc 9332 Hz Gain 11.9 dB Q 3.26\nFilter 7: ON LSC Fc 11879 Hz Gain 3.3 dB Q 2.73\nFilter 8: ON HSC Fc 19897 Hz Gain -1.2 dB Q 1.27\n"
+ },
+ {
+  "preset": {
+   "preampDb": -2.7,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 7802.5,
+     "gainDb": 10.9,
+     "q": 1.61
+    },
+    {
+     "kind": "highShelf",
+     "fc": 16041.5,
+     "gainDb": -11.834019128233194,
+     "q": 4.86
+    },
+    {
+     "kind": "highShelf",
+     "fc": 2000.2000652998686,
+     "gainDb": 4.791538640856743,
+     "q": 4.965210200753063
+    },
+    {
+     "kind": "peak",
+     "fc": 4849.188799485564,
+     "gainDb": 6.858737390488386,
+     "q": 2.695
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 346.81663054972887,
+     "gainDb": -9.670340940356255,
+     "q": 4.32
+    },
+    {
+     "kind": "highShelf",
+     "fc": 4418,
+     "gainDb": -7.55,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 4653.083478547633,
+     "gainDb": 4.804516173899174,
+     "q": 2.76
+    },
+    {
+     "kind": "peak",
+     "fc": 13593.632133193314,
+     "gainDb": -9.9,
+     "q": 0.33
+    },
+    {
+     "kind": "highShelf",
+     "fc": 11475.5,
+     "gainDb": 9.811861401423812,
+     "q": 0.905
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 15856,
+     "gainDb": -2.55,
+     "q": 0.5724100687075406
+    }
+   ]
+  },
+  "text": "Preamp: -2.7 dB\nFilter 1: ON HSC Fc 7803 Hz Gain 10.9 dB Q 1.61\nFilter 2: ON HSC Fc 16042 Hz Gain -11.8 dB Q 4.86\nFilter 3: ON HSC Fc 2000 Hz Gain 4.8 dB Q 4.97\nFilter 4: ON PK Fc 4849 Hz Gain 6.9 dB Q 2.69\nFilter 5: ON LSC Fc 347 Hz Gain -9.7 dB Q 4.32\nFilter 6: ON HSC Fc 4418 Hz Gain -7.5 dB Q 0.71\nFilter 7: ON HSC Fc 4653 Hz Gain 4.8 dB Q 2.76\nFilter 8: ON PK Fc 13594 Hz Gain -9.9 dB Q 0.33\nFilter 9: ON HSC Fc 11476 Hz Gain 9.8 dB Q 0.91\nFilter 10: ON LSC Fc 15856 Hz Gain -2.5 dB Q 0.57\n"
+ },
+ {
+  "preset": {
+   "preampDb": -3.2,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 9628.043632470071,
+     "gainDb": 5.6,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 9170.59570223093,
+     "gainDb": 2.1,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 5086,
+     "gainDb": -2.695753751322627,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -3.2 dB\nFilter 1: ON HSC Fc 9628 Hz Gain 5.6 dB Q 1.41\nFilter 2: ON PK Fc 9171 Hz Gain 2.1 dB Q 0.71\nFilter 3: ON LSC Fc 5086 Hz Gain -2.7 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": 5.3,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 1317.1991626545787,
+     "gainDb": -4.464379666373134,
+     "q": 0.33
+    },
+    {
+     "kind": "highShelf",
+     "fc": 2475.6009331718087,
+     "gainDb": 8.689965292811394,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 12691.5,
+     "gainDb": -2.55,
+     "q": 0.63
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16375,
+     "gainDb": -10.15,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 10693.5,
+     "gainDb": 7.25,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 14049.678413644433,
+     "gainDb": 11.3,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 12871.616074331105,
+     "gainDb": -9.8,
+     "q": 0.675
+    }
+   ]
+  },
+  "text": "Preamp: 5.3 dB\nFilter 1: ON HSC Fc 1317 Hz Gain -4.5 dB Q 0.33\nFilter 2: ON HSC Fc 2476 Hz Gain 8.7 dB Q 0.71\nFilter 3: ON LSC Fc 12692 Hz Gain -2.5 dB Q 0.63\nFilter 4: ON LSC Fc 16375 Hz Gain -10.2 dB Q 0.71\nFilter 5: ON LSC Fc 10694 Hz Gain 7.3 dB Q 0.71\nFilter 6: ON PK Fc 14050 Hz Gain 11.3 dB Q 1.41\nFilter 7: ON PK Fc 12872 Hz Gain -9.8 dB Q 0.68\n"
+ },
+ {
+  "preset": {
+   "preampDb": -6.6,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 1629.5,
+     "gainDb": -3.1346594374626875,
+     "q": 0.56
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 592.6973339915276,
+     "gainDb": -3.835196452215314,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 6992.77095168829,
+     "gainDb": -9.95,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 7954.5,
+     "gainDb": 8.7,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -6.6 dB\nFilter 1: ON PK Fc 1630 Hz Gain -3.1 dB Q 0.56\nFilter 2: ON LSC Fc 593 Hz Gain -3.8 dB Q 0.71\nFilter 3: ON PK Fc 6993 Hz Gain -9.9 dB Q 1.41\nFilter 4: ON HSC Fc 7955 Hz Gain 8.7 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -5.6,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 19084.5,
+     "gainDb": 2.1957063619047403,
+     "q": 1.5
+    },
+    {
+     "kind": "peak",
+     "fc": 13637.5,
+     "gainDb": -3.176976704970002,
+     "q": 2.86
+    },
+    {
+     "kind": "peak",
+     "fc": 19950.446832440794,
+     "gainDb": 1.7,
+     "q": 2.26
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 11907.01391685754,
+     "gainDb": 11.5,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 14684.57317583263,
+     "gainDb": 2.3,
+     "q": 4.58
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 14877.449703849852,
+     "gainDb": 6.35,
+     "q": 2.7
+    },
+    {
+     "kind": "highShelf",
+     "fc": 7456.959561891854,
+     "gainDb": -8.5,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 17514,
+     "gainDb": 3.55,
+     "q": 2.040801940020174
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 10432.5,
+     "gainDb": -5.4,
+     "q": 1.37
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 19368.5,
+     "gainDb": -8.8,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -5.6 dB\nFilter 1: ON LSC Fc 19085 Hz Gain 2.2 dB Q 1.50\nFilter 2: ON PK Fc 13638 Hz Gain -3.2 dB Q 2.86\nFilter 3: ON PK Fc 19950 Hz Gain 1.7 dB Q 2.26\nFilter 4: ON LSC Fc 11907 Hz Gain 11.5 dB Q 0.71\nFilter 5: ON LSC Fc 14685 Hz Gain 2.3 dB Q 4.58\nFilter 6: ON LSC Fc 14877 Hz Gain 6.3 dB Q 2.70\nFilter 7: ON HSC Fc 7457 Hz Gain -8.5 dB Q 0.71\nFilter 8: ON HSC Fc 17514 Hz Gain 3.5 dB Q 2.04\nFilter 9: ON LSC Fc 10433 Hz Gain -5.4 dB Q 1.37\nFilter 10: ON LSC Fc 19369 Hz Gain -8.8 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": 4.2,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 2214.5,
+     "gainDb": -2.7,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 59.5,
+     "gainDb": -8.7,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 12012.494594305754,
+     "gainDb": 8.7,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 16792.5,
+     "gainDb": -0.65,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 4591.219105273485,
+     "gainDb": 4.8,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: 4.2 dB\nFilter 1: ON HSC Fc 2215 Hz Gain -2.7 dB Q 1.41\nFilter 2: ON HSC Fc 60 Hz Gain -8.7 dB Q 1.41\nFilter 3: ON PK Fc 12012 Hz Gain 8.7 dB Q 1.41\nFilter 4: ON PK Fc 16793 Hz Gain -0.7 dB Q 0.71\nFilter 5: ON PK Fc 4591 Hz Gain 4.8 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -11.7,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 3082,
+     "gainDb": 3.35,
+     "q": 1.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16821.5,
+     "gainDb": 10.6,
+     "q": 3.41
+    }
+   ]
+  },
+  "text": "Preamp: -11.7 dB\nFilter 1: ON LSC Fc 3082 Hz Gain 3.4 dB Q 1.71\nFilter 2: ON LSC Fc 16822 Hz Gain 10.6 dB Q 3.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -8.7,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 7809.207058958709,
+     "gainDb": -4.7,
+     "q": 4.785027336329222
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 462,
+     "gainDb": -11.820083560422063,
+     "q": 0.34322095569223166
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 15490.291222445667,
+     "gainDb": -7.3,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 17445.5,
+     "gainDb": 0,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 15500.117313563824,
+     "gainDb": -7,
+     "q": 3.245
+    },
+    {
+     "kind": "peak",
+     "fc": 16571,
+     "gainDb": 9.136339969933033,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 18022,
+     "gainDb": 11.1,
+     "q": 1.8635467998683453
+    },
+    {
+     "kind": "peak",
+     "fc": 19108.09119835496,
+     "gainDb": -0.1,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -8.7 dB\nFilter 1: ON LSC Fc 7809 Hz Gain -4.7 dB Q 4.79\nFilter 2: ON LSC Fc 462 Hz Gain -11.8 dB Q 0.34\nFilter 3: ON LSC Fc 15490 Hz Gain -7.3 dB Q 0.71\nFilter 4: ON LSC Fc 17446 Hz Gain 0.0 dB Q 0.71\nFilter 5: ON LSC Fc 15500 Hz Gain -7.0 dB Q 3.25\nFilter 6: ON PK Fc 16571 Hz Gain 9.1 dB Q 1.41\nFilter 7: ON HSC Fc 18022 Hz Gain 11.1 dB Q 1.86\nFilter 8: ON PK Fc 19108 Hz Gain -0.1 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -6.9,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 6968.672686703503,
+     "gainDb": 2.5,
+     "q": 0.12
+    },
+    {
+     "kind": "peak",
+     "fc": 2128,
+     "gainDb": -5.95,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 6907.5,
+     "gainDb": -1.9222398530691862,
+     "q": 3.805
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 8559.5,
+     "gainDb": -6.27719290740788,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 1281.5502811968327,
+     "gainDb": -1.45,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 12291,
+     "gainDb": 8.25,
+     "q": 2.74
+    },
+    {
+     "kind": "peak",
+     "fc": 3414.5,
+     "gainDb": -11.55,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 15689.5,
+     "gainDb": -0.9,
+     "q": 0.17
+    },
+    {
+     "kind": "peak",
+     "fc": 15946.5,
+     "gainDb": -10.55,
+     "q": 3.03
+    },
+    {
+     "kind": "peak",
+     "fc": 4790.5,
+     "gainDb": -6.041499204933643,
+     "q": 3.03
+    }
+   ]
+  },
+  "text": "Preamp: -6.9 dB\nFilter 1: ON HSC Fc 6969 Hz Gain 2.5 dB Q 0.12\nFilter 2: ON PK Fc 2128 Hz Gain -6.0 dB Q 0.71\nFilter 3: ON HSC Fc 6908 Hz Gain -1.9 dB Q 3.81\nFilter 4: ON LSC Fc 8560 Hz Gain -6.3 dB Q 1.41\nFilter 5: ON PK Fc 1282 Hz Gain -1.4 dB Q 0.71\nFilter 6: ON HSC Fc 12291 Hz Gain 8.3 dB Q 2.74\nFilter 7: ON PK Fc 3415 Hz Gain -11.6 dB Q 0.71\nFilter 8: ON LSC Fc 15690 Hz Gain -0.9 dB Q 0.17\nFilter 9: ON PK Fc 15947 Hz Gain -10.6 dB Q 3.03\nFilter 10: ON PK Fc 4791 Hz Gain -6.0 dB Q 3.03\n"
+ },
+ {
+  "preset": {
+   "preampDb": -9.1,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 7943.5,
+     "gainDb": -4.622560216113925,
+     "q": 4.444037742214277
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 1600.5,
+     "gainDb": 9.5,
+     "q": 0.215
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 4883.5,
+     "gainDb": 0.15,
+     "q": 0.02
+    }
+   ]
+  },
+  "text": "Preamp: -9.1 dB\nFilter 1: ON HSC Fc 7944 Hz Gain -4.6 dB Q 4.44\nFilter 2: ON LSC Fc 1601 Hz Gain 9.5 dB Q 0.21\nFilter 3: ON LSC Fc 4884 Hz Gain 0.1 dB Q 0.02\n"
+ },
+ {
+  "preset": {
+   "preampDb": 3.2,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 15545.5,
+     "gainDb": 10.35,
+     "q": 2.56
+    },
+    {
+     "kind": "highShelf",
+     "fc": 3633.5,
+     "gainDb": -3.35,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: 3.2 dB\nFilter 1: ON HSC Fc 15546 Hz Gain 10.3 dB Q 2.56\nFilter 2: ON HSC Fc 3634 Hz Gain -3.4 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -4,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 15123.464503772557,
+     "gainDb": -8.2,
+     "q": 1.41
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16524.5,
+     "gainDb": -0.8,
+     "q": 3.25
+    },
+    {
+     "kind": "highShelf",
+     "fc": 9858,
+     "gainDb": 0.2,
+     "q": 3.246548642637208
+    },
+    {
+     "kind": "highShelf",
+     "fc": 232,
+     "gainDb": 9.75,
+     "q": 0.6126610178034753
+    },
+    {
+     "kind": "peak",
+     "fc": 10627,
+     "gainDb": 11.85,
+     "q": 2.278894344344735
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 15543,
+     "gainDb": -7.403431959450245,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 5420,
+     "gainDb": 3.050238272175193,
+     "q": 2.255
+    },
+    {
+     "kind": "peak",
+     "fc": 11697,
+     "gainDb": -4.65,
+     "q": 2.325634832959622
+    },
+    {
+     "kind": "peak",
+     "fc": 5623.5,
+     "gainDb": -11.5,
+     "q": 1.41
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 10778,
+     "gainDb": -11.1,
+     "q": 1.99
+    },
+    {
+     "kind": "peak",
+     "fc": 11639.70594432205,
+     "gainDb": 6.3,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -4.0 dB\nFilter 1: ON LSC Fc 15123 Hz Gain -8.2 dB Q 1.41\nFilter 2: ON LSC Fc 16525 Hz Gain -0.8 dB Q 3.25\nFilter 3: ON HSC Fc 9858 Hz Gain 0.2 dB Q 3.25\nFilter 4: ON HSC Fc 232 Hz Gain 9.8 dB Q 0.61\nFilter 5: ON PK Fc 10627 Hz Gain 11.8 dB Q 2.28\nFilter 6: ON LSC Fc 15543 Hz Gain -7.4 dB Q 1.41\nFilter 7: ON HSC Fc 5420 Hz Gain 3.1 dB Q 2.25\nFilter 8: ON PK Fc 11697 Hz Gain -4.7 dB Q 2.33\nFilter 9: ON PK Fc 5624 Hz Gain -11.5 dB Q 1.41\nFilter 10: ON LSC Fc 10778 Hz Gain -11.1 dB Q 1.99\nFilter 11: ON PK Fc 11640 Hz Gain 6.3 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -11.9,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 4834.2345901578665,
+     "gainDb": -4.8,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 2765,
+     "gainDb": -9.729513136669993,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 2750.962997302413,
+     "gainDb": -3.45,
+     "q": 4.247842045733705
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16692,
+     "gainDb": -0.4,
+     "q": 1.055
+    },
+    {
+     "kind": "peak",
+     "fc": 4446.5,
+     "gainDb": 9.117103949189186,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 15070.674108788371,
+     "gainDb": -6.05,
+     "q": 0.825
+    },
+    {
+     "kind": "peak",
+     "fc": 19115.5,
+     "gainDb": 11.106263894587755,
+     "q": 1.0573977278545499
+    },
+    {
+     "kind": "highShelf",
+     "fc": 19744.5,
+     "gainDb": 3.367937296628952,
+     "q": 2.0469466713257134
+    },
+    {
+     "kind": "highShelf",
+     "fc": 7735.483950451016,
+     "gainDb": 9.069575434550643,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -11.9 dB\nFilter 1: ON HSC Fc 4834 Hz Gain -4.8 dB Q 0.71\nFilter 2: ON PK Fc 2765 Hz Gain -9.7 dB Q 0.71\nFilter 3: ON HSC Fc 2751 Hz Gain -3.5 dB Q 4.25\nFilter 4: ON LSC Fc 16692 Hz Gain -0.4 dB Q 1.05\nFilter 5: ON PK Fc 4447 Hz Gain 9.1 dB Q 1.41\nFilter 6: ON HSC Fc 15071 Hz Gain -6.0 dB Q 0.82\nFilter 7: ON PK Fc 19116 Hz Gain 11.1 dB Q 1.06\nFilter 8: ON HSC Fc 19745 Hz Gain 3.4 dB Q 2.05\nFilter 9: ON HSC Fc 7735 Hz Gain 9.1 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -2.5,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 3742.5,
+     "gainDb": 6.8,
+     "q": 0.49
+    }
+   ]
+  },
+  "text": "Preamp: -2.5 dB\nFilter 1: ON PK Fc 3743 Hz Gain 6.8 dB Q 0.49\n"
+ },
+ {
+  "preset": {
+   "preampDb": 3.7,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 6219,
+     "gainDb": -6.8,
+     "q": 1.41
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 18512.25298501551,
+     "gainDb": 10.213642755523324,
+     "q": 0.895
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 5683.829213008285,
+     "gainDb": -10.40034712292254,
+     "q": 2.395
+    },
+    {
+     "kind": "peak",
+     "fc": 4618.285146057606,
+     "gainDb": 10.3,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 14654,
+     "gainDb": 0.2,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: 3.7 dB\nFilter 1: ON HSC Fc 6219 Hz Gain -6.8 dB Q 1.41\nFilter 2: ON LSC Fc 18512 Hz Gain 10.2 dB Q 0.90\nFilter 3: ON LSC Fc 5684 Hz Gain -10.4 dB Q 2.40\nFilter 4: ON PK Fc 4618 Hz Gain 10.3 dB Q 1.41\nFilter 5: ON PK Fc 14654 Hz Gain 0.2 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": 0.6,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 8657,
+     "gainDb": 4.9,
+     "q": 4.830093856435269
+    }
+   ]
+  },
+  "text": "Preamp: 0.6 dB\nFilter 1: ON HSC Fc 8657 Hz Gain 4.9 dB Q 4.83\n"
+ },
+ {
+  "preset": {
+   "preampDb": -9,
+   "bands": []
+  },
+  "text": "Preamp: -9.0 dB\n"
+ },
+ {
+  "preset": {
+   "preampDb": 6,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 3594.6800526976585,
+     "gainDb": 3.4,
+     "q": 1.61
+    },
+    {
+     "kind": "peak",
+     "fc": 6327.639232836664,
+     "gainDb": -1.5,
+     "q": 1.9
+    },
+    {
+     "kind": "highShelf",
+     "fc": 4803.4557807073,
+     "gainDb": 4.05,
+     "q": 3.775
+    },
+    {
+     "kind": "highShelf",
+     "fc": 4085.5,
+     "gainDb": -9.509521052241325,
+     "q": 3.215
+    },
+    {
+     "kind": "highShelf",
+     "fc": 17179,
+     "gainDb": -6.8,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 11663,
+     "gainDb": -1.4,
+     "q": 3.555
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 10290,
+     "gainDb": 6.65,
+     "q": 3.93
+    }
+   ]
+  },
+  "text": "Preamp: 6.0 dB\nFilter 1: ON HSC Fc 3595 Hz Gain 3.4 dB Q 1.61\nFilter 2: ON PK Fc 6328 Hz Gain -1.5 dB Q 1.90\nFilter 3: ON HSC Fc 4803 Hz Gain 4.0 dB Q 3.77\nFilter 4: ON HSC Fc 4086 Hz Gain -9.5 dB Q 3.21\nFilter 5: ON HSC Fc 17179 Hz Gain -6.8 dB Q 0.71\nFilter 6: ON LSC Fc 11663 Hz Gain -1.4 dB Q 3.56\nFilter 7: ON LSC Fc 10290 Hz Gain 6.7 dB Q 3.93\n"
+ },
+ {
+  "preset": {
+   "preampDb": -4.8,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 4600.1637740805745,
+     "gainDb": -0.12326339073479176,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 11390,
+     "gainDb": 5,
+     "q": 2.3339086992200464
+    },
+    {
+     "kind": "peak",
+     "fc": 3951,
+     "gainDb": 2.9,
+     "q": 3.76478235819377
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 14409,
+     "gainDb": -1.8,
+     "q": 1.42
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 6852.763710990548,
+     "gainDb": 7.4,
+     "q": 3.84
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 17092.632643394172,
+     "gainDb": -8.674329472705722,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 19939.5,
+     "gainDb": -8.364421689882874,
+     "q": 1.84
+    },
+    {
+     "kind": "peak",
+     "fc": 19469,
+     "gainDb": 10.97318216599524,
+     "q": 3.275
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 13064,
+     "gainDb": 7.75,
+     "q": 1.715
+    },
+    {
+     "kind": "peak",
+     "fc": 14134,
+     "gainDb": 7.341621290892363,
+     "q": 2.5
+    }
+   ]
+  },
+  "text": "Preamp: -4.8 dB\nFilter 1: ON PK Fc 4600 Hz Gain -0.1 dB Q 0.71\nFilter 2: ON HSC Fc 11390 Hz Gain 5.0 dB Q 2.33\nFilter 3: ON PK Fc 3951 Hz Gain 2.9 dB Q 3.76\nFilter 4: ON LSC Fc 14409 Hz Gain -1.8 dB Q 1.42\nFilter 5: ON LSC Fc 6853 Hz Gain 7.4 dB Q 3.84\nFilter 6: ON LSC Fc 17093 Hz Gain -8.7 dB Q 1.41\nFilter 7: ON PK Fc 19940 Hz Gain -8.4 dB Q 1.84\nFilter 8: ON PK Fc 19469 Hz Gain 11.0 dB Q 3.27\nFilter 9: ON LSC Fc 13064 Hz Gain 7.8 dB Q 1.72\nFilter 10: ON PK Fc 14134 Hz Gain 7.3 dB Q 2.50\n"
+ },
+ {
+  "preset": {
+   "preampDb": -13.9,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 9328,
+     "gainDb": 4,
+     "q": 3.27
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 3311.318197734654,
+     "gainDb": 0.9820181652903557,
+     "q": 0.78
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 3458,
+     "gainDb": 3.292978685349226,
+     "q": 1.8575483479071409
+    }
+   ]
+  },
+  "text": "Preamp: -13.9 dB\nFilter 1: ON PK Fc 9328 Hz Gain 4.0 dB Q 3.27\nFilter 2: ON LSC Fc 3311 Hz Gain 1.0 dB Q 0.78\nFilter 3: ON LSC Fc 3458 Hz Gain 3.3 dB Q 1.86\n"
+ },
+ {
+  "preset": {
+   "preampDb": -8.7,
+   "bands": [
+    {
+     "kind": "lowShelf",
+     "fc": 13883.5,
+     "gainDb": 2,
+     "q": 4.705088638002053
+    },
+    {
+     "kind": "peak",
+     "fc": 14952.793253101408,
+     "gainDb": -1.65,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 16566.5,
+     "gainDb": -1.25,
+     "q": 1.49
+    }
+   ]
+  },
+  "text": "Preamp: -8.7 dB\nFilter 1: ON LSC Fc 13884 Hz Gain 2.0 dB Q 4.71\nFilter 2: ON PK Fc 14953 Hz Gain -1.6 dB Q 0.71\nFilter 3: ON HSC Fc 16567 Hz Gain -1.3 dB Q 1.49\n"
+ },
+ {
+  "preset": {
+   "preampDb": -11.6,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 15655,
+     "gainDb": 4.25,
+     "q": 1.68
+    },
+    {
+     "kind": "peak",
+     "fc": 793,
+     "gainDb": -7.895022192969918,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 12284.5,
+     "gainDb": 11.85,
+     "q": 4.945349165936932
+    },
+    {
+     "kind": "highShelf",
+     "fc": 73.00229415297508,
+     "gainDb": 6.6,
+     "q": 1.4408731006551534
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 12336,
+     "gainDb": -4.1,
+     "q": 2.34
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 2694,
+     "gainDb": 8.8,
+     "q": 0.41
+    },
+    {
+     "kind": "peak",
+     "fc": 2830.5,
+     "gainDb": -1.6744908560067415,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 4156,
+     "gainDb": 2.4,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 5056.313030868769,
+     "gainDb": 0.35,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -11.6 dB\nFilter 1: ON HSC Fc 15655 Hz Gain 4.3 dB Q 1.68\nFilter 2: ON PK Fc 793 Hz Gain -7.9 dB Q 1.41\nFilter 3: ON PK Fc 12285 Hz Gain 11.8 dB Q 4.95\nFilter 4: ON HSC Fc 73 Hz Gain 6.6 dB Q 1.44\nFilter 5: ON LSC Fc 12336 Hz Gain -4.1 dB Q 2.34\nFilter 6: ON LSC Fc 2694 Hz Gain 8.8 dB Q 0.41\nFilter 7: ON PK Fc 2831 Hz Gain -1.7 dB Q 0.71\nFilter 8: ON LSC Fc 4156 Hz Gain 2.4 dB Q 1.41\nFilter 9: ON PK Fc 5056 Hz Gain 0.3 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -9.2,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 13438.5,
+     "gainDb": 7.2,
+     "q": 4.44
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 6584,
+     "gainDb": -9.7,
+     "q": 1.7345423658844084
+    },
+    {
+     "kind": "highShelf",
+     "fc": 18497.558149024844,
+     "gainDb": -9.4,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 18099,
+     "gainDb": 2.5,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 13625.5,
+     "gainDb": 1.95,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 3584.964644610882,
+     "gainDb": 4.6,
+     "q": 2.905
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 2497.843048982322,
+     "gainDb": 3.8,
+     "q": 4.99
+    },
+    {
+     "kind": "peak",
+     "fc": 2415,
+     "gainDb": -3.85,
+     "q": 1.0541594063397497
+    }
+   ]
+  },
+  "text": "Preamp: -9.2 dB\nFilter 1: ON HSC Fc 13439 Hz Gain 7.2 dB Q 4.44\nFilter 2: ON LSC Fc 6584 Hz Gain -9.7 dB Q 1.73\nFilter 3: ON HSC Fc 18498 Hz Gain -9.4 dB Q 0.71\nFilter 4: ON HSC Fc 18099 Hz Gain 2.5 dB Q 1.41\nFilter 5: ON PK Fc 13626 Hz Gain 1.9 dB Q 1.41\nFilter 6: ON PK Fc 3585 Hz Gain 4.6 dB Q 2.90\nFilter 7: ON LSC Fc 2498 Hz Gain 3.8 dB Q 4.99\nFilter 8: ON PK Fc 2415 Hz Gain -3.9 dB Q 1.05\n"
+ },
+ {
+  "preset": {
+   "preampDb": -0.2,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 17961.615707241,
+     "gainDb": 2.3619262631982565,
+     "q": 1.0611207480542362
+    },
+    {
+     "kind": "highShelf",
+     "fc": 4188.5,
+     "gainDb": 8.523164469748735,
+     "q": 2.7
+    },
+    {
+     "kind": "highShelf",
+     "fc": 4705.5,
+     "gainDb": 8.866118252277374,
+     "q": 0.49
+    },
+    {
+     "kind": "highShelf",
+     "fc": 1029,
+     "gainDb": -11.65,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 14385,
+     "gainDb": -11.6,
+     "q": 0.94
+    },
+    {
+     "kind": "highShelf",
+     "fc": 1335.5,
+     "gainDb": -5.6,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16018.5,
+     "gainDb": 8.2,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 6398.772081807256,
+     "gainDb": -9.1,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 7595,
+     "gainDb": -2.8,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 9041.5,
+     "gainDb": -6.4,
+     "q": 0.8224433904979378
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 5546.5,
+     "gainDb": -9.25,
+     "q": 3.65
+    }
+   ]
+  },
+  "text": "Preamp: -0.2 dB\nFilter 1: ON HSC Fc 17962 Hz Gain 2.4 dB Q 1.06\nFilter 2: ON HSC Fc 4189 Hz Gain 8.5 dB Q 2.70\nFilter 3: ON HSC Fc 4706 Hz Gain 8.9 dB Q 0.49\nFilter 4: ON HSC Fc 1029 Hz Gain -11.7 dB Q 1.41\nFilter 5: ON PK Fc 14385 Hz Gain -11.6 dB Q 0.94\nFilter 6: ON HSC Fc 1336 Hz Gain -5.6 dB Q 0.71\nFilter 7: ON LSC Fc 16019 Hz Gain 8.2 dB Q 1.41\nFilter 8: ON HSC Fc 6399 Hz Gain -9.1 dB Q 1.41\nFilter 9: ON HSC Fc 7595 Hz Gain -2.8 dB Q 1.41\nFilter 10: ON HSC Fc 9042 Hz Gain -6.4 dB Q 0.82\nFilter 11: ON LSC Fc 5547 Hz Gain -9.3 dB Q 3.65\n"
+ },
+ {
+  "preset": {
+   "preampDb": -3,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 9968.5,
+     "gainDb": 10,
+     "q": 1.41
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 5979.5,
+     "gainDb": -1.5093481242656708,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 9456.5,
+     "gainDb": -9,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -3.0 dB\nFilter 1: ON HSC Fc 9969 Hz Gain 10.0 dB Q 1.41\nFilter 2: ON LSC Fc 5980 Hz Gain -1.5 dB Q 0.71\nFilter 3: ON LSC Fc 9457 Hz Gain -9.0 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -10.2,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 14953.5,
+     "gainDb": -4.8,
+     "q": 3.83
+    },
+    {
+     "kind": "highShelf",
+     "fc": 13537.5,
+     "gainDb": 10,
+     "q": 3.862804032396525
+    }
+   ]
+  },
+  "text": "Preamp: -10.2 dB\nFilter 1: ON HSC Fc 14954 Hz Gain -4.8 dB Q 3.83\nFilter 2: ON HSC Fc 13538 Hz Gain 10.0 dB Q 3.86\n"
+ },
+ {
+  "preset": {
+   "preampDb": -11.8,
+   "bands": []
+  },
+  "text": "Preamp: -11.8 dB\n"
+ },
+ {
+  "preset": {
+   "preampDb": -9.1,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 17187,
+     "gainDb": 6.7,
+     "q": 1.88
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 9970.10292623192,
+     "gainDb": -1.6802061405032873,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 173.5,
+     "gainDb": -3.75,
+     "q": 1.41
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 20015.30866742134,
+     "gainDb": 5,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -9.1 dB\nFilter 1: ON PK Fc 17187 Hz Gain 6.7 dB Q 1.88\nFilter 2: ON LSC Fc 9970 Hz Gain -1.7 dB Q 0.71\nFilter 3: ON HSC Fc 174 Hz Gain -3.8 dB Q 1.41\nFilter 4: ON LSC Fc 20015 Hz Gain 5.0 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": 5.6,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 17747.16493345797,
+     "gainDb": 3.2232135124504566,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: 5.6 dB\nFilter 1: ON PK Fc 17747 Hz Gain 3.2 dB Q 0.71\n"
+ },
+ {
+  "preset": {
+   "preampDb": -6.8,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 10649.5,
+     "gainDb": -1.278681317344308,
+     "q": 1.87
+    },
+    {
+     "kind": "peak",
+     "fc": 17556,
+     "gainDb": 0.05,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 12715.5,
+     "gainDb": 6.45,
+     "q": 3.965
+    },
+    {
+     "kind": "highShelf",
+     "fc": 18516.011667884886,
+     "gainDb": -1.5,
+     "q": 1.775
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 5820.5,
+     "gainDb": -2.6,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 11326.684608571231,
+     "gainDb": -8.05,
+     "q": 0.345
+    },
+    {
+     "kind": "highShelf",
+     "fc": 7452.215786539018,
+     "gainDb": -4.9,
+     "q": 1.41
+    },
+    {
+     "kind": "highShelf",
+     "fc": 19447.125668153167,
+     "gainDb": 5.4160804487764835,
+     "q": 3.32
+    },
+    {
+     "kind": "peak",
+     "fc": 7325.5,
+     "gainDb": -0.8,
+     "q": 1.3551283406559378
+    }
+   ]
+  },
+  "text": "Preamp: -6.8 dB\nFilter 1: ON HSC Fc 10650 Hz Gain -1.3 dB Q 1.87\nFilter 2: ON PK Fc 17556 Hz Gain 0.1 dB Q 0.71\nFilter 3: ON LSC Fc 12716 Hz Gain 6.5 dB Q 3.96\nFilter 4: ON HSC Fc 18516 Hz Gain -1.5 dB Q 1.77\nFilter 5: ON LSC Fc 5821 Hz Gain -2.6 dB Q 1.41\nFilter 6: ON PK Fc 11327 Hz Gain -8.1 dB Q 0.34\nFilter 7: ON HSC Fc 7452 Hz Gain -4.9 dB Q 1.41\nFilter 8: ON HSC Fc 19447 Hz Gain 5.4 dB Q 3.32\nFilter 9: ON PK Fc 7326 Hz Gain -0.8 dB Q 1.36\n"
+ },
+ {
+  "preset": {
+   "preampDb": -6.1,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 9054,
+     "gainDb": 9.1,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 18310.33047426492,
+     "gainDb": -8.4,
+     "q": 0.71
+    },
+    {
+     "kind": "peak",
+     "fc": 9960.82220364362,
+     "gainDb": 0.02819943241775036,
+     "q": 2.125
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 2449.5,
+     "gainDb": 9.95,
+     "q": 2.1502339967992157
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 2730.5,
+     "gainDb": -2.2083988431841135,
+     "q": 2.835
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 16992.634894773364,
+     "gainDb": 2.0203279517591,
+     "q": 0.645
+    },
+    {
+     "kind": "peak",
+     "fc": 17177.5,
+     "gainDb": -7.5,
+     "q": 4.197876489488408
+    }
+   ]
+  },
+  "text": "Preamp: -6.1 dB\nFilter 1: ON HSC Fc 9054 Hz Gain 9.1 dB Q 0.71\nFilter 2: ON PK Fc 18310 Hz Gain -8.4 dB Q 0.71\nFilter 3: ON PK Fc 9961 Hz Gain 0.0 dB Q 2.13\nFilter 4: ON LSC Fc 2450 Hz Gain 9.9 dB Q 2.15\nFilter 5: ON LSC Fc 2731 Hz Gain -2.2 dB Q 2.83\nFilter 6: ON LSC Fc 16993 Hz Gain 2.0 dB Q 0.65\nFilter 7: ON PK Fc 17178 Hz Gain -7.5 dB Q 4.20\n"
+ },
+ {
+  "preset": {
+   "preampDb": -10.4,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 22.5,
+     "gainDb": 1.4,
+     "q": 4.3683523568324745
+    },
+    {
+     "kind": "highShelf",
+     "fc": 11302.5,
+     "gainDb": -3,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 8024.5,
+     "gainDb": 1.1564365960657597,
+     "q": 1.68
+    }
+   ]
+  },
+  "text": "Preamp: -10.4 dB\nFilter 1: ON HSC Fc 23 Hz Gain 1.4 dB Q 4.37\nFilter 2: ON HSC Fc 11303 Hz Gain -3.0 dB Q 0.71\nFilter 3: ON LSC Fc 8025 Hz Gain 1.2 dB Q 1.68\n"
+ },
+ {
+  "preset": {
+   "preampDb": -0.2,
+   "bands": [
+    {
+     "kind": "highShelf",
+     "fc": 1560,
+     "gainDb": -0.7,
+     "q": 1.66
+    },
+    {
+     "kind": "highShelf",
+     "fc": 19899.48555033654,
+     "gainDb": -8.7,
+     "q": 3.145
+    },
+    {
+     "kind": "peak",
+     "fc": 19738,
+     "gainDb": 6.6,
+     "q": 3.9276307402178645
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 4302.5,
+     "gainDb": -3.1162393391132355,
+     "q": 2.74
+    },
+    {
+     "kind": "highShelf",
+     "fc": 992.5,
+     "gainDb": -0.2,
+     "q": 3.4
+    },
+    {
+     "kind": "highShelf",
+     "fc": 2879.2008678242564,
+     "gainDb": -10.3,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 6890.96384819597,
+     "gainDb": -11.552757751196623,
+     "q": 1.41
+    }
+   ]
+  },
+  "text": "Preamp: -0.2 dB\nFilter 1: ON HSC Fc 1560 Hz Gain -0.7 dB Q 1.66\nFilter 2: ON HSC Fc 19899 Hz Gain -8.7 dB Q 3.15\nFilter 3: ON PK Fc 19738 Hz Gain 6.6 dB Q 3.93\nFilter 4: ON LSC Fc 4303 Hz Gain -3.1 dB Q 2.74\nFilter 5: ON HSC Fc 993 Hz Gain -0.2 dB Q 3.40\nFilter 6: ON HSC Fc 2879 Hz Gain -10.3 dB Q 0.71\nFilter 7: ON HSC Fc 6891 Hz Gain -11.6 dB Q 1.41\n"
+ },
+ {
+  "preset": {
+   "preampDb": -1.3,
+   "bands": [
+    {
+     "kind": "peak",
+     "fc": 3865.0756203383207,
+     "gainDb": -5.75,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 17380.204309225082,
+     "gainDb": 8.286882570013404,
+     "q": 0.71
+    },
+    {
+     "kind": "highShelf",
+     "fc": 1371,
+     "gainDb": 5.9,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 14034.5,
+     "gainDb": 2.6973922457545996,
+     "q": 1.41
+    },
+    {
+     "kind": "peak",
+     "fc": 1515.5,
+     "gainDb": -1.693302484229207,
+     "q": 1.72
+    },
+    {
+     "kind": "highShelf",
+     "fc": 3972.5,
+     "gainDb": -0.6,
+     "q": 0.71
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 3864.5,
+     "gainDb": -3.7,
+     "q": 4.66
+    },
+    {
+     "kind": "lowShelf",
+     "fc": 11894.5,
+     "gainDb": 2.774533946067095,
+     "q": 0.71
+    }
+   ]
+  },
+  "text": "Preamp: -1.3 dB\nFilter 1: ON PK Fc 3865 Hz Gain -5.8 dB Q 0.71\nFilter 2: ON LSC Fc 17380 Hz Gain 8.3 dB Q 0.71\nFilter 3: ON HSC Fc 1371 Hz Gain 5.9 dB Q 0.71\nFilter 4: ON LSC Fc 14035 Hz Gain 2.7 dB Q 1.41\nFilter 5: ON PK Fc 1516 Hz Gain -1.7 dB Q 1.72\nFilter 6: ON HSC Fc 3973 Hz Gain -0.6 dB Q 0.71\nFilter 7: ON LSC Fc 3865 Hz Gain -3.7 dB Q 4.66\nFilter 8: ON LSC Fc 11895 Hz Gain 2.8 dB Q 0.71\n"
+ }
+]

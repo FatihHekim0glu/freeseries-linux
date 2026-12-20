@@ -1,0 +1,53 @@
+{
+ "index": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/INDEX.md",
+ "presets": [
+  {
+   "entry": {
+    "name": "Sennheiser HD 650",
+    "path": "oratory1990/over-ear",
+    "source": "x"
+   },
+   "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/oratory1990/over-ear/Sennheiser%20HD%20650%20ParametricEQ.txt"
+  },
+  {
+   "entry": {
+    "name": "Foo (2020) [x]!~*'",
+    "path": "a/b",
+    "source": "x"
+   },
+   "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/a/b/Foo%20(2020)%20%5Bx%5D!~*'%20ParametricEQ.txt"
+  },
+  {
+   "entry": {
+    "name": "日本 Ω #1 ?q 100% a&b=c+d/e",
+    "path": "p%20q/r",
+    "source": "x"
+   },
+   "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/p%20q/r/%E6%97%A5%E6%9C%AC%20%CE%A9%20%231%20%3Fq%20100%25%20a%26b%3Dc%2Bd%2Fe%20ParametricEQ.txt"
+  },
+  {
+   "entry": {
+    "name": "Sp ace",
+    "path": "crinacle/711%20in-ear",
+    "source": "s"
+   },
+   "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/crinacle/711%20in-ear/Sp%20ace%20ParametricEQ.txt"
+  },
+  {
+   "entry": {
+    "name": "A\"B<C>D`E{F}|G^H\\I",
+    "path": "z",
+    "source": "s"
+   },
+   "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/z/A%22B%3CC%3ED%60E%7BF%7D%7CG%5EH%5CI%20ParametricEQ.txt"
+  },
+  {
+   "entry": {
+    "name": "😀",
+    "path": "e",
+    "source": "s"
+   },
+   "url": "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/e/%F0%9F%98%80%20ParametricEQ.txt"
+  }
+ ]
+}
