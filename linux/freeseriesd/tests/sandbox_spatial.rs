@@ -85,6 +85,7 @@ impl Daemon {
     }
 }
 
+#[allow(clippy::zombie_processes)] // the child is waited for by `Daemon::drop` or killed below
 fn start_daemon() -> Daemon {
     let log = std::fs::OpenOptions::new()
         .create(true)
