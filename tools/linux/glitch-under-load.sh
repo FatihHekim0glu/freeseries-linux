@@ -33,4 +33,5 @@ echo "$res  xruns=$xl"
 d=$(sed -n 's/.*dropouts=\([0-9]*\) jumps=\([0-9]*\).*/\1 \2/p' <<<"$res")
 read -r drops jumps <<<"${d:-999 999}"
 echo "GLITCH load=$load cores=$cores nice=$nice dropouts=$drops jumps=$jumps xruns=$xl"
-if [ "$drops" -gt 0 ] || [ "$jumps" -gt 0 ] || [ $xl -gt 0 ]; then echo "VERDICT: RED"; exit 1; else echo "VERDICT: green"; fi
+[ "$xl" = unknown ] && echo "note: xruns not measured (no daemon and no pw-top profiler); the verdict covers the tone only"
+if [ "$drops" -gt 0 ] || [ "$jumps" -gt 0 ] || [ "$(fs_num "$xl")" -gt 0 ]; then echo "VERDICT: RED"; exit 1; else echo "VERDICT: green"; fi

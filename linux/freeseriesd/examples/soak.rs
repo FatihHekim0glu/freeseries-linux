@@ -12,6 +12,9 @@
 //!   --level L        tone amplitude, default 0.05           --skip-s S   settle time ignored, default 1
 //!   --progress S     print a line every S seconds (default 60; 0 = off)
 //!   --max-dropouts N / --max-jumps N   exit 1 above these (default 0 / 0)
+//!   --tap-pre NODE   a second tap in the SAME capture stream (sample-aligned), normally the media sink's monitor, i.e.
+//!                    BEFORE the engine. A glitch that shows there too came from the player or the server, not the
+//!                    engine; one that shows only on --tap is the engine's. Printed as PRE ... and SOAK_CLASS.
 #![allow(clippy::chunks_exact_to_as_chunks)] // as_chunks needs Rust 1.88, the plan says 1.85
 #[cfg(target_os = "linux")]
 mod support;
@@ -64,6 +67,12 @@ mod imp {
             (num("--max-dropouts", 0)?, num("--max-jumps", 0)?);
         let (rate, hz) = (48000u32, 1130.0f64);
         let tap = pw::tap_port(&tap_node).ok_or(format!("no tap port on {tap_node}"))?;
+        let pre_node = arg("--tap-pre");
+        let pre_tap = match &pre_node {
+            Some(n) => Some(pw::tap_port(n).ok_or(format!("no tap port on {n}"))?),
+            None => None,
+        };
+        let chans: usize = if pre_tap.is_some() { 2 } else { 1 };
 
         let mut rec = pw::spawn(
             "pw-record",
@@ -74,7 +83,9 @@ mod imp {
                 "--rate".into(),
                 "48000".into(),
                 "--channels".into(),
-                "1".into(),
+                chans.to_string(),
+                "--channel-map".into(),
+                if chans == 2 { "FL,FR" } else { "MONO" }.into(),
                 "--latency".into(),
                 lat.clone(),
                 "-P".into(),
@@ -84,11 +95,19 @@ mod imp {
             Stdio::null(),
             Stdio::piped(),
         )?;
-        if !pw::wait_port("fsm.meas:input_MONO", "-i", 10) {
+        let (p_post, p_pre) = if chans == 2 {
+            ("fsm.meas:input_FL", "fsm.meas:input_FR")
+        } else {
+            ("fsm.meas:input_MONO", "")
+        };
+        if !pw::wait_port(p_post, "-i", 10) {
             let _ = rec.kill();
             return Err("recorder port did not appear".into());
         }
-        pw::link(&tap, "fsm.meas:input_MONO")?;
+        pw::link(&tap, p_post)?;
+        if let Some(pre) = &pre_tap {
+            pw::link(pre, p_pre)?;
+        }
 
         let mut play = pw::spawn(
             "pw-cat",
@@ -133,6 +152,7 @@ mod imp {
 
         let mut out = rec.stdout.take().unwrap();
         let mut tb = audio::ToneBlocks::new(hz, rate);
+        let mut tb_pre = audio::ToneBlocks::new(hz, rate);
         let (mut buf, mut carry, mut samples) = (vec![0u8; 16384], Vec::<u8>::new(), 0u64);
         let total = seconds * rate as u64;
         let mut next_report = progress;
@@ -143,9 +163,13 @@ mod imp {
                 break;
             }
             carry.extend_from_slice(&buf[..n]);
-            let whole = carry.len() / 4 * 4;
-            for c in carry[..whole].chunks_exact(4) {
+            let fb = 4 * chans;
+            let whole = carry.len() / fb * fb;
+            for c in carry[..whole].chunks_exact(fb) {
                 tb.push(f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+                if chans == 2 {
+                    tb_pre.push(f32::from_le_bytes([c[4], c[5], c[6], c[7]]));
+                }
                 samples += 1;
             }
             carry.drain(..whole);
@@ -196,6 +220,44 @@ mod imp {
             r.jumps.len(),
             20.0 * (r.nominal.max(1e-9) as f64).log10()
         );
+        if pre_tap.is_some() {
+            let q = audio::analyse_tone(&tb_pre.blocks, skip_s * 100);
+            let at = |v: &[usize]| {
+                v.iter()
+                    .take(15)
+                    .map(|i| format!("{:.2}s", skip_s as f32 + *i as f32 / 100.0))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            println!(
+                "PRE (before the engine) level dropouts: {} {}",
+                q.dropouts.len(),
+                at(&q.dropouts)
+            );
+            println!(
+                "PRE (before the engine) phase jumps: {} {}",
+                q.jumps.len(),
+                at(&q.jumps)
+            );
+            println!("PRE dropouts={} jumps={}", q.dropouts.len(), q.jumps.len());
+            // a glitch counts as "before the engine" when the pre tap has one within 30 ms of it
+            let near = |a: &[usize], b: &[usize]| {
+                a.iter()
+                    .filter(|x| b.iter().any(|y| x.abs_diff(*y) <= 3))
+                    .count()
+            };
+            let (post_hits, pre_hits): (Vec<usize>, Vec<usize>) = (
+                r.dropouts.iter().chain(r.jumps.iter()).copied().collect(),
+                q.dropouts.iter().chain(q.jumps.iter()).copied().collect(),
+            );
+            let before = near(&post_hits, &pre_hits);
+            println!(
+                "SOAK_CLASS post_glitches={} before_engine={} engine_only={}",
+                post_hits.len(),
+                before,
+                post_hits.len() - before
+            );
+        }
         if r.nominal < 0.001 {
             println!(
                 "FAIL no tone reached the tap (nominal level {:.5})",

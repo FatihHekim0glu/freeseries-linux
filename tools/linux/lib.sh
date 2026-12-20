@@ -21,11 +21,17 @@ fs_force_quantum() {
   done; echo "quantum $1 not applied" >&2; return 1
 }
 # fs_xruns: xruns "caused by us". With the daemon (FS_DPID set by fs_target_up) that is the engine's own count, `ctl engine_stats`;
-# without it (stand-in), the ERR column of pw-top over all nodes (needs the profiler module in the sandbox's pipewire.conf).
+# without it (stand-in or --pid), the ERR column of pw-top over all nodes (needs the profiler module in the sandbox's pipewire.conf).
+# Prints "unknown" when pw-top cannot report (the sandbox loads no profiler: "no Profiler Interface found"), never a made-up 0.
 fs_xruns() {
-  if [ -n "${FS_DPID:-}" ]; then fs_ctl engine_stats 2>/dev/null | jq -r '.xruns // 0'; return; fi
-  pw-top -b -n 2 2>/dev/null | awk 'BEGIN{n=0} /^S +ID/{n++; next} n>=2 && ($1=="R"||$1=="I"||$1=="S"||$1=="C") && $2 ~ /^[0-9]+$/ {e+=$9} END{print e+0}'
+  if [ -n "${FS_DPID:-}" ]; then fs_ctl engine_stats 2>/dev/null | jq -r '.xruns // "unknown"'; return; fi
+  pw-top -b -n 2 2>/dev/null | awk 'BEGIN{n=0} /^S +ID/{n++; next} n>=2 && ($1=="R"||$1=="I"||$1=="S"||$1=="C") && $2 ~ /^[0-9]+$/ {e+=$9} END{if(n<2) print "unknown"; else print e+0}'
 }
+# fs_num <value>: the value if it is an integer, else 0 (for arithmetic on a possible "unknown")
+fs_num() { case "$1" in ''|*[!0-9]*) echo 0;; *) echo "$1";; esac; }
+# fs_mem <pid>: "private_dirty_kb vmswap_kb" of a process. Private_Dirty + VmSwap is the anonymous memory that is really ours;
+# RSS alone falls when the host reclaims clean file pages, which is no leak signal either way.
+fs_mem() { echo "$(awk '$1=="Private_Dirty:"{print $2+0}' "/proc/$1/smaps_rollup") $(awk '$1=="VmSwap:"{print $2+0}' "/proc/$1/status")"; }
 # ---- the graph under test: the real daemon (FS_DAEMON=<freeseriesd binary>) or, without it, the stand-in (standin.sh) -------------
 # fs_target_up <variant> [outputs...]   sets PID PLAY TAP OWN and, for the daemon, FS_DPID. Daemon outputs default to test.headphones;
 #   several outputs (e.g. test.headphones test.speakers) are listed in the plan in that order (the first present one is used).
@@ -68,8 +74,9 @@ fs_target_down() {
   fi
   return 0
 }
-# pw-top's ERR counters live in the running nodes and reset when a node suspends, so they must be read WHILE the signal
-# runs. fs_xrun_watch_start FILE samples every ~1 s into FILE (max over samples); fs_xrun_watch_stop prints that max.
-fs_xrun_watch_start() { FS_XW_FILE=$1; echo 0 > "$FS_XW_FILE"
-  ( m=0; while :; do x=$(fs_xruns); [ "${x:-0}" -gt "$m" ] && { m=$x; echo "$m" > "$FS_XW_FILE"; }; sleep 0.5; done ) & FS_XW_PID=$!; }
+# fs_xrun_watch_start FILE samples about twice a second (max over samples, minus the reading at the start: the daemon's count
+# runs from session open, pw-top's counters reset when a node suspends); fs_xrun_watch_stop prints that max, or "unknown"
+# when the count cannot be read at all (stand-in or --pid without a profiler), so a tool never reports a made-up 0.
+fs_xrun_watch_start() { FS_XW_FILE=$1; FS_XW_BASE=$(fs_xruns); echo 0 > "$FS_XW_FILE"; [ "$FS_XW_BASE" = unknown ] && echo unknown > "$FS_XW_FILE"
+  ( m=0; while :; do x=$(fs_xruns); if [ "$x" != unknown ]; then x=$(( x - $(fs_num "$FS_XW_BASE") )); [ "$x" -gt "$m" ] && { m=$x; echo "$m" > "$FS_XW_FILE"; }; fi; sleep 0.5; done ) & FS_XW_PID=$!; }
 fs_xrun_watch_stop() { kill "$FS_XW_PID" 2>/dev/null || true; wait "$FS_XW_PID" 2>/dev/null || true; cat "$FS_XW_FILE"; }

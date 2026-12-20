@@ -23,13 +23,13 @@ Works alongside the user's own spatial sound (Atmos, DTS, Windows Sonic; on Linu
 ## Operating Context
 
 - Lives in the tray; the window is opened briefly and closed again.
-- Real devices: headsets, monitors over HDMI, laptop speakers, USB mics, VB-CABLE, the FreeSeries virtual devices (fxvad). On Linux the virtual devices are PipeWire nodes (FreeSeries Main, Game, Media, Chat, FreeSeries Mic); there is no driver, no admin prompt and no VB-CABLE.
+- Real devices: headsets, monitors over HDMI, laptop speakers, USB mics, VB-CABLE, the FreeSeries virtual devices (fxvad). On Linux the virtual devices are PipeWire nodes (FreeSeries, FreeSeries Media, FreeSeries Chat, FreeSeries Mic); there is no driver, no admin prompt and no VB-CABLE.
 - Pages: Equalizer, Mixer, Presets, Devices, Mic, Plugins, Settings, Log, first-run Setup.
 - Browser preview with mocked devices: `npx vite` in `app/` (query flags `?media`, `?fresh`, `?nocable`).
 
 ## Capabilities and Constraints
 
-- Windows 11, and Linux with PipeWire and WirePlumber (CachyOS/Arch, KDE Plasma on Wayland). Dark title bar region is the app's own (minimize, maximize, close to tray). On Linux the daemon (`freeseriesd`) runs the audio and the UI is only a window: closing it leaves no UI process behind.
+- Windows 11, and Linux with PipeWire and WirePlumber (CachyOS/Arch, KDE Plasma on Wayland). Dark title bar region is the app's own (minimize, maximize, close to tray). On Linux the daemon (`freeseriesd`) runs the audio and the UI is only a window. Target (Stage 2): closing it leaves no UI process behind; until the daemon owns every policy area (Stage 1, today) a closed window is hidden and its process stays.
 - Every current feature and setting stays; behaviour is defined in `app/src/App.tsx` and `views.tsx`.
 - Terms in use: channel (Game, Media, Chat), sound (a preset on a channel), correction (per-output AutoEq curve), output (what you listen on), virtual mic (FreeSeries Mic), Loud / Headroom, bypass.
 

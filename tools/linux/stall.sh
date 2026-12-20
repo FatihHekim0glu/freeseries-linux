@@ -24,5 +24,5 @@ done
 xr=$(fs_xrun_watch_stop)
 wait $sp || true
 echo "--- tone"; grep -v '^  t=' "$SANDBOX_DIR/stall-soak.log"
-echo "--- xruns counted by pw-top during the run: $xr"
+echo "--- xruns counted during the run (engine_stats, else pw-top): $xr"
 echo "STALL xruns=$xr $(grep -o 'dropouts=[0-9]* jumps=[0-9]*' "$SANDBOX_DIR/stall-soak.log" | tail -n1)"
