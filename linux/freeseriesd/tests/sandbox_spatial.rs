@@ -704,7 +704,13 @@ fn memory_returns_when_the_switch_goes_off() {
 fn sofa_chain_loads_and_survives_a_restart() {
     let sofa = PathBuf::from("/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa");
     if !sofa.exists() {
-        eprintln!("no SOFA file on this machine: skipped");
+        // CI sets FS_REQUIRE_SOFA=1: a missing file must not count as a pass there.
+        assert!(
+            std::env::var_os("FS_REQUIRE_SOFA").is_none_or(|v| v != "1"),
+            "FS_REQUIRE_SOFA=1 but {} is missing",
+            sofa.display()
+        );
+        eprintln!("SKIP: no SOFA file on this machine ({})", sofa.display());
         return;
     }
     let mut d = daemon_with_plan(flat());
