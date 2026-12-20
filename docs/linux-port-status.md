@@ -1076,3 +1076,19 @@ Fix round (G9)
 - [x] 3 shared-file claim corrected (src/ untouched; routing.rs doc updated)
 - [x] 4 icons.rs doc nits, worst_gap printed
 - [ ] WP30 switch-outputs 100/100 heard: implementer saw 99/100 on both builds (not G9), reviewer 100/100
+
+## G1 (2026-12-20): merged, gate on linux-port
+
+Merge of wp/G1 (`5fe9961`): micFeed in `list_outputs` (loopguard::outputs_with_mic_feed), comparison RPCs (`rpc/compare.rs`, `comparison` event, agent announce), agent endpoint follows settings in Stage 2 (`agent_status`, `agent` event), `hotkeys_state`, band cap (`cap_plan`/`cap_preset`, restore only while the plan area does not run), const-driven `the_daemon_owns_the_areas_that_have_moved`. Deviations: `hotkeys_state` is built on demand from the same state as `announce()` (no stored payload); the restore gate is `plan::enabled()` (OWNED or FREESERIES_PLAN_FORCE), so `plan::enabled` is `pub(crate)`.
+
+Gate (gate-target): freeseriesd tests all ok, clippy -D warnings clean, Windows `--lib` check ok, root lib ok in the release profile (in the dist profile `engine::tests::the_audio_paths_never_allocate` fails on a last-bit float difference in the preset comparison; root `src/` is unchanged by G1, so this is not G1). Sandbox (dist, one per sandbox) on the merged tree: G1's tests (`sandbox_agent`, `sandbox_nodes::list_outputs_has_the_mic_feed_and_set_mic_runs`, `sandbox_plan::comparison_rpcs_drive_the_channel_eq`, `sandbox_tray`) pass. Budget: S0 904 kB Private_Dirty (limit 940; one earlier run read 3712 kB right after a rebuild and passed on rerun, cause not found), RSS 8308, PSS 4097, 0 wakeups; S1 Private_Dirty 1696-1700 kB (limit 1900), PSS 5198, engine wakeups 1, only the CPU row fails (0.59-0.60 % > 0.5 %, G6.9, same on base).
+
+Review leftovers for later groups: `hotkeys_state` reports all three keys as refused while hotkeys are off (G3.4 should gate the notice on `settings.hotkeys`); `rpc/compare.rs::finish` should call `announce()` even when `finish_comparison` errs; test gaps (agent:true at start, Stage 1 comparison error, fixed port 47631); header of `rpc/agent.rs` lacks `agent_status` and the `agent` event.
+
+Fix round
+- [x] G1.1 micFeed in list_outputs
+- [x] G1.2 comparison RPCs
+- [x] G1.3 agent endpoint follows settings
+- [x] G1.4 hotkeys_state
+- [x] G1.5 band cap and restore gate
+- [x] G1.6 const-driven ownership test
