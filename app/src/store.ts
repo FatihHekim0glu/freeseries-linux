@@ -80,7 +80,8 @@ export interface SettingsStore {
   save(saved: Saved): void;
 }
 
-const EMPTY: Saved = { source: null, outputs: [], running: false, autoSwitch: true, chosen: null, hotkeys: true, channels: {}, balance: 0, bypass: false, loud: false, library: [], assignments: {}, dial: true, display: true, screen: DEFAULT_SCREEN, headsetSettings: {}, agent: false, agentToken: "", mic: { device: null, on: false, strength: 1, volumeDb: 0, eq: FLAT, monitor: false } };
+/** What a settings file starts from: nothing chosen yet. */
+export const EMPTY: Saved = { source: null, outputs: [], running: false, autoSwitch: true, chosen: null, hotkeys: true, channels: {}, balance: 0, bypass: false, loud: false, library: [], assignments: {}, dial: true, display: true, screen: DEFAULT_SCREEN, headsetSettings: {}, agent: false, agentToken: "", mic: { device: null, on: false, strength: 1, volumeDb: 0, eq: FLAT, monitor: false } };
 
 /** 0.1.x stored a single route with one global preset. */
 function fromRoute(raw: Record<string, any>): Record<string, any> {
@@ -145,4 +146,60 @@ export function localSettings(key = "freeseries"): SettingsStore {
     },
     save: (saved) => localStorage.setItem(key, JSON.stringify(saved)),
   };
+}
+
+// ---- Linux: the daemon owns settings.json (plan §15, WP20) --------------------------------------
+
+/** How a command reaches the daemon: api.ts's `transport()`. */
+export type Rpc = (cmd: string, args?: Record<string, unknown>) => Promise<any>;
+
+/** The top-level keys of `next` whose value differs from `prev`'s, whole (the daemon's patch is a shallow merge). */
+export function changedKeys(prev: Record<string, unknown>, next: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(next)) if (JSON.stringify(next[key]) !== JSON.stringify(prev[key])) patch[key] = next[key];
+  return patch;
+}
+
+/**
+ * Settings kept by the daemon (hello.owns has "settings"). `state_get` answers once, here; after that
+ * `load()` is synchronous like localStorage's, and `save()` sends the top-level keys that changed as
+ * `settings_patch` (the daemon merges, debounces and writes). A daemon with no settings file yet answers
+ * `{}`: the Stage-1 localStorage, if there is any, is migrated by `local.load()` and uploaded once.
+ */
+export async function daemonSettings(invoke: Rpc, local: SettingsStore & { has(): boolean } = localSettingsWithHas()): Promise<SettingsStore> {
+  const state = await invoke("state_get");
+  let last: Saved;
+  if (state && typeof state === "object" && Object.keys(state).length) last = { ...EMPTY, ...state };
+  else if (local.has()) {
+    last = local.load();
+    await invoke("settings_patch", { patch: last });
+  } else last = EMPTY;
+  return {
+    load: () => last,
+    save(saved) {
+      const patch = changedKeys({ ...last }, { ...saved });
+      if (!Object.keys(patch).length) return;
+      last = saved;
+      invoke("settings_patch", { patch }).catch(() => {}); // a daemon that is down: the page reloads when it is back
+    },
+  };
+}
+
+function localSettingsWithHas(key = "freeseries"): SettingsStore & { has(): boolean } {
+  return { ...localSettings(key), has: () => localStorage.getItem(key) !== null };
+}
+
+/** The settings store for this run: the daemon's on Linux when it owns the area, else localStorage. */
+export async function chooseSettings(): Promise<SettingsStore> {
+  const { platform } = await import("./platform.ts");
+  if (platform !== "linux" || !("__TAURI_INTERNALS__" in globalThis)) return localSettings();
+  const { transport } = await import("./api.ts");
+  const invoke = await transport();
+  try {
+    const hello = await invoke("hello", { client: "ui" });
+    if (Array.isArray(hello?.owns) && hello.owns.includes("settings")) return await daemonSettings(invoke);
+  } catch {
+    // no daemon: App's own hello reports it, and the page keeps running on localStorage
+  }
+  return localSettings();
 }

@@ -301,8 +301,9 @@ mod tests {
     }
 
     #[test]
-    fn stage_one_owns_nothing() {
-        assert!(owns().is_empty());
+    fn the_daemon_owns_the_areas_that_have_moved() {
+        // Stage 2 so far: settings (WP20). Each later work package adds its own area here.
+        assert_eq!(owns(), ["settings"]);
     }
 
     #[test]
