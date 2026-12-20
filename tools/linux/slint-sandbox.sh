@@ -100,7 +100,8 @@ smoke)
   for _ in $(seq 30); do [ -d /proc/$ui ] || break; sleep 0.1; done
   check "closing the window exits the process" "$([ -d /proc/$ui ] && echo alive || echo gone)" gone
   check "no window left" "$(vis)" N0
-  kill "$dpid" "$kpid" 2>/dev/null; sleep 0.5
+  kill "$dpid" "$kpid" 2>/dev/null
+  for _ in $(seq 50); do [ "$(leftovers)" = 0 ] && break; sleep 0.1; done
   check "nothing of the sandbox survives (freeseries-ui, kwin, daemon)" "$(leftovers)" 0
   exit $fail ;;
 budget)
