@@ -696,7 +696,7 @@ fn a_download_started_with_signals_blocked_ends_on_sigterm() {
         unsafe { libc::kill(p, libc::SIGTERM) };
         let until = Instant::now() + Duration::from_secs(5);
         let mut out = vec![];
-        while dl.is_idle() == false && Instant::now() < until {
+        while !dl.is_idle() && Instant::now() < until {
             out.extend(dl.poll(Instant::now()));
             std::thread::sleep(Duration::from_millis(20));
         }
