@@ -6,6 +6,8 @@
 //! - `idle_seconds` is the seconds since the last keyboard or mouse input (`idle.rs`; 0 without Wayland).
 //! - `action {id}` is what `freeseriesd action <id>` sends, for compositors and desktops without the
 //!   GlobalShortcuts portal: the same thing a portal activation does.
+//! - `hotkeys_state {}` is the payload of the last `hotkeys` event (`{bound, refused, hint?}`) for a window
+//!   that opened after the bind.
 //! - Event `hotkey` (a string: `previous-sound`, `next-sound` or `bypass`) goes to the window in Stage 1,
 //!   the Windows shell's `hotkey` event. In Stage 2 the daemon runs the action itself (`set_action_hook`,
 //!   which WP23's `policy/actions.rs` installs) and the window hears nothing.
@@ -21,6 +23,7 @@ pub fn handle(call: &Call) -> Handled {
     match call.cmd {
         "set_hotkeys" => set_hotkeys(call),
         "idle_seconds" => Handled::Now(Ok(Value::from(crate::idle::query()))),
+        "hotkeys_state" => Handled::Now(Ok(portal::state())),
         "action" => action(call).into(),
         "idle_watch" => idle_watch(call).into(),
         _ => Handled::NotMine,
