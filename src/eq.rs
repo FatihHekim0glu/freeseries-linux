@@ -229,10 +229,9 @@ impl Eq {
     /// band `i` is `state[2 i]` = the first delay of (left, right) and `state[2 i + 1]` = the second.
     fn process_stereo(&mut self, interleaved: &mut [f32]) {
         let p = self.preamp;
-        for frame in interleaved.chunks_exact_mut(2) {
+        for frame in interleaved.as_chunks_mut::<2>().0 {
             let mut x = [frame[0] as f64 * p, frame[1] as f64 * p];
-            for (c, s) in self.coeffs.iter().zip(self.state.chunks_exact_mut(2)) {
-                let [s0, s1] = s else { unreachable!() };
+            for (c, [s0, s1]) in self.coeffs.iter().zip(self.state.as_chunks_mut::<2>().0) {
                 let y = [c.b0 * x[0] + s0[0], c.b0 * x[1] + s0[1]];
                 *s0 = [c.b1 * x[0] - c.a1 * y[0] + s1[0], c.b1 * x[1] - c.a1 * y[1] + s1[1]];
                 *s1 = [c.b2 * x[0] - c.a2 * y[0], c.b2 * x[1] - c.a2 * y[1]];
