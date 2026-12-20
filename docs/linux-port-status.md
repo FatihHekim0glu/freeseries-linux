@@ -781,3 +781,21 @@ Deviations:
 BLOCKED / pre-existing: running `sandbox_daemon` (2 tests: quit_from_ctl_exits_zero, quit_flushes_the_exit_hooks_writes) and `sandbox_nodes` (3 tests) with all tests in one process fail identically on the tree before WP16 (ee6fa5b); each passes when run alone (as `tools/ci-linux.sh` does). Not caused by WP16. Root `cargo build/test` without `--lib` fails on Windows-only examples on Linux (old).
 
 Later packages must know: WP25 calls `mcp::set_handler(policy_agent)` once at start-up on the main thread, even while agent access is off; it is kept across set_agent and disable/enable. `complete`, `poke`, `set_handler` are main-thread only (debug_assert); from other threads use `Main::post(|| mcp::poke())` (WP23 AutoEq).
+
+## WP14 (UI launch, ASM take over/give back, desktop commands, systemd user unit), 2026-12-20
+
+**Landed:** `ui_launch.rs` (transient unit start, posix_spawn+setsid fallback, no-bus visible launch, early tray verdict kept), `asm.rs` (take over / give back with a Busy guard, comm/argv0/interpreter-argv1 process matching), desktop commands, `packaging/systemd/freeseriesd.service`, `tests/dbus_desktop.rs` (10), `tests/dbus_asm.rs` (3). Merged as "Merge wp/WP14".
+
+**Gate (merged tree):** freeseriesd lib 55, all plain suites ok, root `--lib` 46, clippy `-D warnings` clean, Windows `cargo check --lib` ok, `dbus_desktop` 10/10 and `dbus_asm` 3/3 in the sandbox (`--test-threads=1`). `sandbox_mcp::every_response_is_byte_identical_to_agent_rs` failed once in the first full run (ConnectionReset race on the "headers too long" case) and passed on two reruns: flaky, not from WP14.
+
+**Measurements (sandbox, idle, 5 s):** RSS 7716 kB, PSS 3063 kB, Private_Dirty 908 kB, 2 threads, 0 wakeups; within section 13 (14336 / 6144 / 4).
+
+**Deviations:**
+- Hardening block dropped from the unit (no MemoryHigh/MemoryMax/TasksMax/RestrictNamespaces/Protect*): the setsid fallback UI stays in the daemon's cgroup, so WebKit would run under the daemon's limits. WP28/WP29 must not add it. NoNewPrivileges=yes and LockPersonality=yes are safe. Do not restrict realtime (audio thread) or add MemoryDenyWriteExecute (WebKit JIT). Resource limits are only safe if the UI starts through StartTransientUnit alone.
+- `ui_launch::LAUNCH_AT_START` gates only the hidden Stage 1 launch. A visible launch (no bus, or tray verdict false) always happens, so WP26 can set it false safely.
+- Idle thread test asserts exactly {freeseriesd, headset} (WP13 headset thread), not 1 thread. `pending_calls == 0` not ported (not exposed).
+- Overlapping `asm_takeover`/`asm_giveback` returns an error (Busy guard); the race was reasoned, not run.
+
+**BLOCKED / notes:** `sandbox_daemon` run all together: `pipewire_gone_exits_75` kills the shared sandbox pipewire so the two following tests fail; each passes alone (as ci-linux.sh runs them).
+
+**Later packages must know:** see the deviations above (hardening block, LAUNCH_AT_START semantics).
