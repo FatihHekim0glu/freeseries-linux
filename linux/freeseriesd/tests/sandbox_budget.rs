@@ -337,17 +337,32 @@ fn cpu_by_thread(pid: u32, secs: u64) {
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
 fn s0_budget() {
-    let d = start_daemon(None);
-    std::thread::sleep(Duration::from_secs(3)); // start-up settles; malloc_trim has run
-    let pid = d.pid().to_string();
-    assert!(
-        // Three 10 s windows; the tight Private_Dirty limit is judged on their median (budget-assert.sh --median).
-        assert_script(&["state", "S0", &pid, "--secs", "10", "--median", "3"]),
-        "the S0 budget failed (plan 13)"
-    );
+    // Private_Dirty is fixed per process (904-932 kB from one start to the next, and once 3.7 MB right after a
+    // rebuild), so the tight limit is judged on the median of three daemon starts (budget-assert.sh median);
+    // every other row must hold in each start.
+    let mut kb = Vec::new();
+    for _ in 0..3 {
+        let d = start_daemon(None);
+        std::thread::sleep(Duration::from_secs(3)); // start-up settles; malloc_trim has run
+        let pid = d.pid();
+        assert!(
+            assert_script(&[
+                "state",
+                "S0",
+                &pid.to_string(),
+                "--secs",
+                "10",
+                "--skip-tight"
+            ]),
+            "the S0 budget failed (plan 13)"
+        );
+        kb.push(rollup(pid, "Private_Dirty").to_string());
+        drop(d);
+    }
+    let mut args = vec!["median", "S0"];
+    args.extend(kb.iter().map(String::as_str));
+    assert!(assert_script(&args), "the S0 Private_Dirty median failed");
 }
-
-// ---- S1, S2 and the analyser -------------------------------------------------------------------------
 
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
@@ -380,7 +395,7 @@ fn s1_s2_and_analyser() {
     d.ok("set_analysing", json!({ "on": false }));
     std::thread::sleep(Duration::from_secs(3));
 
-    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.5 % unless FS_S1_CPU_MILLI says
+    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.7 % unless FS_S1_CPU_MILLI says
     // otherwise); the rest of the test still runs, and the failures are asserted together at the end.
     let mut failed: Vec<&str> = Vec::new();
     if let Some(runs) = std::env::var("FS_S1_PROFILE")
