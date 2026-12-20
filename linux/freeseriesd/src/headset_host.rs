@@ -142,7 +142,8 @@ type StateListener = Box<dyn Fn(&State) + Send + Sync>;
 static LISTENERS: Mutex<Vec<StateListener>> = Mutex::new(Vec::new());
 
 /// Calls `f` with the headset's masked state (see `state()`) every time it changes, on the `headset`
-/// thread: keep it small and have it post to the main loop (WP22's dial policy). Never removed.
+/// thread: keep it small and have it post to the main loop (WP22's dial policy). Never removed. The
+/// listeners are called with the list locked: a listener must not call `on_state` itself.
 pub fn on_state(f: impl Fn(&State) + Send + Sync + 'static) {
     LISTENERS
         .lock()

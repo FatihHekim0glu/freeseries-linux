@@ -265,38 +265,61 @@ impl PlaceSchedule {
 /// Plan §7: "Re-pinning is limited to once per stream per minute, so FreeSeries never fights another
 /// tool (§12)". `Placer::round` (the TS's rule, golden-tested) wants every misplaced app on its channel
 /// at every round; event-driven, that would undo a move made in pavucontrol or KDE within 100 ms, and
-/// two tools that both re-pin would ping-pong. The guard filters the round's moves: a pin of an app is
-/// let through unless every one of its streams was pinned by us less than a minute ago. The first pin of
-/// a new stream is never delayed. Streams are told by `object.serial`, because PipeWire reuses node ids
-/// at once (routing-defaults correction 4).
+/// two tools that both re-pin would ping-pong.
+///
+/// The guard works per stream (told by `object.serial`, because PipeWire reuses node ids at once,
+/// routing-defaults correction 4) and guards what FreeSeries did **not** do: a stream whose
+/// `target.object` was set to a live sink by someone else (a tool's move, or WirePlumber restoring the
+/// choice of another tool) is left alone for [`RepinGuard::WINDOW_MS`] from that change. What FreeSeries
+/// itself wrote is remembered per stream (`wrote`), so its own pins, and a stream FreeSeries pinned
+/// long ago, are never held. The first pin of a new stream is never delayed. Audio starting or
+/// stopping and a changed `assignments` clear it (`clear`): FreeSeries' own release at Stop leaves
+/// nothing to guard, and a user's explicit choice in FreeSeries wins.
 #[derive(Debug, Default)]
 pub struct RepinGuard {
-    pinned: HashMap<u64, u64>,
+    /// Per stream serial: the sink serial FreeSeries last pinned it to.
+    ours: HashMap<u64, u64>,
+    /// Per stream serial: when someone else's move stops being respected (ms).
+    held: HashMap<u64, u64>,
 }
 
 impl RepinGuard {
     pub const WINDOW_MS: u64 = 60_000;
 
-    /// `Ok(())`: pin now (call [`RepinGuard::pinned`] once it was written). `Err(at)`: held back until
-    /// `at`, when the oldest of the streams may be pinned again.
-    pub fn check(&mut self, serials: &[u64], now: u64) -> Result<(), u64> {
-        self.pinned
-            .retain(|_, at| now.saturating_sub(*at) < Self::WINDOW_MS);
-        let held: Vec<u64> = serials
-            .iter()
-            .filter_map(|s| self.pinned.get(s).copied())
-            .collect();
-        if serials.is_empty() || held.len() < serials.len() {
-            return Ok(());
-        }
-        let first = held.iter().copied().min().unwrap_or(now);
-        Err(first + Self::WINDOW_MS)
+    /// FreeSeries pinned `stream` to `sink`.
+    pub fn wrote(&mut self, stream: u64, sink: u64) {
+        self.ours.insert(stream, sink);
     }
 
-    pub fn pinned(&mut self, serials: &[u64], now: u64) {
-        for s in serials {
-            self.pinned.insert(*s, now);
+    /// `stream`'s `target.object` now names the live sink `sink`. If FreeSeries did not put it there,
+    /// somebody else did: hold the stream.
+    pub fn seen(&mut self, stream: u64, sink: u64, now: u64) {
+        if self.ours.get(&stream) != Some(&sink) {
+            self.held.insert(stream, now + Self::WINDOW_MS);
         }
+    }
+
+    /// `Some(at)`: do not pin `stream` before `at`.
+    pub fn held_until(&mut self, stream: u64, now: u64) -> Option<u64> {
+        match self.held.get(&stream) {
+            Some(&at) if at > now => Some(at),
+            Some(_) => {
+                self.held.remove(&stream);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// The stream went away.
+    pub fn forget(&mut self, stream: u64) {
+        self.ours.remove(&stream);
+        self.held.remove(&stream);
+    }
+
+    /// Hold nothing (audio started or stopped, `assignments` changed). What FreeSeries wrote stays known.
+    pub fn clear(&mut self) {
+        self.held.clear();
     }
 }
 
@@ -359,6 +382,8 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
             main.post(move || {
                 with_rt(|rt| {
                     let now = rt.now();
+                    // Stop releases our pins (follow.rs): nothing of it is somebody else's move.
+                    rt.guard.clear();
                     if running {
                         rt.schedule.audio_started(now);
                     } else {
@@ -377,6 +402,7 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
             if rt.assignments != s.assignments || rt.source != s.source {
                 rt.assignments = s.assignments.clone();
                 rt.source = s.source.clone();
+                rt.guard.clear(); // the user chose in FreeSeries
                 let now = rt.now();
                 rt.schedule.poke(now);
             }
@@ -395,11 +421,32 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
             } => lock(&graph).nodes.get(id).is_some_and(|n| {
                 n.is_playback_stream() || crate::pw::registry::Snapshot::is_freeseries(n)
             }),
-            Event::Removed(Entry::Node(n)) => crate::pw::registry::Snapshot::is_freeseries(n),
+            Event::Removed(Entry::Node(n)) => {
+                with_rt(|rt| rt.guard.forget(n.serial));
+                crate::pw::registry::Snapshot::is_freeseries(n)
+            }
             Event::Metadata {
                 which: Which::Default,
-                change: Change::Target(_),
-            } => true,
+                change: Change::Target(id),
+            } => {
+                // Someone (or WirePlumber) set a stream's target: note it unless it is our own write.
+                let seen = {
+                    let g = lock(&graph);
+                    g.nodes
+                        .get(id)
+                        .filter(|n| n.is_playback_stream())
+                        .and_then(|n| target_sink(&g, *id).map(|sink| (n.serial, sink)))
+                };
+                if let Some((stream, sink)) = seen {
+                    with_rt(|rt| {
+                        if rt.schedule.audio() {
+                            let now = rt.now();
+                            rt.guard.seen(stream, sink, now);
+                        }
+                    });
+                }
+                true
+            }
             Event::MetadataBound(Which::Default) | Event::Synced => true,
             _ => false,
         };
@@ -430,43 +477,39 @@ fn tick(cx: &Rc<Daemon>) -> Option<Instant> {
     .flatten()
 }
 
-/// One `place()`: list the apps, work out the moves, pin them, remember an adoption.
+/// The serial of the live sink a stream's target names (`target.object`, else `target.node`, as
+/// WirePlumber and `pinned_sink` read it). `None`: follows the default, or names nothing alive.
+fn target_sink(g: &crate::pw::registry::Snapshot, stream: u32) -> Option<u64> {
+    use crate::pw::registry::Target;
+    let t = g.defaults.targets.get(&stream)?;
+    let node = match t.object.as_ref().or(t.node.as_ref())? {
+        Target::Serial(s) => g.node_by_serial(*s),
+        Target::NodeId(id) => g.nodes.get(id),
+        Target::Name(name) => g.node_by_name(name),
+        Target::FollowDefault => None,
+    }?;
+    node.is_sink().then_some(node.serial)
+}
+
+/// One `place()`: list the apps, work out the moves, pin the streams the guard lets through, remember
+/// an adoption.
 fn round(cx: &Rc<Daemon>) {
+    use crate::pw::registry::ID_PREFIX;
+    use crate::pw::routing::{MetaWrite, pin_writes};
     let routing = PwRouting::new();
     let Ok(apps) = routing.apps() else { return };
-    let (devices, serials) = {
-        let g = lock(&cx.pw.graph);
-        let devices = loopguard::outputs(&g);
-        let own = std::process::id();
-        let serials: HashMap<u32, Vec<u64>> = apps
-            .iter()
-            .map(|a| {
-                let ids = streams_of_pid(&g, own, a.pid);
-                let s = ids
-                    .iter()
-                    .filter_map(|id| g.nodes.get(id).map(|n| n.serial))
-                    .collect();
-                (a.pid, s)
-            })
-            .collect();
-        (devices, serials)
-    };
+    let devices = loopguard::outputs(&lock(&cx.pw.graph));
     let (assignments, source) =
         settings::with(|s| (s.assignments.clone(), s.source.clone())).unwrap_or_default();
     let channels = super::plan::channels(&devices, source.as_deref());
-    let Some((adopted, moves, retry)) = with_rt(|rt| {
-        let now = rt.now();
+    let Some((adopted, moves)) = with_rt(|rt| {
         let r = rt.placer.round(&apps, &channels, &assignments);
-        let mut moves = Vec::new();
-        let mut retry: Option<u64> = None;
-        for (pid, device) in r.moves {
-            let s = serials.get(&pid).map_or(&[][..], Vec::as_slice);
-            match rt.guard.check(s, now) {
-                Ok(()) => moves.push((pid, device.to_owned())),
-                Err(at) => retry = Some(retry.map_or(at, |t: u64| t.min(at))),
-            }
-        }
-        (r.assignments, moves, retry)
+        let moves: Vec<(u32, String)> = r
+            .moves
+            .into_iter()
+            .map(|(pid, device)| (pid, device.to_owned()))
+            .collect();
+        (r.assignments, moves)
     }) else {
         return;
     };
@@ -482,29 +525,70 @@ fn round(cx: &Rc<Daemon>) {
             Err(e) => log::warn!("placement: {e}"),
         }
     }
+    // Per stream: the writes of the streams that are not held, and when the held ones may be pinned.
+    let mut writes: Vec<MetaWrite> = Vec::new();
+    let mut wrote: Vec<(u64, u64)> = Vec::new();
+    let mut streams_pinned = 0usize;
     let mut failed = false;
-    let mut pinned = Vec::new();
-    for (pid, device) in &moves {
-        match routing.assign(*pid, Some(device)) {
-            Ok(()) => pinned.push(*pid),
-            Err(e) => {
-                log::debug!("placement: pid {pid}: {e}");
+    let mut retry: Option<u64> = None;
+    {
+        let g = lock(&cx.pw.graph);
+        let own = std::process::id();
+        for (pid, device) in &moves {
+            let sink = device
+                .strip_prefix(ID_PREFIX)
+                .and_then(|name| g.node_by_name(name))
+                .filter(|n| n.is_sink())
+                .map(|n| n.serial);
+            let ids = streams_of_pid(&g, own, *pid);
+            let (Some(sink), false) = (sink, ids.is_empty()) else {
+                log::debug!("placement: pid {pid}: no stream or no output yet");
                 failed = true;
+                continue;
+            };
+            for id in ids {
+                let Some(stream) = g.nodes.get(&id).map(|n| n.serial) else {
+                    continue;
+                };
+                let held = with_rt(|rt| {
+                    let now = rt.now();
+                    rt.guard.held_until(stream, now)
+                })
+                .flatten();
+                if let Some(at) = held {
+                    retry = Some(retry.map_or(at, |t| t.min(at)));
+                    continue;
+                }
+                let w = pin_writes(&g, id, sink);
+                if !w.is_empty() {
+                    writes.extend(w);
+                    wrote.push((stream, sink));
+                    streams_pinned += 1;
+                }
             }
         }
     }
-    if !pinned.is_empty() {
-        log::info!(
-            "placement: pinned {} app(s) to their channels",
-            pinned.len()
-        );
+    if !writes.is_empty() {
+        let applied = cx
+            .pw
+            .with_metadata(Which::Default, |md| {
+                for w in &writes {
+                    md.set_property(w.subject, w.key, w.type_, w.value.as_deref());
+                }
+            })
+            .is_some();
+        if applied {
+            log::info!("placement: pinned {streams_pinned} stream(s) to their channels");
+        } else {
+            log::debug!("placement: the default metadata is not there");
+            failed = true;
+            wrote.clear();
+        }
     }
     with_rt(|rt| {
         let now = rt.now();
-        for pid in pinned {
-            if let Some(s) = serials.get(&pid) {
-                rt.guard.pinned(s, now);
-            }
+        for (stream, sink) in wrote {
+            rt.guard.wrote(stream, sink);
         }
         if failed {
             rt.schedule.failed(now);
@@ -645,30 +729,40 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_is_repinned_at_most_once_a_minute_and_a_new_one_never_waits() {
+    fn only_what_somebody_else_did_is_held_for_a_minute_per_stream() {
         let mut g = RepinGuard::default();
+        assert_eq!(g.held_until(7, 0), None, "a new stream is never delayed");
+        g.wrote(7, 100);
+        g.seen(7, 100, 1000); // our own pin coming back as an event
+        assert_eq!(g.held_until(7, 1000), None);
+        g.seen(7, 200, 2000); // someone moved it
+        assert_eq!(g.held_until(7, 2001), Some(2000 + RepinGuard::WINDOW_MS));
         assert_eq!(
-            g.check(&[7], 1000),
-            Ok(()),
-            "the first pin is never delayed"
+            g.held_until(8, 2001),
+            None,
+            "another stream of the app is free"
         );
-        g.pinned(&[7], 1000);
+        g.seen(9, 200, 3000); // WirePlumber restored a choice of another tool on a stream we never pinned
+        assert_eq!(g.held_until(9, 3001), Some(3000 + RepinGuard::WINDOW_MS));
         assert_eq!(
-            g.check(&[7], 2000),
-            Err(1000 + RepinGuard::WINDOW_MS),
-            "someone moved it: not undone within the minute"
-        );
-        assert_eq!(
-            g.check(&[7, 8], 2000),
-            Ok(()),
-            "a new stream of the same app is pinned at once"
-        );
-        assert_eq!(
-            g.check(&[7], 1000 + RepinGuard::WINDOW_MS),
-            Ok(()),
+            g.held_until(7, 2000 + RepinGuard::WINDOW_MS),
+            None,
             "after the minute it may be pinned again"
         );
-        assert_eq!(g.check(&[], 0), Ok(()));
+        g.clear();
+        assert_eq!(g.held_until(9, 3001), None);
+        g.seen(7, 100, 5000);
+        assert_eq!(
+            g.held_until(7, 5001),
+            None,
+            "ours stays known after a clear"
+        );
+        g.forget(7);
+        g.seen(7, 100, 6000);
+        assert!(
+            g.held_until(7, 6001).is_some(),
+            "a forgotten stream is a new one"
+        );
     }
 
     #[test]

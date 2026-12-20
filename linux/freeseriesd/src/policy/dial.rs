@@ -25,8 +25,8 @@ use super::placement::patch_and_announce;
 use super::plan::VirtualChannel;
 use super::settings::{self, Json};
 use crate::daemon::{Daemon, try_cx};
-use crate::pw::registry::{Entry, Kind, Snapshot, lock};
-use crate::pw::{Event, loopguard};
+use crate::pw::loopguard;
+use crate::pw::registry::lock;
 
 /// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
 ///
@@ -395,15 +395,8 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         return Ok(());
     }
     let (dial_on, source) = settings::with(|s| (s.dial, s.source.clone())).unwrap_or((true, None));
-    RT.with(|r| {
-        *r.borrow_mut() = Some(Runtime {
-            policy: DialPolicy::default(),
-            state: crate::headset_host::state(),
-            dial_on,
-            source,
-        })
-    });
-    // The headset thread only posts: the state is looked at on the main loop.
+    // Register first, then read: a state emitted between the two reaches the callback, which posts it
+    // (the main loop runs it after this function, when `RT` exists), so none is lost.
     let main = cx.main.clone();
     crate::headset_host::on_state(move |state| {
         let state = state.clone();
@@ -416,6 +409,14 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
             mark();
         });
     });
+    RT.with(|r| {
+        *r.borrow_mut() = Some(Runtime {
+            policy: DialPolicy::default(),
+            state: crate::headset_host::state(),
+            dial_on,
+            source,
+        })
+    });
     settings::on_change(|s| {
         RT.with(|r| {
             if let Some(rt) = r.borrow_mut().as_mut()
@@ -425,34 +426,12 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
             }
         });
     });
-    // The channel count (`hasBalance`) follows our channel sinks.
-    cx.pw.observe(|ev| {
-        let ours = match ev {
-            Event::Added {
-                kind: Kind::Node, ..
-            }
-            | Event::Info {
-                kind: Kind::Node, ..
-            } => false, // checked against the graph in `settle`, which is cheap when nothing changed
-            Event::Removed(Entry::Node(n)) => Snapshot::is_freeseries(n),
-            Event::Synced => true,
-            _ => false,
-        };
-        if ours {
-            mark();
-        }
-    });
+    // The channel count (`hasBalance`) follows the usable outputs, which only count sinks that have
+    // ports; those arrive in a later loop iteration than the node (`outputs_may_have_changed` covers a
+    // sink's ports coming and going, as the plan area does).
     let graph = cx.pw.graph.clone();
     cx.pw.observe(move |ev| {
-        if let Event::Added {
-            kind: Kind::Node,
-            id,
-        } = ev
-            && lock(&graph)
-                .nodes
-                .get(id)
-                .is_some_and(Snapshot::is_freeseries)
-        {
+        if crate::pw::backend::outputs_may_have_changed(ev, &graph) {
             mark();
         }
     });

@@ -4,7 +4,10 @@
 //! ```sh
 //! for t in a_new_stream_with_a_saved_assignment_is_pinned_within_300_ms \
 //!          a_burst_of_20_browser_streams_is_debounced \
-//!          a_move_made_by_another_tool_is_not_undone_within_a_minute; do
+//!          a_move_made_by_another_tool_is_not_undone_within_a_minute \
+//!          a_wireplumber_restored_move_of_another_tool_is_left_alone \
+//!          stop_then_start_pins_the_app_again_at_once \
+//!          a_second_channel_claims_the_dial; do
 //!   tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_placement -- --ignored --exact $t
 //! done
 //! ```
@@ -79,6 +82,7 @@ fn start() -> Daemon {
         .env_remove("JOURNAL_STREAM")
         .env("FREESERIES_PLAN_FORCE", "1")
         .env("FREESERIES_PLACEMENT_FORCE", "1")
+        .env("FREESERIES_DIAL_FORCE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log)
@@ -226,7 +230,10 @@ impl Monitor {
         let log = seen.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if line.contains("\"application.name\"") || line.contains("\"target.object\"") {
+                if line.contains("\"application.name\"")
+                    || line.contains("\"target.object\"")
+                    || line.contains("\"node.name\": \"browser-")
+                {
                     log.lock().unwrap().push((Instant::now(), line));
                 }
             }
@@ -283,6 +290,7 @@ fn a_new_stream_with_a_saved_assignment_is_pinned_within_300_ms() {
 #[ignore = "needs tools/pw-sandbox/run.sh"]
 fn a_burst_of_20_browser_streams_is_debounced() {
     let _d = daemon_with(json!({ "Browser": "chat" }));
+    let monitor = Monitor::start();
     let start = Instant::now();
     let players: Vec<Child> = (0..20)
         .map(|i| player("Browser", &format!("browser-{i}")))
@@ -294,12 +302,43 @@ fn a_burst_of_20_browser_streams_is_debounced() {
         (0..20).all(|i| pin_of(&all, &format!("browser-{i}")).as_deref() == Some(chat.as_str()))
     });
     let rounds = pins_in_log();
-    eprintln!("20 streams spawned in {spawned:?}: {rounds} placement rounds that pinned");
-    assert!(
-        rounds < 20,
-        "every stream was a round of its own ({rounds})"
+    // Per stream: the n-th stream to appear against the n-th pin written (pins carry no name).
+    let seen = monitor.seen.lock().unwrap();
+    let mut appeared: Vec<Instant> = (0..20)
+        .map(|i| {
+            let name = format!("\"node.name\": \"browser-{i}\"");
+            seen.iter()
+                .find(|(_, l)| l.contains(&name))
+                .map(|(t, _)| *t)
+                .unwrap_or_else(|| panic!("stream {i} was not seen"))
+        })
+        .collect();
+    appeared.sort();
+    let mut pins: Vec<Instant> = seen
+        .iter()
+        .filter(|(_, l)| l.contains("\"target.object\""))
+        .map(|(t, _)| *t)
+        .collect();
+    pins.sort();
+    assert!(pins.len() >= 20, "{} pins seen", pins.len());
+    let worst = appeared
+        .iter()
+        .zip(&pins)
+        .map(|(a, p)| p.saturating_duration_since(*a))
+        .max()
+        .unwrap();
+    eprintln!(
+        "20 streams spawned in {spawned:?}: {rounds} pinning rounds, worst pin {worst:?} after its stream"
     );
-    assert!(rounds >= 1);
+    assert!(
+        (1..=3).contains(&rounds),
+        "a burst is a few rounds, not one per stream ({rounds})"
+    );
+    assert!(
+        worst < Duration::from_millis(300),
+        "a stream waited {worst:?}"
+    );
+    drop(seen);
     players.into_iter().for_each(kill);
 }
 
@@ -335,4 +374,136 @@ fn a_move_made_by_another_tool_is_not_undone_within_a_minute() {
     );
     assert_eq!(pins_in_log(), 1, "it pinned once and left the move alone");
     kill(foo);
+}
+
+fn move_stream(id: u64, sink: u64) {
+    let st = Command::new("pw-metadata")
+        .args([
+            &id.to_string(),
+            "target.object",
+            &sink.to_string(),
+            "Spa:Id",
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(st.success());
+}
+
+/// Another tool's choice is respected per stream, also when WirePlumber restores it on a new stream of
+/// the app (it remembers the last target of an app name): FreeSeries never pinned that stream, and it
+/// does not fight the tool by pinning it.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn a_wireplumber_restored_move_of_another_tool_is_left_alone() {
+    let _d = daemon_with(json!({ "Foo": "media" }));
+    let foo = player("Foo", "foo-1");
+    wait_for("Foo is pinned", Duration::from_secs(5), || {
+        pin_of(&dump(), "foo-1").is_some()
+    });
+    let all = dump();
+    let speakers = serial(&all, "test.speakers");
+    move_stream(node_id(&all, "foo-1").unwrap(), speakers);
+    std::thread::sleep(Duration::from_millis(500));
+    // Another process of the app opens a stream; WirePlumber puts it where the last move went.
+    let foo2 = player("Foo", "foo-2");
+    wait_for(
+        "the new stream has a target",
+        Duration::from_secs(5),
+        || pin_of(&dump(), "foo-2").is_some(),
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    let all = dump();
+    assert_eq!(pin_of(&all, "foo-2"), Some(speakers.to_string()));
+    assert_eq!(pin_of(&all, "foo-1"), Some(speakers.to_string()));
+    assert_eq!(pins_in_log(), 1, "one pin of ours, never a re-pin");
+    kill(foo);
+    kill(foo2);
+}
+
+/// Stop releases every pin; starting again pins at once (not a minute later).
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn stop_then_start_pins_the_app_again_at_once() {
+    let d = daemon_with(json!({ "Foo": "media" }));
+    let foo = player("Foo", "foo-stream");
+    wait_for("Foo is pinned", Duration::from_secs(5), || {
+        pin_of(&dump(), "foo-stream").is_some()
+    });
+    d.ctl("settings_patch", json!({ "patch": { "running": false } }))
+        .unwrap();
+    wait_for("the pin is released", Duration::from_secs(5), || {
+        pin_of(&dump(), "foo-stream").is_none()
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    d.ctl("settings_patch", json!({ "patch": { "running": true } }))
+        .unwrap();
+    let t = Instant::now();
+    wait_for("Foo is pinned again", Duration::from_secs(5), || {
+        pin_of(&dump(), "foo-stream").is_some()
+    });
+    let waited = t.elapsed();
+    eprintln!("pinned again {waited:?} after the start was requested");
+    assert!(
+        waited < Duration::from_secs(3),
+        "pinned again after {waited:?}"
+    );
+    let all = dump();
+    assert_eq!(
+        pin_of(&all, "foo-stream"),
+        Some(serial(&all, "freeseries.media").to_string())
+    );
+    assert_eq!(pins_in_log(), 2);
+    kill(foo);
+}
+
+/// Voluntary context switches of the `headset` thread: each `set_dial` nudges it once.
+fn headset_wakeups(pid: u32) -> u64 {
+    std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .flatten()
+        .filter(|t| {
+            std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c.trim() == "headset")
+        })
+        .filter_map(|t| std::fs::read_to_string(t.path().join("status")).ok())
+        .flat_map(|s| {
+            s.lines()
+                .find_map(|l| {
+                    l.strip_prefix("voluntary_ctxt_switches:")
+                        .map(|v| v.trim().parse::<u64>().ok())
+                })
+                .flatten()
+        })
+        .sum()
+}
+
+/// The dial follows the channel count: a second channel claims it (the ports of the new sink arrive in
+/// a later loop iteration than its node; no unrelated change may be needed).
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn a_second_channel_claims_the_dial() {
+    let first = start();
+    first.ctl("install_device", json!({})).unwrap();
+    let file = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap())
+        .join("freeseries/settings.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        settings(json!({}))
+            .to_string()
+            .replace("\"running\":true", "\"running\":false"),
+    )
+    .unwrap();
+    drop(first);
+    let d = start();
+    let pid = d.child.id();
+    std::thread::sleep(Duration::from_secs(2));
+    let before = headset_wakeups(pid);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(headset_wakeups(pid), before, "the headset thread is idle");
+    d.ctl("add_channel_device", json!({})).unwrap();
+    wait_for("the dial is claimed", Duration::from_secs(3), || {
+        headset_wakeups(pid) > before
+    });
 }
