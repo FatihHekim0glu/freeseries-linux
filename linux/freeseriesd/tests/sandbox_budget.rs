@@ -129,12 +129,26 @@ impl Daemon {
     }
 }
 
+/// Two adjacent free ports, picked once per test process (installed = base, dev = base + 1).
+fn agent_base() -> u16 {
+    static BASE: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *BASE.get_or_init(|| loop {
+        let a = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let p = a.local_addr().unwrap().port();
+        if (1024..65535).contains(&p) && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok() {
+            return p;
+        }
+    })
+}
+
 /// The daemon with every policy area running in it, and `ui` as the UI binary.
 fn start_daemon(ui: Option<&str>) -> Daemon {
     let log = std::fs::File::create(sandbox().join("freeseriesd.log")).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_freeseriesd"));
     cmd.arg("run")
         .env_remove("FREESERIES_INSTANCE")
+        // A free agent-port pair of its own: the sandbox shares the host network, 47630 is the live FreeSeries'.
+        .env("FREESERIES_AGENT_PORT", agent_base().to_string())
         .env_remove("JOURNAL_STREAM")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -340,7 +354,7 @@ fn s1_s2_and_analyser() {
     d.ok("set_analysing", json!({ "on": false }));
     std::thread::sleep(Duration::from_secs(3));
 
-    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.75 % unless FS_S1_CPU_MILLI says
+    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.5 % unless FS_S1_CPU_MILLI says
     // otherwise); the rest of the test still runs, and the failures are asserted together at the end.
     let mut failed: Vec<&str> = Vec::new();
     cpu_by_thread(pid, 10);

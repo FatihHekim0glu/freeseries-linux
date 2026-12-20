@@ -1,5 +1,5 @@
 //! WP25 acceptance: the agent's tools run in the daemon, with no UI process (plan §11.8, Stage 2).
-//! Ignored by default; inside the PipeWire sandbox, on the development instance (port 47631):
+//! Ignored by default; inside the PipeWire sandbox, on the development instance (its own free agent-port pair):
 //!
 //! ```sh
 //! tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_agent -- --ignored --test-threads=1

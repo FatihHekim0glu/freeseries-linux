@@ -41,6 +41,9 @@ jobs:
           #   it brings libmysofa). pipewire-pulse: pacat for the pulse tests. llvm: llvm-rc for the winapp
           #   stage. kwin: the private headless KWin of the two idle tests of the desktop stage.
           # If a first run dies on pacman's Landlock sandbox in the container, add --disable-sandbox.
+          # kwin_wayland carries file capability cap_sys_nice=ep: the kernel refuses to exec it (EPERM) when the
+          #   container's bounding set lacks CAP_SYS_NICE (Docker's default). The container is thrown away.
+          setcap -r /usr/bin/kwin_wayland 2>/dev/null || true
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
 

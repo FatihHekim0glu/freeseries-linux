@@ -114,10 +114,12 @@ stage_clippy() {
 # names). Tests named in $run_ignored_skip (an extended regexp) are run by the caller with their own setup, and
 # `helper_*` are the helper processes some tests start from their own binary (not tests). Failures are collected.
 run_ignored() {
-	local stage=$1 n t failed=() total=0 prof=${SANDBOX_PROFILE:-dist}; shift
+	local stage=$1 n t failed=() total=0 before prof=${SANDBOX_PROFILE:-dist}; shift
 	need "$stage" cargo || return 0
 	for n in "$@"; do
-		cargo test --profile "$prof" --locked -p freeseriesd --test "$n" --no-run
+		# (a function called from a `||` list runs without set -e: a target that does not build must fail here)
+		cargo test --profile "$prof" --locked -p freeseriesd --test "$n" --no-run || { echo "FAIL $stage: $n does not build" >&2; return 1; }
+		before=$total
 		while read -r t; do
 			[[ $t == helper_* ]] && continue
 			[ -n "${run_ignored_skip:-}" ] && [[ $t =~ ^($run_ignored_skip)$ ]] && continue
@@ -125,6 +127,7 @@ run_ignored() {
 			echo "--- $stage $n::$t"
 			tools/pw-sandbox/run.sh cargo test --profile "$prof" --locked -p freeseriesd --test "$n" -- --ignored --exact "$t" || failed+=("$n::$t")
 		done < <(cargo test --profile "$prof" --locked -p freeseriesd --test "$n" -- --ignored --list --format=terse 2>/dev/null | sed -n 's/: test$//p')
+		((total > before)) || { echo "FAIL $stage: test target $n lists no #[ignore] tests" >&2; return 1; }
 	done
 	((total)) || { echo "FAIL $stage: $* list no #[ignore] tests" >&2; return 1; }
 	if ((${#failed[@]})); then
@@ -237,7 +240,7 @@ stage_windows() { # plan 5.3: the Windows build keeps compiling (check only; it 
 		mb=$(git merge-base HEAD "$base") || { echo "FAIL windows: no merge base of HEAD and $base (shallow clone?)" >&2; exit 1; }
 		git diff --exit-code "$mb" -- examples/ app/src-tauri/tauri.conf.json .github/workflows/build.yml
 	else
-		echo "NOTE windows: neither origin/master nor master exists, skipped the unchanged-files diff"
+		skip windows "neither origin/master nor master exists: the unchanged-files diff was not run"
 	fi
 }
 

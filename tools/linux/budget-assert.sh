@@ -6,7 +6,7 @@
 #                    [--main-comm freeseriesd] [--engine-comm engine] [--headset-comm headset] [--budget PATH]
 #       RSS / PSS / Private_Dirty / threads of the daemon in that state, plus wakeups per thread and CPU over --secs:
 #         S0: main <= 1 per 10 s, engine 0, headset 0, CPU <= 0.1 %   S1: engine 1 per 30 s, main as S0, data-loop.0 at quantum
-#         rate, CPU <= 0.75 % of one core (--silence: 0.1 %, the exact-zero skip)
+#         rate, CPU <= 0.5 % of one core (--silence: 0.1 %, the exact-zero skip)
 #         Also the trim gates (docs/linux-port-status.md, mem-trim): Private_Dirty and Pss_Shmem of the daemon itself,
 #         which are stable to about 20 kB from run to run, where PSS moves by 400 kB with the libraries other
 #         processes share. The S1/S2 numbers are the measured dist build plus about 15 %; S0 (940 kB) is tight, about 3 % above the measured
@@ -28,9 +28,9 @@
 #                    PLUS any process whose environment carries that pid's non-live XDG_RUNTIME_DIR: a leaked WebKit helper
 #                    is reparented to the subreaper (systemd --user) when the UI exits, so ancestry alone misses it (verified).
 #   budget-assert.sh rt-clean <pid> [--secs 10]  data-loop.0 made no unexpected wakeups: prints its rate, fails > 110 % of 48000/quantum
-#       S1 CPU limit: 0.75 % of one core (re-baselined by G6.9: the graph alone costs about 0.38 %, see the S1 line below;
-#       section 13's literal 0.5 % cannot be met). FS_S1_CPU_MILLI=<thousandths of a percent> overrides it for one run
-#       (500 = the literal 0.5 %).
+#       S1 CPU limit: the literal 0.5 % of section 13 (the graph alone costs about 0.38 %, see the S1 line below);
+#       FS_S1_CPU_MILLI=<thousandths of a percent> (e.g. 750) is an explicit, per-run opt-in to a re-baselined limit
+#       (the decision is the user's: nothing is recorded yet).
 # Units: 1 MB = 1024 kB, as in tools/budget.sh. Exit: 0 pass, 1 budget exceeded, 2 usage / measurement error, 3 soft limit exceeded.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,12 +52,12 @@ case $cmd in
     [ -d /proc/$pid ] || { echo "no such pid $pid" >&2; exit 2; }
     case $st in # cpu limit in thousandths of a percent of one core ("" = not in section 13)
       S0) rss=12288; pss=5120; pd=3072; thr=4; cpu=100; tpd=940; tsh=64 ;;
-      # S1 CPU: section 13 said 0.5 %. Measured (G6.9, dist build in the sandbox, 3 channels of 10 bands, music into
+      # S1 CPU: section 13 says 0.5 %. Measured (G6.9, dist build in the sandbox, 3 channels of 10 bands, music into
       # Media, data-loop.0 over 20 s, three alternating rounds): 0.38 % with flat EQs, 0.56-0.66 % with ten bands. So
       # about 0.38 % is the cost of the graph (a wakeup per quantum, port copies, the node's process callback), the
       # EQ adds 0.18-0.28 % (4 chains x 2 ch x 10 biquads at 48 kHz = 3.8 M steps/s), and the sum cannot meet 0.5 %.
-      # The default is 750 (PLAN-CORRECTIONS C5 asked for a re-baseline); FS_S1_CPU_MILLI=500 restores the literal one.
-      S1) rss=14336; pss=6144; pd=4096; thr=4; tpd=1900; tsh=270; cpu=${FS_S1_CPU_MILLI:-750}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
+      # The default stays at the literal 0.5 % until the user decides on a number; FS_S1_CPU_MILLI=750 opts in for one run.
+      S1) rss=14336; pss=6144; pd=4096; thr=4; tpd=1900; tsh=270; cpu=${FS_S1_CPU_MILLI:-500}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
       S2) rss=15872; pss=""; pd=5120; thr=4; cpu=""; tpd=2200; tsh=330 ;;
       *) echo "unknown state $st (S0 S1 S2)" >&2; exit 2 ;;
     esac

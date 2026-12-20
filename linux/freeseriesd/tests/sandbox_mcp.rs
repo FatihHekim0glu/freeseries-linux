@@ -388,10 +388,8 @@ fn exchange(port: u16, c: &Case) -> String {
     }
 }
 
-/// The status line and the headers of a raw response: everything before the blank line (or before the
-/// `<read error: ..>` marker `exchange` appends when the peer reset the connection).
+/// A raw response without the `<read error: ..>` marker `exchange` appends when the peer reset the connection.
 fn head(s: &str) -> &str {
-    let s = s.split("\r\n\r\n").next().unwrap_or(s);
     s.split("<read error:").next().unwrap_or(s)
 }
 
@@ -411,7 +409,10 @@ fn every_response_is_byte_identical_to_agent_rs() {
         // are what must match, and the case that differs is printed in full below.
         let reset = |s: &str| s.contains("<read error:");
         let same = if reset(&a) || reset(&b) {
-            head(&a) == head(&b)
+            // Same status line, and the shorter of the two byte streams (marker stripped) is a prefix of the other:
+            // a reset cuts the headers off at an arbitrary point.
+            let (x, y) = (head(&a), head(&b));
+            first(x) == first(y) && (x.starts_with(y) || y.starts_with(x))
         } else {
             a == b
         };
