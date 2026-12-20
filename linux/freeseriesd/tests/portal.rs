@@ -9,7 +9,10 @@
 //! tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test portal -- --ignored --test-threads=1
 //! ```
 //!
-//! The idle test needs a Wayland compositor with `ext_idle_notifier_v1` as well (a headless KWin started
+//! The two idle tests with `kwin` in their name FAIL unless `FSD_KWIN` names a private headless KWin
+//! (a skipped acceptance test must never read as a pass); without one, run the rest with `--skip kwin`.
+//!
+//! The idle tests need a Wayland compositor with `ext_idle_notifier_v1` as well (a headless KWin started
 //! inside the sandbox, never the user's session); see `idle_with_a_private_kwin`.
 #![cfg(target_os = "linux")]
 #![allow(clippy::type_complexity)]
@@ -40,6 +43,17 @@ struct Calls(Arc<Mutex<Vec<String>>>);
 
 impl Calls {
     fn say(&self, line: String) {
+        // The activated fake portal (another process) logs into a file the test reads.
+        if let Some(f) = std::env::var_os("FSD_CALLS_FILE") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(f)
+            {
+                let _ = writeln!(f, "{line}");
+            }
+        }
         self.0.lock().unwrap().push(line);
     }
     fn with(&self, prefix: &str) -> Vec<String> {
@@ -755,10 +769,8 @@ fn idle_without_wayland_is_zero_and_opens_no_socket() {
 #[test]
 #[ignore]
 fn idle_with_a_private_kwin() {
-    let Some(sock) = std::env::var_os("FSD_KWIN") else {
-        eprintln!("FSD_KWIN not set: skipped");
-        return;
-    };
+    let sock = std::env::var_os("FSD_KWIN")
+        .expect("FSD_KWIN is not set: this test needs the private headless KWin (see above); without one, pass `--skip kwin`");
     let text = sock.to_string_lossy().to_string();
     assert!(
         text.contains("/run/kwin.") && text.ends_with("/wayland-fsd"),
@@ -797,10 +809,8 @@ fn idle_with_a_private_kwin() {
 #[test]
 #[ignore]
 fn idle_rearm_and_disarm_with_a_private_kwin() {
-    let Some(sock) = std::env::var_os("FSD_KWIN") else {
-        eprintln!("FSD_KWIN not set: skipped");
-        return;
-    };
+    let sock = std::env::var_os("FSD_KWIN")
+        .expect("FSD_KWIN is not set: this test needs the private headless KWin (see above); without one, pass `--skip kwin`");
     let text = sock.to_string_lossy().to_string();
     assert!(
         text.contains("/run/kwin.") && text.ends_with("/wayland-fsd"),
@@ -841,4 +851,127 @@ fn idle_rearm_and_disarm_with_a_private_kwin() {
     assert_eq!(sockets(pid), before, "Wayland socket closed");
     assert_eq!(ctl("idle_seconds", json!({})), Ok(json!(0)));
     assert_eq!(sockets(pid), before + 1, "a question arms it again");
+}
+
+/// Not a test: the activated service of `activation_starts_one_flow_only`. The private bus starts this
+/// binary (with FSD_FAKE_PORTAL_SERVICE) when somebody calls the portal's name, and the call waits for it.
+#[test]
+#[ignore]
+fn activated_fake_portal_service() {
+    if std::env::var_os("FSD_FAKE_PORTAL_SERVICE").is_none() {
+        return;
+    }
+    if let Some(f) = std::env::var_os("FSD_PID_FILE") {
+        let _ = std::fs::write(f, std::process::id().to_string());
+    }
+    let _portal = FakePortal::start(&[], &[], false);
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+/// D-Bus activation announces the new owner (`NameOwnerChanged("", new)`) BEFORE the activated portal
+/// answers the queued `Register`. The daemon must keep that one flow: one Register, one CreateSession,
+/// one BindShortcuts, and switching off closes every session. The private bus has exactly one servicedir
+/// (this fake), so no real portal can start.
+#[test]
+#[ignore]
+fn activation_starts_one_flow_only() {
+    use std::io::Write;
+    if std::env::var_os("FSD_FAKE_PORTAL_SERVICE").is_some() {
+        return;
+    }
+    let dir = sandbox().join("activation");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("services")).unwrap();
+    let addr = format!("unix:path={}/bus", dir.display());
+    let calls_file = dir.join("calls");
+    let exe = std::env::current_exe().unwrap();
+    std::fs::write(
+        dir.join("services/portal.service"),
+        format!(
+            "[D-BUS Service]\nName={PORTAL}\nExec=/usr/bin/env FSD_FAKE_PORTAL_SERVICE=1 FSD_CALLS_FILE={} FSD_PID_FILE={}/fake.pid DBUS_SESSION_BUS_ADDRESS={addr} {} --ignored --exact activated_fake_portal_service --test-threads=1\n",
+            calls_file.display(),
+            dir.display(),
+            exe.display()
+        ),
+    )
+    .unwrap();
+    let mut conf = std::fs::File::create(dir.join("bus.conf")).unwrap();
+    write!(
+        conf,
+        "<busconfig><type>session</type><listen>{addr}</listen><servicedir>{}/services</servicedir>\
+         <policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>\
+         <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>",
+        dir.display()
+    )
+    .unwrap();
+    drop(conf);
+    struct Bus(
+        std::process::Child,
+        std::path::PathBuf,
+        Option<std::ffi::OsString>,
+    );
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            // The activated fake wrote its pid into the calls file's sibling; kill what we started.
+            if let Ok(p) = std::fs::read_to_string(&self.1)
+                && let Ok(pid) = p.trim().parse::<i32>()
+            {
+                // SAFETY: signals the fake portal this test started.
+                unsafe { libc::kill(pid, libc::SIGTERM) };
+            }
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+            unsafe {
+                match &self.2 {
+                    Some(v) => std::env::set_var("DBUS_SESSION_BUS_ADDRESS", v),
+                    None => std::env::remove_var("DBUS_SESSION_BUS_ADDRESS"),
+                }
+            }
+        }
+    }
+    let child = std::process::Command::new("dbus-daemon")
+        .arg(format!("--config-file={}/bus.conf", dir.display()))
+        .arg("--nofork")
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .expect("dbus-daemon");
+    let _bus = Bus(
+        child,
+        dir.join("fake.pid"),
+        std::env::var_os("DBUS_SESSION_BUS_ADDRESS"),
+    );
+    let sock = dir.join("bus");
+    let until = Instant::now() + SHORT;
+    while !sock.exists() {
+        assert!(Instant::now() < until, "the private bus did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &addr) };
+
+    let mut s = Setup::start("portal-activation.log", &[]);
+    let r = s.set_hotkeys(true);
+    assert_eq!(r["ok"], json!([]), "{r}");
+    let lines = std::fs::read_to_string(&calls_file).unwrap_or_default();
+    let count = |p: &str| lines.lines().filter(|l| l.starts_with(p)).count();
+    assert_eq!(count("Register"), 1, "{lines}");
+    assert_eq!(count("CreateSession"), 1, "{lines}");
+    assert_eq!(count("BindShortcuts"), 1, "{lines}");
+    let r = s.set_hotkeys(false);
+    assert_eq!(r["ok"], json!([]), "{r}");
+    let until = Instant::now() + SHORT;
+    loop {
+        let lines = std::fs::read_to_string(&calls_file).unwrap_or_default();
+        let closes = lines
+            .lines()
+            .filter(|l| l.starts_with("Session.Close"))
+            .count();
+        if closes == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "off must close the session:\n{lines}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

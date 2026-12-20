@@ -141,10 +141,12 @@ pub fn close_session(session: &str) -> Message {
 /// ("erroneously implemented as s"); `o` is accepted too.
 pub fn parse_session(msg: &Message) -> Option<(u32, Option<String>)> {
     let (code, results): (u32, PropMap) = msg.read2().ok()?;
+    // A handle that is not an object path would panic in `Path::from` later (panic=abort): a failed call.
     let handle = results
         .get("session_handle")
         .and_then(|v| v.0.as_str())
-        .map(str::to_string);
+        .and_then(|s| ::dbus::Path::new(s).ok())
+        .map(|p| p.to_string());
     Some((code, handle))
 }
 
@@ -212,6 +214,8 @@ struct Hotkeys {
     stale: bool,
     session: Option<String>,
     seq: u32,
+    /// Bumped whenever the portal gets a new owner: the callbacks of an older flow are ignored.
+    generation: u32,
     waits: Vec<(String, Step)>,
     /// `set_hotkeys(true)` calls waiting for the flow to end.
     replies: Vec<Responder>,
@@ -302,7 +306,11 @@ fn flow_start() {
     if with(|h| h.registered) {
         return flow_session();
     }
-    conn.call(register(), |r| {
+    let generation = with(|h| h.generation);
+    conn.call(register(), move |r| {
+        if with(|h| h.generation != generation) {
+            return; // the portal changed under it: a newer flow owns the state
+        }
         match r {
             Ok(_) => {}
             Err(e) if e.name() == Some("org.freedesktop.DBus.Error.ServiceUnknown") => {
@@ -332,7 +340,11 @@ fn next_request(step: Step) -> Option<(String, String)> {
 }
 
 /// The returned handle should equal the predicted path; very old portals differ, follow them.
-fn follow_handle(predicted: &str, r: super::conn::Reply) {
+fn follow_handle(predicted: &str, generation: u32, r: super::conn::Reply) {
+    // An older flow's answer: its waits were already dropped (and their rules removed) by `on_owner`.
+    if with(|h| h.generation != generation) {
+        return;
+    }
     match r {
         Ok(m) => {
             if let Ok(handle) = m.read1::<::dbus::Path>()
@@ -341,6 +353,7 @@ fn follow_handle(predicted: &str, r: super::conn::Reply) {
                 let actual = handle.to_string();
                 if let Some(conn) = conn() {
                     conn.send(add_match(&response_rule(&actual)));
+                    conn.send(remove_match(&response_rule(predicted)));
                 }
                 with(|h| {
                     for w in &mut h.waits {
@@ -353,6 +366,9 @@ fn follow_handle(predicted: &str, r: super::conn::Reply) {
         }
         Err(e) => {
             with(|h| h.waits.retain(|w| w.0 != predicted));
+            if let Some(conn) = conn() {
+                conn.send(remove_match(&response_rule(predicted)));
+            }
             fail(err_text(&e));
         }
     }
@@ -362,15 +378,19 @@ fn flow_session() {
     let (Some(conn), Some((token, path))) = (conn(), next_request(Step::Session)) else {
         return fail("no session bus".into());
     };
-    conn.call(create_session(&token), move |r| follow_handle(&path, r));
+    let generation = with(|h| h.generation);
+    conn.call(create_session(&token), move |r| {
+        follow_handle(&path, generation, r)
+    });
 }
 
 fn flow_bind(session: &str) {
     let (Some(conn), Some((token, path))) = (conn(), next_request(Step::Bind)) else {
         return fail("no session bus".into());
     };
+    let generation = with(|h| h.generation);
     conn.call(bind_shortcuts(session, &token), move |r| {
-        follow_handle(&path, r)
+        follow_handle(&path, generation, r)
     });
 }
 
@@ -500,8 +520,14 @@ fn fail(why: String) {
 }
 
 /// The portal name got a new owner (or none): a new instance knows nothing about us.
-fn on_owner(_old: &str, new: &str) {
+fn on_owner(old: &str, new: &str) {
+    // D-Bus activation: the bus announces the new owner before the activated portal answers our queued
+    // `Register`. That flow is still the right one; a second would bind twice and leak a session.
+    if old.is_empty() && !new.is_empty() && with(|h| h.busy) {
+        return;
+    }
     let (stale_waits, want) = with(|h| {
+        h.generation = h.generation.wrapping_add(1);
         h.registered = false;
         h.session = None;
         h.busy = false;

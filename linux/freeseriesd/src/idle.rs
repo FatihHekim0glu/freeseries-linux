@@ -22,8 +22,7 @@ use std::time::{Duration, Instant};
 
 use pipewire::loop_::IoSource;
 use pipewire::spa::support::system::IoFlags;
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_registry, wl_seat};
+use wayland_client::protocol::{wl_callback, wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
 use wayland_protocols::ext::idle_notify::v1::client::{
     ext_idle_notification_v1, ext_idle_notifier_v1,
@@ -35,8 +34,13 @@ use crate::daemon::{Daemon, Fd};
 pub const STAGE1_THRESHOLD: Duration = Duration::from_secs(60);
 /// A watch armed only by `query` lapses this long after the last question.
 pub const LAPSE: Duration = Duration::from_secs(300);
-/// After a failed connect, `query` does not try again for this long.
+/// After a failed connect, `query` does not try again for this long; each further failure doubles it, up to
+/// `RETRY_MAX` (a session without Wayland, or a compositor without the protocol, stays that way).
 const RETRY: Duration = Duration::from_secs(30);
+const RETRY_MAX: Duration = Duration::from_secs(600);
+/// The setup roundtrip with the compositor gives up after this long (a hung compositor must not stall the
+/// main loop).
+const SETUP_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// The state machine, apart from Wayland so a fake clock can test it.
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +76,10 @@ impl IdleClock {
 
 struct State {
     clock: IdleClock,
+    /// (name, interface, version) of the registry's globals, filled during setup.
+    globals: Vec<(u32, String, u32)>,
+    /// The setup `wl_display.sync` came back.
+    synced: bool,
 }
 
 /// One Wayland connection with one input-idle notification. Dropping it closes the socket.
@@ -84,7 +92,7 @@ struct Watch {
 }
 
 impl Watch {
-    /// Connects to `WAYLAND_DISPLAY`. One blocking roundtrip (a few ms) to get the globals.
+    /// Connects to `WAYLAND_DISPLAY`. One roundtrip (a few ms, at most `SETUP_TIMEOUT`) to get the globals.
     fn open(threshold: Duration) -> Result<Watch, String> {
         let display = std::env::var_os("WAYLAND_DISPLAY").ok_or("no WAYLAND_DISPLAY")?;
         let path = std::path::Path::new(&display);
@@ -99,24 +107,74 @@ impl Watch {
         let stream = std::os::unix::net::UnixStream::connect(&path)
             .map_err(|e| format!("wayland {}: {e}", path.display()))?;
         let conn = Connection::from_socket(stream).map_err(|e| format!("wayland: {e}"))?;
-        let (globals, queue) =
-            registry_queue_init::<State>(&conn).map_err(|e| format!("wayland registry: {e}"))?;
+        let mut state = State {
+            clock: IdleClock::new(threshold),
+            globals: Vec::new(),
+            synced: false,
+        };
+        let mut queue = conn.new_event_queue::<State>();
         let qh = queue.handle();
-        let seat: wl_seat::WlSeat = globals
-            .bind(&qh, 1..=1, ())
-            .map_err(|e| format!("wl_seat: {e}"))?;
-        let notifier: ext_idle_notifier_v1::ExtIdleNotifierV1 = globals
-            .bind(&qh, 2..=2, ())
-            .map_err(|e| format!("ext_idle_notifier_v1 v2: {e}"))?;
+        let display = conn.display();
+        let registry = display.get_registry(&qh, ());
+        let _sync = display.sync(&qh, ());
+        conn.flush().map_err(|e| format!("wayland flush: {e}"))?;
+        // A roundtrip bounded by SETUP_TIMEOUT: poll, read, dispatch until the sync callback arrives.
+        let deadline = Instant::now() + SETUP_TIMEOUT;
+        while !state.synced {
+            queue
+                .dispatch_pending(&mut state)
+                .map_err(|e| format!("wayland dispatch: {e}"))?;
+            if state.synced {
+                break;
+            }
+            let Some(guard) = conn.prepare_read() else {
+                continue; // events were queued meanwhile
+            };
+            let left = deadline.saturating_duration_since(Instant::now());
+            let mut p = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ms = i32::try_from(left.as_millis()).unwrap_or(i32::MAX);
+            // SAFETY: one valid pollfd.
+            let n = unsafe { libc::poll(&mut p, 1, ms) };
+            if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                return Err("wayland poll failed".into());
+            }
+            if n <= 0 {
+                if Instant::now() >= deadline {
+                    return Err("the compositor did not answer".into());
+                }
+                continue; // dropping the guard cancels the read
+            }
+            match guard.read() {
+                Ok(_) => {}
+                Err(wayland_client::backend::WaylandError::Io(e))
+                    if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(format!("wayland read: {e}")),
+            }
+        }
+        let find = |iface: &str, min: u32| {
+            state
+                .globals
+                .iter()
+                .find(|g| g.1 == iface && g.2 >= min)
+                .map(|g| g.0)
+        };
+        let seat_name = find("wl_seat", 1).ok_or("wl_seat: no such global")?;
+        let notifier_name = find("ext_idle_notifier_v1", 2)
+            .ok_or("ext_idle_notifier_v1 v2: the compositor does not offer it")?;
+        let seat: wl_seat::WlSeat = registry.bind(seat_name, 1, &qh, ());
+        let notifier: ext_idle_notifier_v1::ExtIdleNotifierV1 =
+            registry.bind(notifier_name, 2, &qh, ());
         let ms = u32::try_from(threshold.as_millis()).unwrap_or(u32::MAX);
         let notification = notifier.get_input_idle_notification(ms, &seat, &qh, ());
         conn.flush().map_err(|e| format!("wayland flush: {e}"))?;
         Ok(Watch {
             conn,
             queue,
-            state: State {
-                clock: IdleClock::new(threshold),
-            },
+            state,
             notification,
             notifier,
         })
@@ -171,15 +229,38 @@ impl Dispatch<ext_idle_notification_v1::ExtIdleNotificationV1, ()> for State {
     }
 }
 
-impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
+impl Dispatch<wl_registry::WlRegistry, ()> for State {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
+        event: wl_registry::Event,
+        _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
+            state.globals.push((name, interface, version));
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.synced = true;
+        }
     }
 }
 
@@ -225,6 +306,8 @@ struct Idle {
     /// The source's callback saw an error; the hook drops the watch (never inside its own callback).
     broken: Option<String>,
     failed_at: Option<Instant>,
+    /// Consecutive failed lazy arms (the back-off and the log level).
+    failures: u32,
 }
 
 thread_local! {
@@ -314,25 +397,46 @@ pub fn seconds() -> u64 {
 
 /// The Stage 1 window's question (`idle_seconds`): arms a lazy watch with `STAGE1_THRESHOLD` if none is
 /// open, then answers `seconds()`. Failures (no Wayland, no `ext_idle_notifier_v1`) answer 0 and are
-/// retried at most every 30 s.
+/// retried at most every 30 s, backing off to 10 min.
 pub fn query() -> u64 {
     let needs_arm = with(|i| match i.active.as_mut() {
         Some(a) => {
             a.last_asked = Instant::now();
             false
         }
-        None => i.failed_at.is_none_or(|t| t.elapsed() >= RETRY),
+        None => i
+            .failed_at
+            .is_none_or(|t| t.elapsed() >= retry_after(i.failures)),
     });
     if needs_arm {
         match arm(Some(STAGE1_THRESHOLD), true) {
-            Ok(()) => with(|i| i.failed_at = None),
+            Ok(()) => with(|i| {
+                i.failed_at = None;
+                i.failures = 0;
+            }),
             Err(e) => {
-                with(|i| i.failed_at = Some(Instant::now()));
-                log::info!("idle: {e}; the idle time stays 0");
+                let first = with(|i| {
+                    i.failed_at = Some(Instant::now());
+                    i.failures = i.failures.saturating_add(1);
+                    i.failures == 1
+                });
+                // Only the first failure of a streak is news.
+                if first {
+                    log::info!("idle: {e}; the idle time stays 0");
+                } else {
+                    log::debug!("idle: {e}; the idle time stays 0");
+                }
             }
         }
     }
     seconds()
+}
+
+/// 30 s after the first failure, doubling per further failure up to `RETRY_MAX`.
+fn retry_after(failures: u32) -> Duration {
+    RETRY
+        .saturating_mul(1u32 << failures.saturating_sub(1).min(5))
+        .min(RETRY_MAX)
 }
 
 /// After every loop iteration: close retired connections, drop a broken or lapsed watch, and say when to
@@ -388,6 +492,13 @@ mod tests {
             61,
             "and it can idle again"
         );
+    }
+
+    #[test]
+    fn the_retry_backs_off() {
+        assert_eq!(retry_after(1), Duration::from_secs(30));
+        assert_eq!(retry_after(2), Duration::from_secs(60));
+        assert_eq!(retry_after(99), RETRY_MAX);
     }
 
     #[test]
