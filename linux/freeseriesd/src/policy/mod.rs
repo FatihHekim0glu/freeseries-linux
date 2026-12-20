@@ -25,5 +25,7 @@ use crate::daemon::Daemon;
 
 /// Start-up (plan §4): the policy areas the daemon owns start after the engine.
 pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
-    plan::start(cx)
+    plan::start(cx)?;
+    tray::start(cx)?;
+    actions::start(cx)
 }
