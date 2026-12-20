@@ -238,8 +238,12 @@ pub struct MicPath {
     /// The next open attempt, if one is due.
     retry_at: Cell<Option<Instant>>,
     /// The wait before the next timed retry of a failure that is not "source absent": 2 s, doubling to
-    /// `RETRY_MAX`; back to `RETRY` after an open succeeds.
+    /// `RETRY_MAX`; back to `RETRY` when the route is set, when the source is absent, or when a session
+    /// that was lost had been up for `RETRY_MAX` (an open alone proves nothing: a node that is destroyed
+    /// as soon as it appears must not be reopened every 2 s).
     backoff: Cell<Duration>,
+    /// When the current session opened.
+    opened_at: Cell<Option<Instant>>,
     /// While set and in the future, a meter user keeps the voice active.
     meter_until: Cell<Option<Instant>>,
     /// The voice filter reported an error (set from its state callback, handled on the timer).
@@ -381,6 +385,7 @@ impl MicPath {
                 inner: RefCell::default(),
                 retry_at: Cell::new(None),
                 backoff: Cell::new(RETRY),
+                opened_at: Cell::new(None),
                 meter_until: Cell::new(None),
                 failed: RefCell::new(None),
                 waker: Arc::new(Waker::new(
@@ -512,6 +517,7 @@ impl MicPath {
     /// route stays and the open is tried again when a node or port appears (no timer).
     pub fn set_route(&self, route: Option<Route>) -> Result<(), MicError> {
         self.close();
+        self.opened_at.set(None);
         self.retry_at.set(None);
         self.backoff.set(RETRY);
         let on = route.is_some();
@@ -630,6 +636,7 @@ impl MicPath {
 
     /// Tears the session down (filter, links). Keeps the route.
     fn close(&self) {
+        self.opened_at.set(None);
         let s = self.inner.borrow_mut().session.take();
         if let Some(s) = s {
             // Links first (their proxies), then the filter; both destroy their objects.
@@ -659,7 +666,9 @@ impl MicPath {
             Ok(()) => {
                 self.inner.borrow_mut().error = None;
                 self.retry_at.set(None);
-                self.backoff.set(RETRY);
+                if self.inner.borrow().session.is_some() && self.opened_at.get().is_none() {
+                    self.opened_at.set(Some(Instant::now()));
+                }
             }
             Err(e) => {
                 let text = e.to_string();
@@ -911,6 +920,7 @@ impl MicPath {
     fn schedule_retry(&self, route: bool, not_present: bool) {
         if !route || not_present {
             self.retry_at.set(None);
+            self.backoff.set(RETRY);
             return;
         }
         let wait = self.backoff.get();
@@ -922,6 +932,13 @@ impl MicPath {
     /// `error` is what `mic_snapshot` tells the user.
     fn on_lost(&self, why: &str, error: &str) {
         let had = self.inner.borrow().session.is_some();
+        if self
+            .opened_at
+            .take()
+            .is_some_and(|t| t.elapsed() >= RETRY_MAX)
+        {
+            self.backoff.set(RETRY);
+        }
         self.close();
         let mut i = self.inner.borrow_mut();
         if i.route.is_none() {

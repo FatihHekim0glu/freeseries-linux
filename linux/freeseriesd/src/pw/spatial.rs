@@ -463,8 +463,9 @@ fn load(cx: &Rc<Daemon>, role: DeviceRole) -> Result<(), String> {
     .map_err(|e| format!("{}: {e}", conf.display()))?;
     // No `pre_exec`: that makes std fork(), which write-protects every private page of the daemon and
     // makes the data thread fault on its stack and heap afterwards. Without it std uses posix_spawn
-    // (and clears the signal mask the daemon set for its signalfds). The helper is started through
-    // the daemon's own binary, which sets the parent-death signal and does the race check first.
+    // (which keeps the caller's signal mask, so the daemon's blocked set would be inherited). The helper
+    // is started through the daemon's own binary, which clears the mask, sets the parent-death signal
+    // and does the race check first.
     let mut cmd = Command::new("/proc/self/exe");
     cmd.arg(EXEC_CHILD)
         .arg(std::process::id().to_string())
@@ -509,8 +510,9 @@ fn load(cx: &Rc<Daemon>, role: DeviceRole) -> Result<(), String> {
 }
 
 /// The subcommand `freeseriesd exec-child <ppid> -- <program> [args]`: dies with the daemon, then becomes
-/// the program. Runs in the helper's own process, before anything else: sets the parent-death signal,
-/// and if the daemon already died (the parent is no longer `ppid`) exits instead of running it.
+/// the program. Runs in the helper's own process, before anything else: clears the signal mask (std's
+/// posix_spawn passes on the daemon's blocked set, and a child would ignore SIGTERM), sets the
+/// parent-death signal, and if the daemon already died (the parent is no longer `ppid`) exits instead of running it.
 pub fn exec_child(args: &[String]) -> i32 {
     let (Some(ppid), Some(prog)) = (
         args.first().and_then(|p| p.parse::<libc::pid_t>().ok()),
@@ -520,13 +522,17 @@ pub fn exec_child(args: &[String]) -> i32 {
     };
     // SAFETY: plain syscalls on this process.
     unsafe {
+        let mut none: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut none);
+        libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
         if libc::getppid() != ppid {
             return 0;
         }
     }
     let err = Command::new(prog).args(&args[3..]).exec();
-    eprintln!("exec {prog}: {err}");
+    // `[E]` so the daemon reports it as a start failure (see `error_line`).
+    eprintln!("[E] cannot start {prog}: {err}");
     127
 }
 

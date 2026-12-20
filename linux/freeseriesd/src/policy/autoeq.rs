@@ -246,6 +246,37 @@ fn curl(url: &str, tmp: &Path, max_bytes: u64) -> Command {
     c
 }
 
+/// Where `exec-child` lives: the daemon's own binary, or the test binary's stand-in set by [`set_exec_child_exe`].
+static EXEC_CHILD_EXE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// For tests, whose own executable is not the daemon.
+pub fn set_exec_child_exe(path: PathBuf) {
+    let _ = EXEC_CHILD_EXE.set(path);
+}
+
+/// Wraps `cmd` as `<daemon> exec-child <ppid> -- <cmd>` (empty signal mask, parent-death signal). Without
+/// a daemon binary to start through (a test or tool), `cmd` runs as it is.
+fn trampoline(cmd: Command) -> Command {
+    let exe = EXEC_CHILD_EXE.get().cloned().or_else(|| {
+        std::env::current_exe()
+            .ok()
+            .filter(|p| p.file_name().is_some_and(|n| n == "freeseriesd"))
+    });
+    let Some(exe) = exe else {
+        return cmd;
+    };
+    let mut c = Command::new(exe);
+    c.arg(crate::pw::spatial::EXEC_CHILD)
+        .arg(std::process::id().to_string())
+        .arg("--")
+        .arg(cmd.get_program())
+        .args(cmd.get_args())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    c
+}
+
 fn part_of(dest: &Path) -> PathBuf {
     let mut s = dest.as_os_str().to_owned();
     s.push(".part");
@@ -318,7 +349,7 @@ impl Downloads {
     pub fn start(&mut self, kind: Kind, url: &str, dest: &Path, now: Instant) -> io::Result<u64> {
         crate::paths::ensure_parent(dest)?;
         let tmp = part_of(dest);
-        let mut cmd = curl(
+        let cmd = curl(
             url,
             &tmp,
             if kind == Kind::Index {
@@ -327,9 +358,9 @@ impl Downloads {
                 PRESET_MAX
             },
         );
-        // No `pre_exec` (it forces fork()): std spawns with posix_spawn and clears the signal mask the
-        // daemon set for its signalfds, so the child takes SIGTERM.
-        let child = cmd.spawn()?;
+        // No `pre_exec` (it forces fork()). std's posix_spawn keeps the daemon's blocked signals, so
+        // curl goes through the daemon's own binary, which clears the mask before it execs curl.
+        let child = trampoline(cmd).spawn()?;
         self.next += 1;
         self.jobs.push(Job {
             id: self.next,

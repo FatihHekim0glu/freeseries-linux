@@ -1103,6 +1103,36 @@ fn lost_source_retries_and_not_present() {
     assert_eq!(env.mic.open_attempts(), n1, "no retry once the mic is off");
 }
 
+/// Something destroys the voice node each time it appears: the reopen gaps grow (2 s, 4 s, ...), they
+/// do not stay at 2 s forever.
+#[test]
+#[ignore]
+fn a_loss_that_comes_back_after_each_reopen_backs_off() {
+    let env = Env::new(true);
+    assert!(env.open("test.mic", None).is_ok());
+    env.wait_chain();
+    let mut gaps = Vec::new();
+    for _ in 0..3 {
+        assert!(env.pump_until(Duration::from_secs(5), || env.mic.snapshot().0));
+        env.wait_chain();
+        let id = node_id("freeseries-dev.voice");
+        run("pw-cli", &["destroy", &id]);
+        assert!(env.pump_until(Duration::from_secs(2), || !env.mic.snapshot().0));
+        let t = Instant::now();
+        assert!(
+            env.pump_until(Duration::from_secs(12), || env.mic.snapshot().0),
+            "not reopened"
+        );
+        gaps.push(t.elapsed());
+    }
+    eprintln!("reopen gaps {gaps:?}");
+    assert!(
+        gaps[1] > gaps[0] + Duration::from_millis(1000)
+            && gaps[2] > gaps[1] + Duration::from_millis(2000),
+        "the gaps must grow: {gaps:?}"
+    );
+}
+
 #[test]
 #[ignore]
 fn hear_yourself_measurement_and_activity() {

@@ -772,6 +772,15 @@ fn the_helper_is_noticed_when_it_dies_and_never_outlives_the_daemon() {
     turn_on(&mut d, &hrir, "main");
     let h = helpers();
     assert_eq!(h.len(), 1, "one helper per channel that is on: {h:?}");
+    // The helper starts with the daemon's signal mask cleared: no HUP (bit 0) or CHLD (bit 16) blocked
+    // (pipewire itself blocks INT and TERM for its signalfd).
+    let blk = std::fs::read_to_string(format!("/proc/{}/status", h[0]))
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("SigBlk:").map(|v| v.trim().to_owned()))
+        .map(|v| u64::from_str_radix(&v, 16).unwrap())
+        .expect("SigBlk");
+    assert_eq!(blk & ((1 << 0) | (1 << 16)), 0, "helper SigBlk {blk:#x}");
     // Someone kills it: the nodes go, the switch reads off and says why.
     // SAFETY: plain kill(2) on the helper this test just found.
     unsafe { libc::kill(h[0] as i32, libc::SIGKILL) };

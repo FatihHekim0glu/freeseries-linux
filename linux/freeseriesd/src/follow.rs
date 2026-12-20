@@ -289,6 +289,7 @@ impl Follower {
 pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     let engine = cx.engine().ok_or("no engine: the output is not followed")?;
     let _ = crate::paths::ensure_parent(&cx.paths.handback());
+    crate::paths::sweep_temps(&cx.paths.handback());
     let follower = Rc::new(Follower {
         tracker: RefCell::default(),
         status: RefCell::new(Status::Stopped),
