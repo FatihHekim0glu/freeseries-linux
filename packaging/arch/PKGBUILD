@@ -21,7 +21,7 @@ url='https://github.com/noxire-dev/freeseries'
 license=(AGPL-3.0-or-later)
 # Build tools, plus every runtime dependency of the split packages (namcap requires them here).
 makedepends=(rust clang pkgconf nodejs npm
-			 dbus libpipewire pipewire wireplumber webkit2gtk-4.1 gtk3)
+			 dbus libpipewire pipewire pipewire-audio wireplumber webkit2gtk-4.1 gtk3)
 options=(!debug !lto)
 
 # makepkg sources this file with the current directory set to packaging/arch/.
@@ -50,7 +50,7 @@ build() {
 package_freeseries() {
 	# glibc>=2.36: the daemon is linked with -z pack-relative-relocs (RELR, linux/freeseriesd/build.rs), which
 	# needs GLIBC_ABI_DT_RELR at load time.
-	depends=(pipewire wireplumber libpipewire curl dbus hicolor-icon-theme 'glibc>=2.36')
+	depends=(pipewire pipewire-audio wireplumber libpipewire curl dbus hicolor-icon-theme 'glibc>=2.36')
 	optdepends=(
 		'freeseries-ui: the settings window'
 		'xdg-desktop-portal: global hotkeys through the GlobalShortcuts portal'
@@ -80,7 +80,7 @@ package_freeseries() {
 
 package_freeseries-ui() {
 	pkgdesc+=' (settings window)'
-	depends=(freeseries webkit2gtk-4.1 gtk3)
+	depends=("freeseries=$pkgver" webkit2gtk-4.1 gtk3)
 
 	install -Dm755 "$srcdir/target-ui/release/freeseries-app" "$pkgdir/usr/bin/freeseries"
 	install -Dm644 "$_root/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"

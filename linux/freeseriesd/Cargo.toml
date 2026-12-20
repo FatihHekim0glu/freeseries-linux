@@ -6,6 +6,7 @@ license = "AGPL-3.0-or-later"
 description = "FreeSeries on Linux: the headless audio daemon (PipeWire, D-Bus, hidraw)"
 repository = "https://github.com/noxire-dev/freeseries"
 publish = false
+rust-version = "1.88"
 
 # Every dependency the daemon will ever have is declared here, up front (plan §16, §18): later work
 # packages never edit this file. Nothing else is allowed in the daemon: no tokio, zbus, hidapi, TLS,
