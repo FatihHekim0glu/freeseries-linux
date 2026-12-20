@@ -488,6 +488,30 @@ fn target_sink(g: &crate::pw::registry::Snapshot, stream: u32) -> Option<u64> {
 
 /// One `place()`: list the apps, work out the moves, pin the streams the guard lets through, remember
 /// an adoption.
+/// The channel a node name belongs to (`freeseries-dev.media` of prefix `freeseries-dev`).
+fn role_of_channel(prefix: &str, name: &str) -> Option<freeseries::engine::DeviceRole> {
+    name.strip_prefix(prefix)?.strip_prefix('.')?.parse().ok()
+}
+
+/// Every app with a saved assignment to a channel that exists, with that channel's device id: what each
+/// round makes true. Not only the apps `Placer::round` finds off their channel: an app on the plain
+/// channel while its Virtual surround is on is off too, and `apps()` shows both as on the channel. Streams
+/// that already sit where they should cost no write (`pin_writes`).
+fn wanted_pins(
+    apps: &[AudioApp],
+    channels: &[VirtualChannel],
+    assignments: &OrdMap<String>,
+) -> Vec<(u32, String)> {
+    let extra = channels.get(1..).unwrap_or(&[]);
+    apps.iter()
+        .filter_map(|a| {
+            let key = assignments.get(&a.name)?;
+            let c = extra.iter().find(|c| c.key == *key)?;
+            (!c.device.id.is_empty()).then(|| (a.pid, c.device.id.clone()))
+        })
+        .collect()
+}
+
 fn round(cx: &Rc<Daemon>) {
     use crate::pw::registry::ID_PREFIX;
     use crate::pw::routing::{MetaWrite, pin_writes};
@@ -499,12 +523,7 @@ fn round(cx: &Rc<Daemon>) {
     let channels = super::plan::channels(&devices, source.as_deref());
     let Some((adopted, moves)) = with_rt(|rt| {
         let r = rt.placer.round(&apps, &channels, &assignments);
-        let moves: Vec<(u32, String)> = r
-            .moves
-            .into_iter()
-            .map(|(pid, device)| (pid, device.to_owned()))
-            .collect();
-        (r.assignments, moves)
+        (r.assignments, wanted_pins(&apps, &channels, &assignments))
     }) else {
         return;
     };
@@ -530,11 +549,24 @@ fn round(cx: &Rc<Daemon>) {
         let g = lock(&cx.pw.graph);
         let own = std::process::id();
         for (pid, device) in &moves {
-            let sink = device
-                .strip_prefix(ID_PREFIX)
-                .and_then(|name| g.node_by_name(name))
-                .filter(|n| n.is_sink())
-                .map(|n| n.serial);
+            let mut name = device.strip_prefix(ID_PREFIX).map(str::to_owned);
+            // While the channel's Virtual surround is on, its apps play into the 7.1 sink instead. That
+            // sink appears a moment after the helper starts: its node event runs the round again, so
+            // nothing is retried (and the app stays where it is until then).
+            if let Some(role) = name.as_deref().and_then(|n| role_of_channel(&g.prefix, n))
+                && let Some(surround) = crate::pw::spatial::sink_name(role)
+            {
+                if g.node_by_name(&surround).is_some_and(|n| n.is_sink()) {
+                    name = Some(surround);
+                } else {
+                    continue;
+                }
+            }
+            let sink = name.and_then(|name| {
+                g.node_by_name(&name)
+                    .filter(|n| n.is_sink())
+                    .map(|n| n.serial)
+            });
             let ids = streams_of_pid(&g, own, *pid);
             let (Some(sink), false) = (sink, ids.is_empty()) else {
                 log::debug!("placement: pid {pid}: no stream or no output yet");

@@ -73,6 +73,22 @@ pub fn plan_set(d: &mut Defaults, name: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The 7.1 sink standing in for `name` when that is Main and Main's Virtual surround is on and its sink is
+/// there. Main thread only (the chains live there): elsewhere nothing is substituted.
+pub fn surround_for_main(
+    g: &super::registry::Snapshot,
+    name: &str,
+    on_main_thread: bool,
+) -> Option<String> {
+    if !on_main_thread || name != format!("{}.main", g.prefix) {
+        return None;
+    }
+    let sink = super::spatial::sink_name(freeseries::engine::DeviceRole::Main)?;
+    g.node_by_name(&sink)
+        .is_some_and(|n| n.is_sink())
+        .then_some(sink)
+}
+
 /// Sends the write. Main thread only. False when the metadata is not bound; the pending note is dropped then.
 fn write(cx: &Daemon, name: &str) -> bool {
     let sent = cx
@@ -101,7 +117,7 @@ impl DefaultOutput for PwDefaults {
     }
 
     fn set(&self, _role: Role, device: &str) -> Result<(), String> {
-        let name = device
+        let mut name = device
             .strip_prefix(ID_PREFIX)
             .ok_or_else(|| format!("{device} is not a PipeWire output"))?
             .to_string();
@@ -112,6 +128,11 @@ impl DefaultOutput for PwDefaults {
             let mut g = lock(&self.graph);
             if !g.node_by_name(&name).is_some_and(|n| n.is_sink()) {
                 return Err(format!("{device} is not an output that is present"));
+            }
+            // Main with its Virtual surround on: apps that follow the default play into the 7.1 sink, as
+            // Windows' Atmos on the FreeSeries device covers every default app.
+            if let Some(sink) = surround_for_main(&g, &name, self.main.is_main_thread()) {
+                name = sink;
             }
             if !plan_set(&mut g.defaults, &name)? {
                 return Ok(());

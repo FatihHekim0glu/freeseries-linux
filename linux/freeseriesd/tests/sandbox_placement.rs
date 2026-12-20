@@ -7,7 +7,9 @@
 //!          a_move_made_by_another_tool_is_not_undone_within_a_minute \
 //!          a_wireplumber_restored_move_of_another_tool_is_left_alone \
 //!          stop_then_start_pins_the_app_again_at_once \
-//!          a_second_channel_claims_the_dial; do
+//!          a_second_channel_claims_the_dial \
+//!          virtual_surround_re_pins_an_assigned_app_and_back \
+//!          main_surround_takes_the_default_and_gives_it_back; do
 //!   tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_placement -- --ignored --exact $t
 //! done
 //! ```
@@ -16,6 +18,9 @@
 //! from `settings.json` alone with `assignments` saved in it (the area is switched on with
 //! `FREESERIES_PLACEMENT_FORCE`, as `plan::OWNED` is still false). Streams are `pw-cat` players.
 #![cfg(target_os = "linux")]
+
+#[path = "support/audio.rs"]
+mod audio;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -506,4 +511,199 @@ fn a_second_channel_claims_the_dial() {
     wait_for("the dial is claimed", Duration::from_secs(3), || {
         headset_wakeups(pid) > before
     });
+}
+
+// ---- Level 2 virtual surround (G5) ----------------------------------------------------------------
+
+/// A HeSuVi-layout HRIR where front-left and front-right each reach both ears at unity, so a stereo tone
+/// comes out of the chain at about its own level.
+fn write_front_hrir(path: &std::path::Path) {
+    let mut s = vec![0f32; 512 * 14];
+    for ch in [0, 1, 7, 8] {
+        s[ch] = 1.0;
+    }
+    audio::write_wav(path, 48_000, 14, &s);
+}
+
+/// Is a link from the node `from` to the node `to` there?
+fn linked(all: &[Value], from: &str, to: &str) -> bool {
+    let (Some(f), Some(t)) = (node_id(all, from), node_id(all, to)) else {
+        return false;
+    };
+    all.iter()
+        .filter(|o| o["type"] == "PipeWire:Interface:Link")
+        .any(|o| o["info"]["output-node-id"] == f && o["info"]["input-node-id"] == t)
+}
+
+/// A 1 kHz tone at -12 dBFS, stereo, long enough for the test, played as app `app`.
+fn tone_player(app: &str, node: &str) -> Child {
+    let path = sandbox().join("tone.wav");
+    audio::write_wav(
+        &path,
+        48_000,
+        2,
+        &audio::sine(48_000, 2, 40.0, 1000.0, -12.0),
+    );
+    Command::new("pw-cat")
+        .args(["--playback", "--latency", "1024", "-P"])
+        .arg(format!("{{ application.name=\"{app}\" application.process.binary=\"{app}\" node.name=\"{node}\" }}"))
+        .arg(&path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("pw-cat")
+}
+
+/// The level (dBFS RMS) of the monitor of `sink` over about a second.
+fn monitor_level(sink: &str) -> f64 {
+    let path = sandbox().join("level.wav");
+    let _ = std::fs::remove_file(&path);
+    let mut rec = Command::new("pw-record")
+        .args(["-P", "stream.capture.sink=true", "--target", sink])
+        .args([
+            "--latency",
+            "1024",
+            "--format",
+            "f32",
+            "--rate",
+            "48000",
+            "--channels",
+            "2",
+        ])
+        .arg(&path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("pw-record");
+    std::thread::sleep(Duration::from_millis(1400));
+    // SAFETY: plain kill(2) on our own child.
+    unsafe { libc::kill(rec.id() as i32, libc::SIGINT) };
+    let _ = rec.wait();
+    let w = audio::read_wav(&path);
+    let x = w.channel(0);
+    audio::rms_db(audio::steady(&x, 48_000, 1, 0.3))
+}
+
+/// An app assigned to Media is linked to `freeseries-surround.media` once Media's Virtual surround is on,
+/// and back to `freeseries.media` when it is off; the channel's monitor keeps its level throughout.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn virtual_surround_re_pins_an_assigned_app_and_back() {
+    let d = daemon_with(json!({ "Foo": "media" }));
+    let foo = tone_player("Foo", "foo-stream");
+    wait_for("Foo plays into Media", Duration::from_secs(5), || {
+        linked(&dump(), "foo-stream", "freeseries.media")
+    });
+    let plain = monitor_level("freeseries.media");
+    eprintln!("plain: {plain:.1} dBFS");
+    assert!(plain > -40.0, "no level before the surround: {plain}");
+
+    let hrir = sandbox().join("front.wav");
+    write_front_hrir(&hrir);
+    d.ctl("spatial_hrir", json!({ "path": hrir })).unwrap();
+    d.ctl("spatial_set", json!({ "channel": "media", "on": true }))
+        .unwrap();
+    let mut seen = None;
+    wait_for("the 7.1 sink exists", Duration::from_secs(5), || {
+        let all = dump();
+        if node_id(&all, "freeseries-surround.media").is_some() {
+            seen = Some(Instant::now());
+            true
+        } else {
+            false
+        }
+    });
+    let seen = seen.unwrap();
+    wait_for(
+        "Foo is linked to the 7.1 sink",
+        Duration::from_secs(5),
+        || linked(&dump(), "foo-stream", "freeseries-surround.media"),
+    );
+    let took = seen.elapsed();
+    eprintln!("linked to the surround sink {took:?} after the sink appeared");
+    assert!(
+        took < Duration::from_millis(400),
+        "linked {took:?} after the 7.1 sink appeared (300 ms, plus the polling of pw-dump)"
+    );
+    let all = dump();
+    assert!(!linked(&all, "foo-stream", "freeseries.media"));
+    assert_eq!(
+        pin_of(&all, "foo-stream"),
+        Some(serial(&all, "freeseries-surround.media").to_string())
+    );
+    let level = monitor_level("freeseries.media");
+    eprintln!("through the surround: {level:.1} dBFS");
+    assert!(level > -40.0, "the channel monitor went quiet: {level}");
+
+    d.ctl("spatial_set", json!({ "channel": "media", "on": false }))
+        .unwrap();
+    let t = Instant::now();
+    wait_for("Foo is back on Media", Duration::from_secs(5), || {
+        linked(&dump(), "foo-stream", "freeseries.media")
+    });
+    eprintln!("back on Media {:?} after the switch went off", t.elapsed());
+    assert!(
+        t.elapsed() < Duration::from_millis(600),
+        "{:?}",
+        t.elapsed()
+    );
+    let all = dump();
+    assert_eq!(
+        pin_of(&all, "foo-stream"),
+        Some(serial(&all, "freeseries.media").to_string())
+    );
+    let level = monitor_level("freeseries.media");
+    assert!(level > -40.0, "the channel monitor went quiet: {level}");
+    kill(foo);
+}
+
+fn default_output(d: &Daemon) -> String {
+    text(&d.ctl("default_output", json!({})).unwrap())
+}
+
+/// With Main's surround on, the default output is its 7.1 sink; off, Main again; stopping hands it back.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn main_surround_takes_the_default_and_gives_it_back() {
+    let d = daemon_with(json!({}));
+    d.ctl("make_default", json!({})).unwrap();
+    wait_for("Main is the default", Duration::from_secs(5), || {
+        default_output(&d) == "pw:freeseries.main"
+    });
+    let hrir = sandbox().join("front.wav");
+    write_front_hrir(&hrir);
+    d.ctl("spatial_hrir", json!({ "path": hrir })).unwrap();
+    d.ctl("spatial_set", json!({ "channel": "main", "on": true }))
+        .unwrap();
+    wait_for(
+        "the default is the 7.1 sink",
+        Duration::from_secs(5),
+        || default_output(&d) == "pw:freeseries-surround.main",
+    );
+    d.ctl("spatial_set", json!({ "channel": "main", "on": false }))
+        .unwrap();
+    wait_for("the default is Main again", Duration::from_secs(5), || {
+        default_output(&d) == "pw:freeseries.main"
+    });
+    d.ctl("spatial_set", json!({ "channel": "main", "on": true }))
+        .unwrap();
+    wait_for(
+        "the default is the 7.1 sink again",
+        Duration::from_secs(5),
+        || default_output(&d) == "pw:freeseries-surround.main",
+    );
+    d.ctl("settings_patch", json!({ "patch": { "running": false } }))
+        .unwrap();
+    wait_for("the default is handed back", Duration::from_secs(5), || {
+        default_output(&d) == HEADPHONES
+    });
+    d.ctl("settings_patch", json!({ "patch": { "running": true } }))
+        .unwrap();
+    wait_for(
+        "the default is the 7.1 sink once more",
+        Duration::from_secs(5),
+        || default_output(&d) == "pw:freeseries-surround.main",
+    );
 }

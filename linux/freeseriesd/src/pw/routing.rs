@@ -58,11 +58,7 @@ pub fn release_ours() -> Result<Vec<String>, String> {
     if cx.pw.is_gone() {
         return Err("PipeWire is gone".into());
     }
-    let ours: Vec<String> = lock(&cx.pw.graph)
-        .channels()
-        .into_iter()
-        .map(|d| d.id)
-        .collect();
+    let ours: Vec<String> = our_sinks(&lock(&cx.pw.graph));
     let routing = PwRouting::new();
     let (writes, released) = {
         let s = lock(&routing.graph);
@@ -78,6 +74,32 @@ pub fn release_ours() -> Result<Vec<String>, String> {
         Err(e) => log::warn!("audio stopped: could not hand apps back to the default: {e}"),
     }
     result
+}
+
+/// Our channel sinks and the 7.1 sinks of the virtual surround, as device ids: where an app can be pinned
+/// by FreeSeries, and what the default is handed back from.
+pub fn our_sinks(s: &Snapshot) -> Vec<String> {
+    let mut ours: Vec<String> = s.channels().into_iter().map(|d| d.id).collect();
+    ours.extend(
+        s.nodes
+            .values()
+            .filter(|n| is_surround_sink(s, n))
+            .map(|n| format!("{ID_PREFIX}{}", n.name)),
+    );
+    ours
+}
+
+/// A Level 2 virtual surround's 7.1 sink of this instance (`spatial::node_names`).
+pub fn is_surround_sink(s: &Snapshot, n: &Node) -> bool {
+    n.is_sink() && surround_channel(s, &n.name).is_some()
+}
+
+/// `freeseries-dev.media` for `freeseries-dev-surround.media`: the channel a surround sink belongs to.
+pub fn surround_channel(s: &Snapshot, name: &str) -> Option<String> {
+    let role = name
+        .strip_prefix(s.prefix.as_str())?
+        .strip_prefix("-surround.")?;
+    (!role.is_empty() && !role.contains('.')).then(|| format!("{}.{role}", s.prefix))
 }
 
 /// The unpin writes for every listed stream pinned to one of `ours` (`pw:` device ids), and the names of
@@ -215,7 +237,9 @@ pub fn apps(s: &Snapshot, own_pid: u32) -> Vec<AudioApp> {
             device: None,
         });
         if entry.device.is_none() {
-            entry.device = pinned_sink(s, n.id).map(|name| format!("{ID_PREFIX}{name}"));
+            // An app on a channel's virtual surround still sits on that channel (the Mixer's strip).
+            entry.device = pinned_sink(s, n.id)
+                .map(|name| format!("{ID_PREFIX}{}", surround_channel(s, &name).unwrap_or(name)));
         }
     }
     let mut apps: Vec<AudioApp> = by_pid.into_values().collect();
@@ -654,5 +678,33 @@ mod tests {
             vec![MetaWrite::delete(57, "target.object")]
         );
         assert!(release_writes(&s, 999, &[]).0.is_empty());
+    }
+
+    #[test]
+    fn an_app_on_a_surround_sink_still_sits_on_its_channel_and_is_released_from_it() {
+        let mut s = snap();
+        s.nodes
+            .insert(43, sink(43, 46, "freeseries-surround.media"));
+        s.nodes.insert(44, sink(44, 47, "freeseries.media-other"));
+        target(&mut s, 57, Some(Target::Serial(46)), None);
+        assert_eq!(
+            surround_channel(&s, "freeseries-surround.media").as_deref(),
+            Some("freeseries.media")
+        );
+        assert_eq!(surround_channel(&s, "freeseries.media"), None);
+        assert_eq!(surround_channel(&s, "freeseries-dev-surround.media"), None);
+        assert_eq!(surround_channel(&s, "freeseries-surround.media.out"), None);
+        assert_eq!(
+            apps(&s, 999)[0].device.as_deref(),
+            Some("pw:freeseries.media")
+        );
+        let ours = our_sinks(&s);
+        assert!(
+            ours.contains(&"pw:freeseries-surround.media".to_string()),
+            "{ours:?}"
+        );
+        let (w, names) = release_writes(&s, 999, &ours);
+        assert_eq!(w, vec![MetaWrite::delete(57, "target.object")]);
+        assert_eq!(names, ["Foo"]);
     }
 }
