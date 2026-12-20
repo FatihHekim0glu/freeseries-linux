@@ -747,3 +747,21 @@ Deviations and what later work must know:
 **BLOCKED:** RT allocation census (LD_PRELOAD) was not re-run on the integrated tree; the RT path is unchanged since the reviewer's census (allocs=0). Root-crate clippy still has 2 collapsible-if lints in src/engine.rs and `cargo fmt --check` differs in linux/freeseriesd/build.rs (not WP08 files). `cargo test --workspace` and root `clippy --all-targets` fail on Windows-only examples on Linux (pre-existing); use `--lib`.
 
 **Later packages must know:** WP09 builds the engine session's wants with `Want::on_nodes(End::Id(filter.node_id()), ..)` and creates the LinkSet only once the filter's node id is in the registry snapshot (`node_id()` is `u32::MAX` before). Treat `any_error()` as a reason to reopen the session. WP12 runs `mic::warm_up` through `Filter::invoke`; `on_state` must not drop the Filter.
+
+## WP13 (hidraw transport, headset host, headset RPC, udev rule), 2026-12-20
+
+**Landed:** `hid.rs` (hidraw link, owner/read-only/monitor access, /dev inotify watch only while idle), `headset_host.rs` (state, `state_json`, masked dial, `headset` and `headset-access` events, exit hook), `rpc/headset.rs`, `examples/headset_probe.rs` and `oled_probe.rs` (cfg-gated to Linux), `tests/hid.rs` plus `tests/support/hid.rs`, `packaging/udev/70-freeseries.rules`. Merged as "Merge wp/WP13".
+
+**Gate (merged tree):** root `--lib` 46 tests, freeseriesd 39 lib + 11 hid + 11 registry + 11 sandbox_mcp (4 ignored), sandbox_* ignored as designed, 0 failed; freeseriesd clippy `--all-targets --no-deps -D warnings` clean; Windows `cargo check --lib` and `-p freeseriesd --all-targets` pass; `udevadm verify packaging/udev/70-freeseries.rules` Fail: 0. hid test binary stress: 32 parallel runs, 0 failures.
+
+**Deviations / behaviour:**
+- New `hid::Access::Monitor` (UI word "monitor") for the dev instance; `headset_access` before start returns `{access:"absent"}`.
+- `headset` events are deduplicated on the masked value, so a dial moved by ASM does not wake the UI.
+- `DevNodeRo` (HIDIOCGRAWINFO) cannot run against a regular-file fixture; it is only covered through an O_RDONLY-holder subprocess test.
+- In monitor mode the model stays unknown (nothing asks for status), so set/draw do not reach the link.
+
+**Measurements (sandbox, daemon idle):** RSS 6576 kB, PSS 2429 kB, Private_Dirty 756 kB, 2 threads; within section 13 (14336 / 6144 / 4). Earlier integrator run: 0 headset wakeups in 20 s.
+
+**BLOCKED:** none for WP13. No real headset was available, so the hidraw link is tested against fixtures and the Sim only. `cargo fmt --check` still differs in linux/freeseriesd/build.rs (not a WP13 file).
+
+**Later packages must know:** WP18/WP23 must map the access value "monitor" (alongside absent, noPermission, owner, readOnly) to a message. WP09 should use `headset_host::state_json()` / `state()`; the dial is null unless access is Owner. The udev rule is at `packaging/udev/70-freeseries.rules` (WP27 packaging installs it).
