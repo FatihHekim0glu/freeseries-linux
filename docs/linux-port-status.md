@@ -1044,3 +1044,18 @@ Fix round
 - [x] handback temp files swept
 - [x] evidence corrections (handback tests are #[ignore]; S1 CPU is the known failure)
 - [ ] spawn fault check (data-loop.0 minflt) not re-measured
+
+## G7 (2026-12-20): merged, light gate on linux-port
+
+Merge of wp/G7 (packaging only, plus one Cargo key): `freeseries` depends on `pipewire-audio` (also a makedepend, namcap E otherwise), `freeseries-ui` depends on `freeseries=$pkgver`, `post_remove` prints `systemctl --user disable --now freeseriesd`, `.gitignore` covers makepkg `src/`, `pkg/` and `*.pkg.tar.*`, `rust-version = "1.88"` in `linux/freeseriesd/Cargo.toml`. No runtime code changed, so no Windows guard needed.
+
+Gate (gate-target): `MAKEPKG_FLAGS=-d tools/ci-linux.sh lint root daemon clippy pkg` rc 0 ("ran lint root daemon clippy pkg; skipped none", 0 namcap `E:`), root lib 47 passed, freeseriesd 138 passed, clippy -D warnings clean. Memory (dist): `s0_budget` passes; S1 RSS 10012 / PSS 5163 / Private_Dirty 1700 / Pss_Shmem 233 kB, 4 threads, all rows ok except the known S1 CPU row (0.615 % > 0.5 %, same as TRIM/G8/WP30, machine busy).
+
+Review notes left open: (a) `post_remove` is printed after the files are gone, so for a user who never ran `enable` the `disable --now` can fail before it stops the unit (better: print `systemctl --user stop freeseriesd` first); (b) the `freeseries=$pkgver` pin guards version bumps only, not same-version rebuilds (pkgver is fixed at 0.3.0), for G10 to record.
+
+Fix round
+- [x] G7.1 pipewire-audio in depends
+- [x] G7.2 freeseries-ui depends on freeseries=$pkgver (limitation b above)
+- [x] G7.3 post_remove names `disable --now` (limitation a above)
+- [x] G7.4 .gitignore for makepkg output
+- [x] G7.5 rust-version 1.88 in the daemon crate
