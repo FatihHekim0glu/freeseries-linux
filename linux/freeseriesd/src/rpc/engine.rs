@@ -24,7 +24,8 @@ fn bands(call: &Call) -> Result<usize, String> {
 }
 
 fn engine() -> Result<Arc<dyn EngineHandle>, String> {
-    cx().engine().ok_or_else(|| "the audio engine is not running".to_string())
+    cx().engine()
+        .ok_or_else(|| "the audio engine is not running".to_string())
 }
 
 fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
@@ -34,10 +35,13 @@ fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
 pub fn handle(call: &Call) -> Handled {
     match call.cmd {
         "list_outputs" => Handled::Now(json_of(loopguard::outputs(&lock(&cx().pw.graph)))),
-        "parse_preset" => Handled::Now(call.get::<String>("text").and_then(|t| json_of(freeseries::eq::parse(&t)))),
-        "snapshot" | "set_plan" | "set_preset" | "set_bypass" | "set_loud" | "set_analysing" | "spectrum" | "channel_spectrum" | "set_probe" | "levels" | "set_sleep" | "engine_stats" => {
-            Handled::Now(engine().and_then(|e| with_engine(call, &*e)))
-        }
+        "parse_preset" => Handled::Now(
+            call.get::<String>("text")
+                .and_then(|t| json_of(freeseries::eq::parse(&t))),
+        ),
+        "snapshot" | "set_plan" | "set_preset" | "set_bypass" | "set_loud" | "set_analysing"
+        | "spectrum" | "channel_spectrum" | "set_probe" | "levels" | "set_sleep"
+        | "engine_stats" => Handled::Now(engine().and_then(|e| with_engine(call, &*e))),
         _ => Handled::NotMine,
     }
 }
@@ -51,7 +55,10 @@ fn with_engine(call: &Call, engine: &dyn EngineHandle) -> Result<Value, String> 
                 status: Status,
                 bypass: bool,
             }
-            json_of(Snapshot { status: engine.status(), bypass: dsp.bypassed() })
+            json_of(Snapshot {
+                status: engine.status(),
+                bypass: dsp.bypassed(),
+            })
         }
         "set_plan" => {
             let plan: Option<Plan> = call.get("plan")?;
@@ -83,7 +90,11 @@ fn with_engine(call: &Call, engine: &dyn EngineHandle) -> Result<Value, String> 
             Ok(Value::Null)
         }
         "spectrum" => json_of(dsp.spectrum(bands(call)?)),
-        "channel_spectrum" => json_of(dsp.channel_spectrum(&call.get::<String>("channel")?, call.get("after_eq")?, bands(call)?)),
+        "channel_spectrum" => json_of(dsp.channel_spectrum(
+            &call.get::<String>("channel")?,
+            call.get("after_eq")?,
+            bands(call)?,
+        )),
         "set_probe" => {
             rt::set_probe(&dsp, call.get::<Option<Tone>>("tone")?);
             Ok(Value::Null)
@@ -97,4 +108,3 @@ fn with_engine(call: &Call, engine: &dyn EngineHandle) -> Result<Value, String> 
         _ => unreachable!("handle() lists the commands"),
     }
 }
-

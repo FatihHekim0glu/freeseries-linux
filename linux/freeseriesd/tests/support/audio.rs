@@ -20,7 +20,12 @@ impl Wav {
 
     /// One channel's samples.
     pub fn channel(&self, ch: usize) -> Vec<f32> {
-        self.samples.iter().skip(ch).step_by(self.channels).copied().collect()
+        self.samples
+            .iter()
+            .skip(ch)
+            .step_by(self.channels)
+            .copied()
+            .collect()
     }
 }
 
@@ -50,7 +55,11 @@ pub fn write_wav(path: &Path, rate: u32, channels: usize, samples: &[f32]) {
 /// large (a recorder that was killed): the rest of the file is the data.
 pub fn read_wav(path: &Path) -> Wav {
     let b = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert!(b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WAVE", "{} is not a WAV", path.display());
+    assert!(
+        b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WAVE",
+        "{} is not a WAV",
+        path.display()
+    );
     let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
     let (mut at, mut fmt) = (12, None);
@@ -59,19 +68,44 @@ pub fn read_wav(path: &Path) -> Wav {
         let size = u32_at(at + 4) as usize;
         let body = at + 8;
         if id == b"fmt " {
-            fmt = Some((u16_at(body), u16_at(body + 2) as usize, u32_at(body + 4), u16_at(body + 14) as usize));
+            fmt = Some((
+                u16_at(body),
+                u16_at(body + 2) as usize,
+                u32_at(body + 4),
+                u16_at(body + 14) as usize,
+            ));
         } else if id == b"data" {
             let (tag, channels, rate, bits) = fmt.expect("fmt before data");
-            let end = if size == 0 || body + size > b.len() { b.len() } else { body + size };
+            let end = if size == 0 || body + size > b.len() {
+                b.len()
+            } else {
+                body + size
+            };
             let raw = &b[body..end];
             let samples: Vec<f32> = match (tag, bits) {
-                (3, 32) => raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
-                (1, 16) => raw.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect(),
-                (1, 24) => raw.chunks_exact(3).map(|c| (i32::from_le_bytes([0, c[0], c[1], c[2]]) >> 8) as f32 / 8_388_608.0).collect(),
-                (1, 32) => raw.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32 / 2_147_483_648.0).collect(),
+                (3, 32) => raw
+                    .chunks_exact(4)
+                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect(),
+                (1, 16) => raw
+                    .chunks_exact(2)
+                    .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
+                    .collect(),
+                (1, 24) => raw
+                    .chunks_exact(3)
+                    .map(|c| (i32::from_le_bytes([0, c[0], c[1], c[2]]) >> 8) as f32 / 8_388_608.0)
+                    .collect(),
+                (1, 32) => raw
+                    .chunks_exact(4)
+                    .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32 / 2_147_483_648.0)
+                    .collect(),
                 other => panic!("unsupported WAV format {other:?}"),
             };
-            return Wav { rate, channels, samples };
+            return Wav {
+                rate,
+                channels,
+                samples,
+            };
         }
         at = body + size + (size & 1);
     }
@@ -82,7 +116,14 @@ pub fn read_wav(path: &Path) -> Wav {
 pub fn sine(rate: u32, channels: usize, seconds: f32, hz: f64, peak_db: f64) -> Vec<f32> {
     let amp = 10f64.powf(peak_db / 20.0);
     let frames = (rate as f32 * seconds) as usize;
-    (0..frames).flat_map(|i| std::iter::repeat_n((amp * (2.0 * PI * hz * i as f64 / rate as f64).sin()) as f32, channels)).collect()
+    (0..frames)
+        .flat_map(|i| {
+            std::iter::repeat_n(
+                (amp * (2.0 * PI * hz * i as f64 / rate as f64).sin()) as f32,
+                channels,
+            )
+        })
+        .collect()
 }
 
 /// `seconds` of a constant: a step in the volume then shows as a step in the samples.
@@ -132,7 +173,11 @@ pub fn peak(x: &[f32]) -> f32 {
 /// recorder, clear of the end.
 pub fn steady(x: &[f32], rate: u32, channels: usize, margin: f32) -> &[f32] {
     let m = (rate as f32 * margin) as usize * channels;
-    if x.len() > 2 * m { &x[m..x.len() - m] } else { x }
+    if x.len() > 2 * m {
+        &x[m..x.len() - m]
+    } else {
+        x
+    }
 }
 
 /// The first frame whose absolute value reaches `threshold`.
@@ -189,9 +234,17 @@ mod tests {
         let w = read_wav(&dir.join("a.wav"));
         assert_eq!((w.rate, w.channels, w.frames()), (48_000, 2, 4800));
         assert_eq!(w.samples, a);
-        assert_eq!(impulse_lag(&w.channel(0), &b.iter().step_by(2).copied().collect::<Vec<_>>()), Some(31));
+        assert_eq!(
+            impulse_lag(
+                &w.channel(0),
+                &b.iter().step_by(2).copied().collect::<Vec<_>>()
+            ),
+            Some(31)
+        );
         let x = sine(48_000, 1, 0.5, 440.0, -6.0);
-        let y: Vec<f32> = std::iter::repeat_n(0.0, 17).chain(x.iter().copied()).collect();
+        let y: Vec<f32> = std::iter::repeat_n(0.0, 17)
+            .chain(x.iter().copied())
+            .collect();
         assert_eq!(best_shift(&x, &y, 64), 17);
         std::fs::remove_dir_all(&dir).unwrap();
     }

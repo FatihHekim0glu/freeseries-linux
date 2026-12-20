@@ -21,7 +21,10 @@ use crate::pw::backend::{self, PwBackend};
 use crate::rt;
 
 /// Between attempts while nothing plays, and between checks while it does (plan §6.3).
-pub const TIMING: Timing = Timing { retry: Duration::from_millis(500), watch: Duration::from_secs(30) };
+pub const TIMING: Timing = Timing {
+    retry: Duration::from_millis(500),
+    watch: Duration::from_secs(30),
+};
 
 type Shared = Arc<dyn Presence + Sync>;
 
@@ -63,11 +66,17 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
 
     match serde_json::from_value::<Option<Plan>>(crate::state::plan()) {
         Ok(Some(plan)) => {
-            log::info!("engine: restoring the last plan ({} channels, {} outputs)", plan.channels.len(), plan.outputs.len());
+            log::info!(
+                "engine: restoring the last plan ({} channels, {} outputs)",
+                plan.channels.len(),
+                plan.outputs.len()
+            );
             engine.set_plan(Some(plan));
         }
         Ok(None) => {}
-        Err(e) => log::warn!("engine: the last plan in state.json is unusable ({e}); waiting for the UI's"),
+        Err(e) => log::warn!(
+            "engine: the last plan in state.json is unusable ({e}); waiting for the UI's"
+        ),
     }
     Ok(())
 }

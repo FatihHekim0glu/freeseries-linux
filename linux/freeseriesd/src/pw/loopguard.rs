@@ -36,8 +36,15 @@ fn comes_back(g: &Snapshot, node: &Node, hops: u32) -> bool {
     if hops >= MAX_HOPS {
         return false;
     }
-    let Some(group) = node.link_group.as_deref() else { return false };
-    g.nodes.values().filter(|o| o.id != node.id && o.link_group.as_deref() == Some(group) && o.is_playback_stream()).any(|stream| stream_reaches_ours(g, stream, hops))
+    let Some(group) = node.link_group.as_deref() else {
+        return false;
+    };
+    g.nodes
+        .values()
+        .filter(|o| {
+            o.id != node.id && o.link_group.as_deref() == Some(group) && o.is_playback_stream()
+        })
+        .any(|stream| stream_reaches_ours(g, stream, hops))
 }
 
 /// Does the stream `s` play into a FreeSeries node, now or once its target is applied?
@@ -68,7 +75,13 @@ fn stream_reaches_ours(g: &Snapshot, s: &Node, hops: u32) -> bool {
 /// when it has none (or follows the default, "-1").
 fn explicit_target<'a>(g: &'a Snapshot, s: &Node) -> Option<Option<&'a Node>> {
     let meta = g.defaults.targets.get(&s.id);
-    let candidates = [meta.and_then(|t| t.object.clone()), meta.and_then(|t| t.node.clone()), s.target_object.as_deref().map(|v| Target::parse("target.object", v))];
+    let candidates = [
+        meta.and_then(|t| t.object.clone()),
+        meta.and_then(|t| t.node.clone()),
+        s.target_object
+            .as_deref()
+            .map(|v| Target::parse("target.object", v)),
+    ];
     for t in candidates.into_iter().flatten() {
         let found = match t {
             Target::FollowDefault => continue,
@@ -83,20 +96,35 @@ fn explicit_target<'a>(g: &'a Snapshot, s: &Node) -> Option<Option<&'a Node>> {
 
 /// What the streams without a target play into: the effective default sink, else the configured one.
 fn default_sink(g: &Snapshot) -> Option<&Node> {
-    let name = g.defaults.sink.as_deref().or(g.defaults.configured_sink.as_deref())?;
+    let name = g
+        .defaults
+        .sink
+        .as_deref()
+        .or(g.defaults.configured_sink.as_deref())?;
     g.node_by_name(name)
 }
 
 /// The engine's outputs and the UI's `list_outputs` (§6.3): every sink that is not ours and cannot feed
 /// back, plus this instance's own channel sinks with their role. In id order.
 pub fn outputs(g: &Snapshot) -> Vec<DeviceInfo> {
-    g.sinks().into_iter().filter(|d| g.node_by_device_id(&d.id).is_none_or(|n| g.is_ours(n) || !feeds_back(g, n))).collect()
+    g.sinks()
+        .into_iter()
+        .filter(|d| {
+            g.node_by_device_id(&d.id)
+                .is_none_or(|n| g.is_ours(n) || !feeds_back(g, n))
+        })
+        .collect()
 }
 
 /// Whether the device `id` (`pw:<node.name>`) may be opened: it exists and cannot feed back.
 pub fn check_target<'a>(g: &'a Snapshot, id: &str) -> Result<&'a Node, String> {
-    let name = id.strip_prefix(ID_PREFIX).ok_or_else(|| format!("{id} is not a PipeWire device"))?;
-    let node = g.node_by_name(name).filter(|n| n.is_sink()).ok_or_else(|| format!("the output {name} is not there"))?;
+    let name = id
+        .strip_prefix(ID_PREFIX)
+        .ok_or_else(|| format!("{id} is not a PipeWire device"))?;
+    let node = g
+        .node_by_name(name)
+        .filter(|n| n.is_sink())
+        .ok_or_else(|| format!("the output {name} is not there"))?;
     if feeds_back(g, node) {
         return Err(format!("{} would feed back into FreeSeries", node.label()));
     }
@@ -126,15 +154,31 @@ mod tests {
         let mut s = Snapshot::new("freeseries");
         for o in fixture(dump) {
             let id = o["id"].as_u64().unwrap() as u32;
-            let Some(kind) = Kind::from_type(o["type"].as_str().unwrap()) else { continue };
+            let Some(kind) = Kind::from_type(o["type"].as_str().unwrap()) else {
+                continue;
+            };
             if kind == Kind::Metadata {
-                let Some(which) = o["props"]["metadata.name"].as_str().and_then(Which::from_name) else { continue };
+                let Some(which) = o["props"]["metadata.name"]
+                    .as_str()
+                    .and_then(Which::from_name)
+                else {
+                    continue;
+                };
                 for e in o["metadata"].as_array().unwrap() {
-                    metadata::apply(&mut s, which, e["subject"].as_u64().unwrap() as u32, e["key"].as_str(), Some(&text(&e["value"])));
+                    metadata::apply(
+                        &mut s,
+                        which,
+                        e["subject"].as_u64().unwrap() as u32,
+                        e["key"].as_str(),
+                        Some(&text(&e["value"])),
+                    );
                 }
                 continue;
             }
-            let all: Vec<(String, String)> = o["info"]["props"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), text(v))).collect()).unwrap_or_default();
+            let all: Vec<(String, String)> = o["info"]["props"]
+                .as_object()
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), text(v))).collect())
+                .unwrap_or_default();
             let it = || all.iter().map(|(k, v)| (k.as_str(), v.as_str()));
             s.add(kind, id, it());
             if wants_info(kind, it()) {
@@ -152,7 +196,8 @@ mod tests {
     }
 
     fn node<'a>(g: &'a Snapshot, name: &str) -> &'a Node {
-        g.node_by_name(name).unwrap_or_else(|| panic!("no node {name}"))
+        g.node_by_name(name)
+            .unwrap_or_else(|| panic!("no node {name}"))
     }
 
     const HESUVI_IN: &str = "effect_input.virtual-surround-7.1-hesuvi";
@@ -160,7 +205,10 @@ mod tests {
     #[test]
     fn a_surround_filter_chain_is_a_fine_output_while_the_default_is_a_real_sink() {
         let g = load(LIVE);
-        assert!(!feeds_back(&g, node(&g, HESUVI_IN)), "its output plays into the speakers");
+        assert!(
+            !feeds_back(&g, node(&g, HESUVI_IN)),
+            "its output plays into the speakers"
+        );
         assert!(ids(&outputs(&g)).contains(&format!("pw:{HESUVI_IN}").as_str()));
     }
 
@@ -170,20 +218,43 @@ mod tests {
         // The user's HeSuVi output has no target; unlink it as WirePlumber would when the default moves.
         let out = node(&g, "effect_output.virtual-surround-7.1-hesuvi").id;
         g.links.retain(|_, l| l.out_node != out);
-        g.nodes.insert(9000, Node { id: 9000, serial: 9000, name: "freeseries.main".into(), media_class: Some("Audio/Sink".into()), freeseries_role: Some("main".into()), ..Node::default() });
+        g.nodes.insert(
+            9000,
+            Node {
+                id: 9000,
+                serial: 9000,
+                name: "freeseries.main".into(),
+                media_class: Some("Audio/Sink".into()),
+                freeseries_role: Some("main".into()),
+                ..Node::default()
+            },
+        );
         g.defaults.sink = Some("freeseries.main".into());
         assert!(feeds_back(&g, node(&g, HESUVI_IN)));
         let list = outputs(&g);
-        assert!(!ids(&list).contains(&format!("pw:{HESUVI_IN}").as_str()), "left out of the list: {:?}", ids(&list));
-        assert!(check_target(&g, &format!("pw:{HESUVI_IN}")).unwrap_err().contains("feed back"));
+        assert!(
+            !ids(&list).contains(&format!("pw:{HESUVI_IN}").as_str()),
+            "left out of the list: {:?}",
+            ids(&list)
+        );
+        assert!(
+            check_target(&g, &format!("pw:{HESUVI_IN}"))
+                .unwrap_err()
+                .contains("feed back")
+        );
         // The real sinks stay.
         assert!(ids(&list).iter().any(|i| i.contains("Speaker")));
         // A target of its own breaks the loop again.
-        let speaker = node(&g, "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Speaker__sink").serial;
+        let speaker = node(
+            &g,
+            "alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Speaker__sink",
+        )
+        .serial;
         g.defaults.targets.entry(out).or_default().object = Some(Target::Serial(speaker));
         assert!(!feeds_back(&g, node(&g, HESUVI_IN)));
         // ...and one that names us makes it a loop whatever the default is.
-        g.defaults.sink = Some("alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Speaker__sink".into());
+        g.defaults.sink =
+            Some("alsa_output.pci-0000_00_1f.3-platform-sof_sdw.HiFi__Speaker__sink".into());
         g.defaults.targets.entry(out).or_default().object = Some(Target::Serial(9000));
         assert!(feeds_back(&g, node(&g, HESUVI_IN)));
     }
@@ -193,10 +264,18 @@ mod tests {
         // The sandbox graph has a surround stand-in whose output is linked into freeseries.main (the
         // spatial channel of §6.7, which is fine) - as an OUTPUT candidate its input is a loop.
         let g = load(SANDBOX);
-        let groups: Vec<&Node> = g.nodes.values().filter(|n| n.link_group.is_some() && n.is_sink() && !Snapshot::is_freeseries(n)).collect();
+        let groups: Vec<&Node> = g
+            .nodes
+            .values()
+            .filter(|n| n.link_group.is_some() && n.is_sink() && !Snapshot::is_freeseries(n))
+            .collect();
         assert!(!groups.is_empty(), "the stand-in is in the fixture");
         for n in groups {
-            assert!(feeds_back(&g, n), "{} is linked into freeseries.main", n.name);
+            assert!(
+                feeds_back(&g, n),
+                "{} is linked into freeseries.main",
+                n.name
+            );
         }
     }
 
@@ -204,19 +283,38 @@ mod tests {
     fn our_own_nodes_and_unknown_ids_are_refused() {
         let g = load(SANDBOX);
         assert!(check_target(&g, "pw:freeseries.main").is_err());
-        assert!(check_target(&g, "pw:no.such.sink").unwrap_err().contains("not there"));
+        assert!(
+            check_target(&g, "pw:no.such.sink")
+                .unwrap_err()
+                .contains("not there")
+        );
         assert!(check_target(&g, "wasapi:x").is_err());
         assert!(check_target(&g, "pw:test.speakers").is_ok());
         // Our channel sinks stay in the list with their role: the UI finds the channels there.
         let list = outputs(&g);
-        assert!(list.iter().any(|d| d.id == "pw:freeseries.main" && d.role.is_some()), "{:?}", ids(&list));
+        assert!(
+            list.iter()
+                .any(|d| d.id == "pw:freeseries.main" && d.role.is_some()),
+            "{:?}",
+            ids(&list)
+        );
     }
 
     #[test]
     fn chains_of_filter_chains_are_followed_a_few_hops() {
         let mut g = Snapshot::new("freeseries");
         let mut node = |id: u32, name: &str, class: &str, group: Option<&str>| {
-            g.nodes.insert(id, Node { id, serial: id as u64, name: name.into(), media_class: Some(class.into()), link_group: group.map(str::to_string), ..Node::default() });
+            g.nodes.insert(
+                id,
+                Node {
+                    id,
+                    serial: id as u64,
+                    name: name.into(),
+                    media_class: Some(class.into()),
+                    link_group: group.map(str::to_string),
+                    ..Node::default()
+                },
+            );
         };
         node(1, "a.in", "Audio/Sink", Some("a"));
         node(2, "a.out", "Stream/Output/Audio", Some("a"));
@@ -229,7 +327,10 @@ mod tests {
         assert!(feeds_back(&g, &g.nodes[&1]), "two hops");
         assert!(feeds_back(&g, &g.nodes[&3]), "one hop");
         g.defaults.targets.entry(4).or_default().object = Some(Target::FollowDefault);
-        assert!(!feeds_back(&g, &g.nodes[&1]), "no default: plays nowhere we can tell");
+        assert!(
+            !feeds_back(&g, &g.nodes[&1]),
+            "no default: plays nowhere we can tell"
+        );
         // A cycle between two chains does not hang the check.
         g.defaults.targets.entry(2).or_default().object = Some(Target::Serial(3));
         g.defaults.targets.entry(4).or_default().object = Some(Target::Serial(1));

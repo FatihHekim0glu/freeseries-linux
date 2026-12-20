@@ -90,7 +90,13 @@ mod guard {
             let msg = what.as_bytes();
             // SAFETY: plain write to stderr, then abort.
             unsafe {
-                libc::write(2, b"freeseriesd: the audio thread used the allocator: ".as_ptr().cast(), 50);
+                libc::write(
+                    2,
+                    b"freeseriesd: the audio thread used the allocator: "
+                        .as_ptr()
+                        .cast(),
+                    50,
+                );
                 libc::write(2, msg.as_ptr().cast(), msg.len());
                 libc::write(2, b"\n".as_ptr().cast(), 1);
                 libc::abort();
@@ -253,7 +259,13 @@ impl EngineDsp {
     /// Not for the audio thread: builds the chains for `sources` at `rate` Hz. Every channel starts from
     /// gain 0 and ramps to what the OS asks for (§WP07 hand-off: the first Props events after a restart
     /// still say unity), so a session never opens at full volume by accident.
-    pub fn new(dsp: Arc<Dsp>, sources: &[Source], rate: u32, map: OutMap, shared: Arc<Shared>) -> EngineDsp {
+    pub fn new(
+        dsp: Arc<Dsp>,
+        sources: &[Source],
+        rate: u32,
+        map: OutMap,
+        shared: Arc<Shared>,
+    ) -> EngineDsp {
         let channels = sources
             .iter()
             .map(|s| Channel {
@@ -263,7 +275,17 @@ impl EngineDsp {
             })
             .collect();
         let output = OutputChain::new(&dsp, rate, 2);
-        EngineDsp { dsp, channels, output, map, rate, settle: rate.saturating_mul(SETTLE_SECONDS), shared, seen_xruns: 0, seen_discont: 0 }
+        EngineDsp {
+            dsp,
+            channels,
+            output,
+            map,
+            rate,
+            settle: rate.saturating_mul(SETTLE_SECONDS),
+            shared,
+            seen_xruns: 0,
+            seen_discont: 0,
+        }
     }
 
     /// The gain the OS asks for on channel `i` (`chain::os_gain`).
@@ -280,7 +302,12 @@ impl EngineDsp {
     /// Mixes `n` frames in blocks of at most `BLOCK`. `input(i)` is input port `i` (`2 * channel` is that
     /// channel's left, `+ 1` its right; `None` is silence). `emit(start, mix)` gets each finished block of
     /// interleaved stereo; the caller maps it to the output ports.
-    pub fn run<'a>(&mut self, n: usize, input: impl Fn(usize) -> Option<&'a [f32]>, mut emit: impl FnMut(usize, &[f32])) {
+    pub fn run<'a>(
+        &mut self,
+        n: usize,
+        input: impl Fn(usize) -> Option<&'a [f32]>,
+        mut emit: impl FnMut(usize, &[f32]),
+    ) {
         let mut at = 0;
         while at < n {
             let frames = BLOCK.min(n - at);
@@ -289,10 +316,17 @@ impl EngineDsp {
             let mut scratch = [0f32; 2 * BLOCK];
             let mut any = false;
             for i in 0..self.channels.len() {
-                let (l, r) = (input(2 * i).map(|s| &s[at..at + frames]), input(2 * i + 1).map(|s| &s[at..at + frames]));
+                let (l, r) = (
+                    input(2 * i).map(|s| &s[at..at + frames]),
+                    input(2 * i + 1).map(|s| &s[at..at + frames]),
+                );
                 let silent = l.is_none_or(is_zero) && r.is_none_or(is_zero);
                 let ch = &mut self.channels[i];
-                ch.quiet = if silent { ch.quiet.saturating_add(frames as u32) } else { 0 };
+                ch.quiet = if silent {
+                    ch.quiet.saturating_add(frames as u32)
+                } else {
+                    0
+                };
                 if silent && ch.quiet >= self.settle && !analysing {
                     continue;
                 }
@@ -410,11 +444,19 @@ mod tests {
     }
 
     fn sources() -> Vec<Source> {
-        ["main", "media", "chat"].iter().map(|c| Source { channel: c.to_string(), from: format!("pw:freeseries.{c}") }).collect()
+        ["main", "media", "chat"]
+            .iter()
+            .map(|c| Source {
+                channel: c.to_string(),
+                from: format!("pw:freeseries.{c}"),
+            })
+            .collect()
     }
 
     fn tone(frames: usize, from: usize, amp: f32) -> Vec<f32> {
-        (from..from + frames).map(|i| amp * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / RATE as f32).sin()).collect()
+        (from..from + frames)
+            .map(|i| amp * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / RATE as f32).sin())
+            .collect()
     }
 
     fn rms_db(x: &[f32]) -> f32 {
@@ -424,17 +466,27 @@ mod tests {
 
     /// Plays `seconds` of `input` through a fresh DSP on the media channel (port 2, 3), 1024 frames a cycle.
     fn play(dsp: &Arc<Dsp>, seconds: f32, amp: f32) -> Vec<f32> {
-        let mut e = EngineDsp::new(dsp.clone(), &sources(), RATE, OutMap::Stereo, Arc::default());
+        let mut e = EngineDsp::new(
+            dsp.clone(),
+            &sources(),
+            RATE,
+            OutMap::Stereo,
+            Arc::default(),
+        );
         let cycles = (seconds * RATE as f32 / 1024.0) as usize;
         let mut out = Vec::new();
         for c in 0..cycles {
             let t = tone(1024, c * 1024, amp);
             let mut left = vec![0f32; 1024];
-            e.run(1024, |i| (i == 2 || i == 3).then_some(&t[..]), |at, mix| {
-                for k in 0..mix.len() / 2 {
-                    left[at + k] = mix[2 * k];
-                }
-            });
+            e.run(
+                1024,
+                |i| (i == 2 || i == 3).then_some(&t[..]),
+                |at, mix| {
+                    for k in 0..mix.len() / 2 {
+                        left[at + k] = mix[2 * k];
+                    }
+                },
+            );
             out.extend(left);
         }
         out
@@ -444,7 +496,7 @@ mod tests {
     fn unity_passes_a_tone_untouched_and_main_is_the_master() {
         let _g = serial();
         // The static gains are shared by every test in this process: this is the only one that sets them.
-        use crate::pw::props::{State, GAINS};
+        use crate::pw::props::{GAINS, State};
         for r in [DeviceRole::Main, DeviceRole::Media, DeviceRole::Chat] {
             GAINS.set(r, &State::default());
         }
@@ -457,20 +509,40 @@ mod tests {
         assert!((a - b).abs() < 0.01, "{a} vs {b}");
 
         // Main at 0.5 moves Media by -6.02 dB.
-        GAINS.set(DeviceRole::Main, &State { volume: 0.5, ..State::default() });
+        GAINS.set(
+            DeviceRole::Main,
+            &State {
+                volume: 0.5,
+                ..State::default()
+            },
+        );
         let out = play(&dsp, 0.5, amp);
         assert!((tail(&out) - (a - 6.0206)).abs() < 0.01, "{}", tail(&out));
         // ...ramped, not stepped: the first block's samples grow from near zero.
         assert!(out[..8].iter().all(|x| x.abs() < 0.01), "{:?}", &out[..8]);
 
         // Mute gives silence.
-        GAINS.set(DeviceRole::Main, &State { mute: true, ..State::default() });
+        GAINS.set(
+            DeviceRole::Main,
+            &State {
+                mute: true,
+                ..State::default()
+            },
+        );
         let out = play(&dsp, 0.2, amp);
         assert!(out[2048..].iter().all(|x| *x == 0.0));
         GAINS.set(DeviceRole::Main, &State::default());
 
         // A +6 dB peak band at the tone's frequency gives +6 dB.
-        dsp.eq.set(Preset { preamp_db: 0.0, bands: vec![Band { kind: Kind::Peak, fc: 1000.0, gain_db: 6.0, q: 1.0 }] });
+        dsp.eq.set(Preset {
+            preamp_db: 0.0,
+            bands: vec![Band {
+                kind: Kind::Peak,
+                fc: 1000.0,
+                gain_db: 6.0,
+                q: 1.0,
+            }],
+        });
         let out = play(&dsp, 0.5, amp);
         assert!((tail(&out) - (a + 6.0)).abs() < 0.2, "{}", tail(&out));
 
@@ -488,25 +560,46 @@ mod tests {
         let _g = serial();
         let dsp = Arc::new(Dsp::default());
         // Preamp -9 dB with +9 dB of bass boost: a full-scale bass tone peaks at the preamp-cut level.
-        dsp.eq.set(Preset { preamp_db: -9.0, bands: vec![Band { kind: Kind::Peak, fc: 1000.0, gain_db: 9.0, q: 1.0 }] });
+        dsp.eq.set(Preset {
+            preamp_db: -9.0,
+            bands: vec![Band {
+                kind: Kind::Peak,
+                fc: 1000.0,
+                gain_db: 9.0,
+                q: 1.0,
+            }],
+        });
         dsp.set_loud(true);
         let out = play(&dsp, 1.0, 0.9);
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         assert!(peak <= 0.891 + 1e-6, "peak {peak}");
-        assert!(peak > 0.8, "the limiter holds the level near the ceiling, not far below it: {peak}");
+        assert!(
+            peak > 0.8,
+            "the limiter holds the level near the ceiling, not far below it: {peak}"
+        );
         dsp.set_loud(false);
     }
 
     #[test]
     fn the_ear_test_replaces_the_mix_and_ignores_the_volumes() {
         let _g = serial();
-        use crate::pw::props::{State, GAINS};
-        let t = Tone { hz: 1000.0, db: -30.0, reference_db: -30.0 };
+        use crate::pw::props::{GAINS, State};
+        let t = Tone {
+            hz: 1000.0,
+            db: -30.0,
+            reference_db: -30.0,
+        };
         // The same generator state at the start, so the two runs compare sample for sample.
         let run = |main: f32, amp: f32| {
             let dsp = Arc::new(Dsp::default());
             set_probe(&dsp, Some(t));
-            GAINS.set(DeviceRole::Main, &State { volume: main, ..State::default() });
+            GAINS.set(
+                DeviceRole::Main,
+                &State {
+                    volume: main,
+                    ..State::default()
+                },
+            );
             let out = play(&dsp, 0.3, amp);
             set_probe(&dsp, None);
             out
@@ -514,7 +607,11 @@ mod tests {
         let reference = run(1.0, 0.0); // silence in: the tone still plays, the output is never skipped
         assert!(rms_db(&reference[4096..]) > -40.0, "the tone plays");
         assert_eq!(run(0.25, 0.0), reference, "Main's volume does not scale it");
-        assert_eq!(run(1.0, 0.7), reference, "and the mix is replaced, not added to");
+        assert_eq!(
+            run(1.0, 0.7),
+            reference,
+            "and the mix is replaced, not added to"
+        );
         GAINS.set(DeviceRole::Main, &State::default());
     }
 
@@ -522,11 +619,21 @@ mod tests {
     fn silence_is_skipped_after_the_settle_time_and_wakes_again() {
         let _g = serial();
         let dsp = Arc::new(Dsp::default());
-        let mut e = EngineDsp::new(dsp.clone(), &sources(), RATE, OutMap::Stereo, Arc::default());
+        let mut e = EngineDsp::new(
+            dsp.clone(),
+            &sources(),
+            RATE,
+            OutMap::Stereo,
+            Arc::default(),
+        );
         let silent = vec![0f32; 1024];
         let worked = |e: &mut EngineDsp, input: &[f32]| {
             let mut peak = 0f32;
-            e.run(1024, |i| (i < 6).then_some(input), |_, m| peak = m.iter().fold(peak, |p, x| p.max(x.abs())));
+            e.run(
+                1024,
+                |i| (i < 6).then_some(input),
+                |_, m| peak = m.iter().fold(peak, |p, x| p.max(x.abs())),
+            );
             peak
         };
         let loud = tone(1024, 0, 0.5);
@@ -535,7 +642,10 @@ mod tests {
         for _ in 0..cycles {
             assert!(worked(&mut e, &silent) < 0.5);
         }
-        assert!(e.channels.iter().all(|c| c.quiet >= e.settle), "everything skipped");
+        assert!(
+            e.channels.iter().all(|c| c.quiet >= e.settle),
+            "everything skipped"
+        );
         assert_eq!(worked(&mut e, &silent), 0.0);
         // Sound returns: processed again at once.
         assert!(worked(&mut e, &loud) > 0.1);
@@ -553,7 +663,11 @@ mod tests {
     fn the_output_mapping_follows_the_target_ports() {
         let m = |p: &[&str]| OutMap::for_positions(p.iter().copied());
         assert_eq!(m(&["FL", "FR"]), Some(OutMap::Stereo));
-        assert_eq!(m(&["FL", "FR", "LFE", "FC"]), Some(OutMap::Stereo), "every other position stays unlinked");
+        assert_eq!(
+            m(&["FL", "FR", "LFE", "FC"]),
+            Some(OutMap::Stereo),
+            "every other position stays unlinked"
+        );
         assert_eq!(m(&["MONO"]), Some(OutMap::Mono));
         assert_eq!(m(&["AUX0", "AUX1", "AUX2"]), Some(OutMap::Aux));
         assert_eq!(m(&["FL"]), None);
@@ -573,15 +687,46 @@ mod tests {
     fn run_never_allocates() {
         let _g = serial();
         let dsp = Arc::new(Dsp::default());
-        let mut e = EngineDsp::new(dsp.clone(), &sources(), RATE, OutMap::Stereo, Arc::default());
+        let mut e = EngineDsp::new(
+            dsp.clone(),
+            &sources(),
+            RATE,
+            OutMap::Stereo,
+            Arc::default(),
+        );
         dsp.set_analysing(true);
         let t = tone(1024, 0, 0.3);
         for c in 0..300usize {
-            let bands = (0..(c % 33).min(32)).map(|i| Band { kind: Kind::Peak, fc: 100.0 * (i + 1) as f64, gain_db: 2.0, q: 1.0 }).collect();
-            dsp.channel("media").eq.set(Preset { preamp_db: -3.0, bands });
-            dsp.eq.set(Preset { preamp_db: -2.0, bands: vec![Band { kind: Kind::LowShelf, fc: 90.0 + c as f64, gain_db: 4.0, q: 0.7 }] });
+            let bands = (0..(c % 33).min(32))
+                .map(|i| Band {
+                    kind: Kind::Peak,
+                    fc: 100.0 * (i + 1) as f64,
+                    gain_db: 2.0,
+                    q: 1.0,
+                })
+                .collect();
+            dsp.channel("media").eq.set(Preset {
+                preamp_db: -3.0,
+                bands,
+            });
+            dsp.eq.set(Preset {
+                preamp_db: -2.0,
+                bands: vec![Band {
+                    kind: Kind::LowShelf,
+                    fc: 90.0 + c as f64,
+                    gain_db: 4.0,
+                    q: 0.7,
+                }],
+            });
             dsp.set_loud(c % 7 == 0);
-            set_probe(&dsp, (c % 50 < 5).then_some(Tone { hz: 2000.0, db: -30.0, reference_db: -25.0 }));
+            set_probe(
+                &dsp,
+                (c % 50 < 5).then_some(Tone {
+                    hz: 2000.0,
+                    db: -30.0,
+                    reference_db: -25.0,
+                }),
+            );
             let _scope = RtScope::enter();
             e.run(1024, |i| (i < 6).then_some(&t[..]), |_, _| {});
         }

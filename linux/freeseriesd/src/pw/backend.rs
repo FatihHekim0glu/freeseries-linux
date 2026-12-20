@@ -67,7 +67,11 @@ pub struct PwBackend {
 
 impl PwBackend {
     pub fn new(cx: &Daemon) -> PwBackend {
-        PwBackend { graph: cx.pw.graph.clone(), main: cx.main.clone(), instance: cx.instance }
+        PwBackend {
+            graph: cx.pw.graph.clone(),
+            main: cx.main.clone(),
+            instance: cx.instance,
+        }
     }
 }
 
@@ -96,9 +100,17 @@ impl AudioBackend for PwBackend {
         Ok(loopguard::outputs(&lock(&self.graph)))
     }
 
-    fn open(&self, mix: &Mix, dsp: Arc<Dsp>, on_lost: Box<dyn Fn() + Send + Sync>) -> Result<Session, String> {
+    fn open(
+        &self,
+        mix: &Mix,
+        dsp: Arc<Dsp>,
+        on_lost: Box<dyn Fn() + Send + Sync>,
+    ) -> Result<Session, String> {
         if mix.sources.len() > MAX_SOURCES {
-            return Err(format!("{} channels is more than the engine's {MAX_SOURCES}", mix.sources.len()));
+            return Err(format!(
+                "{} channels is more than the engine's {MAX_SOURCES}",
+                mix.sources.len()
+            ));
         }
         // The cheap refusals first, without a round trip: a missing output, or one that would feed back.
         loopguard::check_target(&lock(&self.graph), &mix.to)?;
@@ -106,17 +118,25 @@ impl AudioBackend for PwBackend {
         let (tx, rx) = sync_channel(1);
         let (mix, instance, sleep) = (mix.clone(), self.instance, SLEEP.load(Ordering::Relaxed));
         let on_lost: Arc<dyn Fn() + Send + Sync> = Arc::from(on_lost);
-        if !self.main.post(move || open_on_main(id, &mix, dsp, on_lost, instance, sleep, tx)) {
+        if !self
+            .main
+            .post(move || open_on_main(id, &mix, dsp, on_lost, instance, sleep, tx))
+        {
             return Err("FreeSeries is shutting down".into());
         }
         match rx.recv_timeout(OPEN_PATIENCE) {
-            Ok(Ok(())) => Ok(Session { id, main: self.main.clone() }),
+            Ok(Ok(())) => Ok(Session {
+                id,
+                main: self.main.clone(),
+            }),
             Ok(Err(e)) => Err(e),
             Err(_) => {
                 // Nobody owns it now: let the main loop destroy it. (An answer that crossed this timeout
                 // is destroyed with it.)
                 let _ = self.main.post(move || close(id));
-                Err(format!("the output did not become ready within {OPEN_PATIENCE:?}"))
+                Err(format!(
+                    "the output did not become ready within {OPEN_PATIENCE:?}"
+                ))
             }
         }
     }
@@ -162,12 +182,26 @@ fn sessions() -> Vec<Rc<Live>> {
 fn positions(g: &Snapshot, node: u32) -> Vec<String> {
     g.ports_of(node)
         .filter(|p| !p.out && !p.monitor)
-        .filter_map(|p| p.channel.clone().or_else(|| p.name.strip_prefix("playback_").map(str::to_string)))
+        .filter_map(|p| {
+            p.channel
+                .clone()
+                .or_else(|| p.name.strip_prefix("playback_").map(str::to_string))
+        })
         .collect()
 }
 
-fn open_on_main(id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn() + Send + Sync>, instance: Instance, sleep: bool, tx: SyncSender<Result<(), String>>) {
-    let Some(cx) = try_cx() else { return drop(tx.send(Err("the daemon is not running".into()))) };
+fn open_on_main(
+    id: u64,
+    mix: &Mix,
+    dsp: Arc<Dsp>,
+    on_lost: Arc<dyn Fn() + Send + Sync>,
+    instance: Instance,
+    sleep: bool,
+    tx: SyncSender<Result<(), String>>,
+) {
+    let Some(cx) = try_cx() else {
+        return drop(tx.send(Err("the daemon is not running".into())));
+    };
     if cx.pw.is_gone() {
         return drop(tx.send(Err("PipeWire is gone".into())));
     }
@@ -183,14 +217,32 @@ fn open_on_main(id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn() + Send 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build(cx: &Rc<Daemon>, id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn() + Send + Sync>, instance: Instance, sleep: bool, tx: SyncSender<Result<(), String>>) -> Result<Rc<Live>, String> {
+fn build(
+    cx: &Rc<Daemon>,
+    id: u64,
+    mix: &Mix,
+    dsp: Arc<Dsp>,
+    on_lost: Arc<dyn Fn() + Send + Sync>,
+    instance: Instance,
+    sleep: bool,
+    tx: SyncSender<Result<(), String>>,
+) -> Result<Rc<Live>, String> {
     let (target_id, target_label, map, source_ids, rate) = {
         let g = lock(&cx.pw.graph);
         let target = loopguard::check_target(&g, &mix.to)?;
-        let map = OutMap::for_positions(positions(&g, target.id).iter().map(String::as_str)).ok_or_else(|| format!("{} has no output positions FreeSeries can use (FL FR, MONO or AUX0 AUX1)", target.label()))?;
+        let map = OutMap::for_positions(positions(&g, target.id).iter().map(String::as_str))
+            .ok_or_else(|| {
+                format!(
+                    "{} has no output positions FreeSeries can use (FL FR, MONO or AUX0 AUX1)",
+                    target.label()
+                )
+            })?;
         let mut source_ids = Vec::new();
         for s in &mix.sources {
-            let node = g.node_by_device_id(&s.from).filter(|n| n.is_sink()).ok_or_else(|| format!("the channel device {} is not there", s.from))?;
+            let node = g
+                .node_by_device_id(&s.from)
+                .filter(|n| n.is_sink())
+                .ok_or_else(|| format!("the channel device {} is not there", s.from))?;
             source_ids.push(node.id);
         }
         let rate = match rt::observed_rate() {
@@ -212,7 +264,12 @@ fn build(cx: &Rc<Daemon>, id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn
         on_lost,
         target_id,
         target_label,
-        channels: mix.sources.iter().zip(&source_ids).map(|(s, id)| (s.channel.clone(), *id)).collect(),
+        channels: mix
+            .sources
+            .iter()
+            .zip(&source_ids)
+            .map(|(s, id)| (s.channel.clone(), *id))
+            .collect(),
         map,
         source_ids,
         passive: sleep,
@@ -240,8 +297,19 @@ fn build(cx: &Rc<Daemon>, id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn
             names.push((format!("{}_{pos}", s.channel), pos));
         }
     }
-    let mut ports: Vec<PortSpec> = names.iter().map(|(n, pos)| PortSpec { dir: Dir::In, name: n, channel: pos }).collect();
-    ports.extend(map.ports().iter().map(|(n, pos)| PortSpec { dir: Dir::Out, name: n, channel: pos }));
+    let mut ports: Vec<PortSpec> = names
+        .iter()
+        .map(|(n, pos)| PortSpec {
+            dir: Dir::In,
+            name: n,
+            channel: pos,
+        })
+        .collect();
+    ports.extend(map.ports().iter().map(|(n, pos)| PortSpec {
+        dir: Dir::Out,
+        name: n,
+        channel: pos,
+    }));
 
     let weak = Rc::downgrade(&live);
     let on_state: OnState = Box::new(move |_, _| {
@@ -249,9 +317,16 @@ fn build(cx: &Rc<Daemon>, id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn
             l.check();
         }
     });
-    let filter = Filter::new(&cx.pw.core, &name, props, &ports, engine, Some(on_state)).map_err(|e| format!("cannot open the engine filter: {e}"))?;
+    let filter = Filter::new(&cx.pw.core, &name, props, &ports, engine, Some(on_state))
+        .map_err(|e| format!("cannot open the engine filter: {e}"))?;
     *live.filter.borrow_mut() = Some(filter);
-    log::info!("engine session {id}: {} source(s) -> {} ({:?}, {rate} Hz{})", mix.sources.len(), live.target_label, map, if sleep { ", sleeping" } else { "" });
+    log::info!(
+        "engine session {id}: {} source(s) -> {} ({:?}, {rate} Hz{})",
+        mix.sources.len(),
+        live.target_label,
+        map,
+        if sleep { ", sleeping" } else { "" }
+    );
     Ok(live)
 }
 
@@ -273,7 +348,9 @@ impl Live {
             self.make_links(node_id);
         }
         let (all_ok, any_error) = match self.links.try_borrow() {
-            Ok(l) => l.as_ref().map_or((false, false), |l| (l.all_ok(), l.any_error())),
+            Ok(l) => l
+                .as_ref()
+                .map_or((false, false), |l| (l.all_ok(), l.any_error())),
             Err(_) => return,
         };
         if self.opened.get() {
@@ -288,7 +365,8 @@ impl Live {
             self.refuse("the engine filter failed".into());
         } else if any_error {
             self.refuse("the server refused one of the engine's links".into());
-        } else if all_ok && (state == State::Streaming || (self.passive && state == State::Paused)) {
+        } else if all_ok && (state == State::Streaming || (self.passive && state == State::Paused))
+        {
             self.opened.set(true);
             OPENED_TOTAL.fetch_add(1, Ordering::Relaxed);
             if let Some(tx) = self.reply.borrow_mut().take() {
@@ -298,15 +376,27 @@ impl Live {
     }
 
     fn make_links(self: &Rc<Self>, node_id: u32) {
-        let Some(reconciler) = links::get() else { return };
+        let Some(reconciler) = links::get() else {
+            return;
+        };
         let mut wants = Vec::new();
         for (channel, src) in &self.channels {
             for pos in ["FL", "FR"] {
-                wants.push(Want::on_nodes(End::Id(*src), &format!("monitor_{pos}"), End::Id(node_id), &format!("{channel}_{pos}")));
+                wants.push(Want::on_nodes(
+                    End::Id(*src),
+                    &format!("monitor_{pos}"),
+                    End::Id(node_id),
+                    &format!("{channel}_{pos}"),
+                ));
             }
         }
         for ((out, _), into) in self.map.ports().iter().zip(self.map.target_ports()) {
-            wants.push(Want::on_nodes(End::Id(node_id), out, End::Id(self.target_id), into));
+            wants.push(Want::on_nodes(
+                End::Id(node_id),
+                out,
+                End::Id(self.target_id),
+                into,
+            ));
         }
         let weak = Rc::downgrade(self);
         let notify: Rc<dyn Fn()> = Rc::new(move || {
@@ -369,13 +459,24 @@ pub fn on_event(ev: &Event) {
             for s in live.iter().filter(|s| !s.opened.get()) {
                 s.check();
             }
-            if matches!(ev, Event::Info { .. } | Event::Added { kind: super::registry::Kind::Link, .. }) {
+            if matches!(
+                ev,
+                Event::Info { .. }
+                    | Event::Added {
+                        kind: super::registry::Kind::Link,
+                        ..
+                    }
+            ) {
                 recheck_loops(&live);
             }
         }
         Event::Removed(Entry::Node(n)) => {
             for s in &live {
-                let filter = s.filter.try_borrow().ok().and_then(|f| f.as_ref().map(|f| f.node_id()));
+                let filter = s
+                    .filter
+                    .try_borrow()
+                    .ok()
+                    .and_then(|f| f.as_ref().map(|f| f.node_id()));
                 if n.id == s.target_id {
                     s.lose(&format!("{} went away", s.target_label));
                 } else if s.source_ids.contains(&n.id) {
@@ -385,7 +486,11 @@ pub fn on_event(ev: &Event) {
                 }
             }
         }
-        Event::Metadata { which: Which::Default, .. } | Event::MetadataGone(Which::Default) => recheck_loops(&live),
+        Event::Metadata {
+            which: Which::Default,
+            ..
+        }
+        | Event::MetadataGone(Which::Default) => recheck_loops(&live),
         _ => {}
     }
 }
@@ -396,10 +501,15 @@ fn recheck_loops(live: &[Rc<Live>]) {
     for s in live.iter().filter(|s| !s.lost.get()) {
         let loops = {
             let g = lock(&cx.pw.graph);
-            g.nodes.get(&s.target_id).is_some_and(|t| loopguard::feeds_back(&g, t))
+            g.nodes
+                .get(&s.target_id)
+                .is_some_and(|t| loopguard::feeds_back(&g, t))
         };
         if loops {
-            s.lose(&format!("{} would now feed back into FreeSeries", s.target_label));
+            s.lose(&format!(
+                "{} would now feed back into FreeSeries",
+                s.target_label
+            ));
         }
     }
 }
@@ -412,10 +522,13 @@ pub fn on_wake() {
         if s.rt.rate_changed.load(Ordering::Relaxed) && !s.lost.get() {
             s.lose("the graph's sample rate changed");
         }
-        glitch |= s.rt.xruns.load(Ordering::Relaxed) != s.logged_xruns.get() || s.rt.discontinuities.load(Ordering::Relaxed) != s.logged_discont.get();
+        glitch |= s.rt.xruns.load(Ordering::Relaxed) != s.logged_xruns.get()
+            || s.rt.discontinuities.load(Ordering::Relaxed) != s.logged_discont.get();
     }
     if glitch {
-        let due = LAST_GLITCH_LOG.with(|l| l.get()).map_or(now, |t| t + GLITCH_LOG_EVERY);
+        let due = LAST_GLITCH_LOG
+            .with(|l| l.get())
+            .map_or(now, |t| t + GLITCH_LOG_EVERY);
         GLITCH_DUE.with(|d| d.set(Some(due.max(now))));
     }
     glitch_tick();
@@ -431,9 +544,19 @@ pub fn glitch_tick() -> Option<Instant> {
     GLITCH_DUE.with(|d| d.set(None));
     LAST_GLITCH_LOG.with(|l| l.set(Some(Instant::now())));
     for s in sessions() {
-        let (x, d) = (s.rt.xruns.load(Ordering::Relaxed), s.rt.discontinuities.load(Ordering::Relaxed));
+        let (x, d) = (
+            s.rt.xruns.load(Ordering::Relaxed),
+            s.rt.discontinuities.load(Ordering::Relaxed),
+        );
         if x != s.logged_xruns.get() || d != s.logged_discont.get() {
-            log::warn!("audio glitches on {}: {} xruns and {} clock jumps since the session opened (+{} and +{} since the last line)", s.target_label, x, d, x - s.logged_xruns.get(), d - s.logged_discont.get());
+            log::warn!(
+                "audio glitches on {}: {} xruns and {} clock jumps since the session opened (+{} and +{} since the last line)",
+                s.target_label,
+                x,
+                d,
+                x - s.logged_xruns.get(),
+                d - s.logged_discont.get()
+            );
             s.logged_xruns.set(x);
             s.logged_discont.set(d);
         }
@@ -471,7 +594,12 @@ pub struct Stats {
 }
 
 pub fn stats() -> Stats {
-    let mut s = Stats { rt_guard: cfg!(feature = "rt-alloc-guard"), rt_allocs: rt::rt_allocs(), opened_total: OPENED_TOTAL.load(Ordering::Relaxed), ..Stats::default() };
+    let mut s = Stats {
+        rt_guard: cfg!(feature = "rt-alloc-guard"),
+        rt_allocs: rt::rt_allocs(),
+        opened_total: OPENED_TOTAL.load(Ordering::Relaxed),
+        ..Stats::default()
+    };
     for l in sessions() {
         s.sessions += 1;
         s.opened += usize::from(l.opened.get());
@@ -498,17 +626,47 @@ pub fn outputs_may_have_changed(ev: &Event, g: &Mutex<Snapshot>) -> bool {
     use super::registry::Kind;
     let relevant_node = |id: u32| {
         let g = g.lock().unwrap_or_else(|e| e.into_inner());
-        g.nodes.get(&id).is_some_and(|n| n.is_sink() || n.link_group.is_some())
+        g.nodes
+            .get(&id)
+            .is_some_and(|n| n.is_sink() || n.link_group.is_some())
     };
     match ev {
-        Event::Added { kind: Kind::Node | Kind::Device, id } | Event::Info { kind: Kind::Node | Kind::Device, id } => relevant_node(*id) || matches!(ev, Event::Info { kind: Kind::Device, .. }),
-        Event::Added { kind: Kind::Port, id } => {
-            let g = g.lock().unwrap_or_else(|e| e.into_inner());
-            g.ports.get(id).and_then(|p| g.nodes.get(&p.node)).is_some_and(|n| n.is_sink() || n.link_group.is_some())
+        Event::Added {
+            kind: Kind::Node | Kind::Device,
+            id,
         }
-        Event::Added { kind: Kind::Link, id } => {
+        | Event::Info {
+            kind: Kind::Node | Kind::Device,
+            id,
+        } => {
+            relevant_node(*id)
+                || matches!(
+                    ev,
+                    Event::Info {
+                        kind: Kind::Device,
+                        ..
+                    }
+                )
+        }
+        Event::Added {
+            kind: Kind::Port,
+            id,
+        } => {
             let g = g.lock().unwrap_or_else(|e| e.into_inner());
-            g.links.get(id).and_then(|l| g.nodes.get(&l.out_node)).is_some_and(|n| n.link_group.is_some())
+            g.ports
+                .get(id)
+                .and_then(|p| g.nodes.get(&p.node))
+                .is_some_and(|n| n.is_sink() || n.link_group.is_some())
+        }
+        Event::Added {
+            kind: Kind::Link,
+            id,
+        } => {
+            let g = g.lock().unwrap_or_else(|e| e.into_inner());
+            g.links
+                .get(id)
+                .and_then(|l| g.nodes.get(&l.out_node))
+                .is_some_and(|n| n.link_group.is_some())
         }
         Event::Removed(Entry::Node(n)) => n.is_sink() || n.link_group.is_some(),
         Event::Removed(Entry::Port(p)) => {
@@ -517,10 +675,20 @@ pub fn outputs_may_have_changed(ev: &Event, g: &Mutex<Snapshot>) -> bool {
         }
         Event::Removed(Entry::Link(l)) => {
             let g = g.lock().unwrap_or_else(|e| e.into_inner());
-            g.nodes.get(&l.out_node).is_none_or(|n| n.link_group.is_some())
+            g.nodes
+                .get(&l.out_node)
+                .is_none_or(|n| n.link_group.is_some())
         }
-        Event::Metadata { which: Which::Default, .. } | Event::MetadataGone(Which::Default) | Event::MetadataBound(Which::Default) => true,
-        Event::Metadata { which: Which::Settings, change: super::metadata::Change::Rate } => true,
+        Event::Metadata {
+            which: Which::Default,
+            ..
+        }
+        | Event::MetadataGone(Which::Default)
+        | Event::MetadataBound(Which::Default) => true,
+        Event::Metadata {
+            which: Which::Settings,
+            change: super::metadata::Change::Rate,
+        } => true,
         _ => false,
     }
 }
