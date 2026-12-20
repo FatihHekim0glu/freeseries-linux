@@ -446,10 +446,17 @@ pub fn block_signals() {
 
 /// glibc: one malloc arena for all threads. The daemon's threads allocate little and rarely; each extra
 /// arena costs RSS (pre-work mic).
+///
+/// Blocks of 64 KiB and more come from `mmap`, not the heap (the default threshold is 128 KiB and moves
+/// up as such blocks are freed). libpipewire `calloc`s about 1.2 MB of per-port mixer state for the engine
+/// filter (6 blocks of 70 and 6 of 84 KiB, mostly never written): from the heap `calloc` zeroes whatever
+/// reuses freed, dirty memory; a fresh mapping is zero already and stays non-resident until used. Large
+/// transient buffers (icon files, JSON) also go straight back to the system when freed.
 pub fn limit_arenas() {
     // SAFETY: mallopt only changes allocator tuning.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 1);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 64 * 1024);
     }
 }
 

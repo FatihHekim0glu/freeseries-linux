@@ -180,6 +180,15 @@ impl Pw {
             "application.id" => "dev.freeseries.app",
             // FTZ/DAZ on the data thread: denormals in IIR tails cost 100x per sample.
             "cpu.zero.denormals" => "true",
+            // The default client.conf loads modules this daemon never uses: no devices, no endpoints
+            // and no node factory of its own (nodes are made by the server's `adapter`).
+            "module.client-device" => "false",
+            "module.session-manager" => "false",
+            "module.adapter" => "false",
+            // Do not mlock the mapped port buffers: the server sizes them for clock.quantum-limit
+            // (2 x 32 KiB per port) and mlock makes every page resident, while a 1024-frame cycle
+            // touches 4 KiB of each.
+            "mem.allow-mlock" => "false",
         };
         let context = pw::context::ContextRc::new(ml, Some(props)).map_err(|e| {
             ConnectError::Unavailable(format!("cannot create the PipeWire context: {e}"))
