@@ -75,3 +75,23 @@ Within budget. The delta includes the daemon's own client object. Links, the eng
 - Daemon memory (`memory_returns_when_the_switch_goes_off`, audio flowing through the chain in the on phase, 4 on/off cycles): Private_Dirty S1 2232 kB, after the cycles 2260, 2276, 2276, 2280 kB (within 100 kB of S1). The helper's memory is its own process and is returned in full when the switch goes off.
 - Why a helper process: PipeWire 1.6.12's filter-graph plugins keep memory after a module unload. A `pw-cli` load/unload of the same module in the sandbox kept about 770 kB after the first cycle and then grew about 20 kB per cycle; the `sofa` plugin about 3.3 MB per cycle on the daemon's heap. The earlier "+230 kB per cycle" figure for the builtin convolver was not reproduced; the helper decision stands on the figures above.
 - `spatial=true` (Level 1 detection, `get_state`'s `freeseries_device.spatial_sound`) shows for a channel only while a stream plays into its 7.1 sink, because the detection needs the chain's output linked into the channel. `get_state` has a single `freeseries_device` (Main), so Media and Chat surround is not visible there.
+
+## UI budget: the real window (WP26, re-measured at G3 and G4)
+
+`tools/pw-sandbox/run.sh env FS_DAEMON=<freeseriesd> FS_UI=<freeseries-app> CYCLES=20 bash tools/linux/ui-budget.sh`: the dist daemon with every area running, the release `freeseries` window started on demand (`ctl open_ui`) inside a headless KWin on a private socket, closed the way a user closes it (KWin `closeWindow`). The numbers are the plan section 13 rows "UI open" and "UI closed". Nothing here touches the live session.
+
+| Row | WP26 | G3 (window follows the daemon) | G4 (Stage 2 flip) | Limit |
+|---|---|---|---|---|
+| UI open, three processes, USS | 191-194 MB | 195 MB (`freeseries` 60, WebKitNetworkProcess 26, WebKitWebProcess 109) | not logged; ui-budget rc 0 | 200 MB (the tool's limit is 204800 kB USS; measured RSS across the three processes is 431 MB, so the plan's 250 MB RSS soft target is exceeded, see plan section 13) |
+| UI open, RSS | | 431 MB | | 450 MB |
+| Window closed: UI and WebKit processes left | none after 256 ms | none after 31 ms (the check included) | none | none within 2 s |
+| Daemon Private_Dirty growth over 20 open/close cycles | below 200 kB | +68 kB | +60 kB | below 200 kB |
+| Engine xruns during the cycles | 0 | 0 | 0 | unchanged |
+| 10 ms blocks more than 6 dB below the median (music into Media) | 0 | 0 of 4288 | 0 of 4288 | 0 |
+
+Notes:
+
+- The USS of the open window is 195092 kB against the 204800 kB limit: about 9.7 MB (5 %) of headroom. It is WebKitGTK's own cost (the WebProcess alone is 109 MB); the daemon cannot trim it. Below the limit is the thing that matters, because with the window closed the cost is 0.
+- G4 flipped the policy to the daemon, so the window stopped running the placement, plan and tray loops; G4's USS was not logged, only that `ui-budget` passed (rc 0) and the daemon's Private_Dirty after the 20 cycles stayed at S1 plus 60 kB.
+- Before G4 the window process was resident (about 190 MB USS, started hidden at login). That figure is the cost that G4 removed for every moment the window is closed.
+- `ui-budget.sh` still drives the plan with `set_plan` and sets the (now inert) `FREESERIES_*_FORCE` variables; they change nothing in Stage 2 (open item for the tool's owner).

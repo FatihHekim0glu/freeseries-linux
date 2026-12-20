@@ -5,8 +5,8 @@ How the Linux port is laid out, how to build and check it, and the numbers measu
 ## What runs
 
 - `freeseriesd` (`linux/freeseriesd`): the daemon. It owns the PipeWire nodes (`freeseries.main` ("FreeSeries", the default sink), `freeseries.media`, `freeseries.chat`, `freeseries.mic`), the EQ filter, the routing, the headset (hidraw), the tray, the hotkeys and the MCP agent. About 10 MB RSS (5 MB PSS) while playing, 4 threads (main, `data-loop.0`, `engine`, `headset`), no tokio, no GTK.
-- `freeseries` (`app/src-tauri`, Linux client): the window, talking to the daemon over a Unix socket. **Stage 1 (what this branch ships):** the daemon starts it hidden at start (`ui_launch::launch_hidden_at_start()`), closing the window only hides it (`linux_client.rs` prevents the close unless `hello.owns` lists every area; today `rpc::owns()` is `["settings"]`), so the WebKitGTK process (about 190 MB) stays resident. **Stage 2 (target, not delivered):** once the daemon owns every policy area, the window is started on demand and exits when closed, leaving no UI process. The README's "0 processes when closed" is that target, not today's behaviour.
-- Packages: `freeseries` (daemon, user unit, udev rule, desktop file) and `freeseries-ui` (the window). `./scripts/upgrade.sh` builds and installs both from a working tree.
+- `freeseries` (`app/src-tauri`, Linux client): the window, talking to the daemon over a Unix socket. **Stage 2 (delivered, G1 to G6):** the daemon owns every policy area (`hello.owns` lists all nine), starts nothing at login (unless there is no tray host, no StatusNotifierWatcher, or no session bus: then the window opens visibly at start, plan 11.3), and starts the window on demand (tray click, `freeseriesd ctl open_ui '{"page":"ear"}'` (or `compare`; `--page ear` is the window's own flag)). Closing the window exits it and its WebKitGTK children: with the window closed no UI process runs (checked within 2 s by `ui-budget.sh`). Open, the three processes cost about 195 MB USS. The tray, hotkeys, pinning, the OLED, AutoEq and the agent all work with the window closed.
+- Packages: `freeseries` (daemon, user unit, udev rule, desktop file) and `freeseries-ui` (the window). `./scripts/upgrade.sh` builds and installs both from a working tree (`./scripts/upgrade.sh --nodeps` when Rust and Node come from rustup or your home directory instead of pacman).
 
 ## Build and check
 
@@ -53,7 +53,7 @@ Sandbox (PipeWire 1.6.12, WirePlumber 0.5.21, no real-time scheduling), `freeser
 
 ### Daemon memory (trimmed build)
 
-In the first 30 s of the soak, before the host reclaimed anything: RSS 9.8 MB, PSS 4.7 MB, Private_Dirty 1.58 MB, 4 threads. (README and PRODUCT quote "about 10 MB RSS, 5 MB PSS"; the "11 MB / 6 MB" of earlier text was the build before the trim.) The S1 trim gate is 1.9 MB of Private_Dirty.
+In the first 30 s of the soak, before the host reclaimed anything: RSS 9.8 MB, PSS 4.7 MB, Private_Dirty 1.58 MB, 4 threads. (README quotes "about 10 MB RSS, 5.1 MB PSS"; the "11 MB / 6 MB" of earlier text was the build before the trim. Dist, sandbox, after the fix round: S1 RSS 9.9-10.0 MB, PSS 5.1 MB, Private_Dirty 1.7 MB.) The S1 trim gate is 1.9 MB of Private_Dirty.
 
 ### Added latency
 
@@ -102,7 +102,7 @@ Notes:
 
 - **This is 30 minutes, not the 2 hours of the acceptance line.** The previous 2 h run was on the build before the memory trim and is not repeated here; a 2 h run on the current build is still to be done (`tools/pw-sandbox/soak.sh --minutes 120 --interval 60`, about two hours of an otherwise idle machine). The leak criteria (flat Private_Dirty + VmSwap) are the same.
 - **RSS falls during every soak** (9.8 MB to 4.9 MB here) because the host is short of memory: the kernel drops clean file pages and swaps idle anonymous pages out (828 kB of the daemon was in swap at the end). This is why RSS drift cannot be a verdict: it read -4.1 MB while the leak signal, Private_Dirty + VmSwap, read 0. `soak.sh` therefore asserts Private_Dirty + VmSwap and warns when RSS fell. The numbers in the last 10 s window (RSS 4.9 MB, Private_Dirty 0.75 MB) are low for the same reason and `budget-assert.sh` says so.
-- **The S1 CPU limit fails**, 0.56 to 0.71 % in the 10 s windows of every run against 0.5 %. It is the item WP26 already reports: all of it is in `data-loop.0` (47 wakeups a second at quantum 1024, no real-time scheduling in the sandbox). `FS_S1_CPU_MILLI=750` re-baselines it for one run; the decision is the integrator's.
+- **The S1 CPU limit fails**, 0.56 to 0.71 % in the 10 s windows of every run against 0.5 %. It is the item WP26 already reports: all of it is in `data-loop.0` (47 wakeups a second at quantum 1024, no real-time scheduling in the sandbox). `FS_S1_CPU_MILLI=750` re-baselines it for one run; the default stays at the literal 0.5 % until the user decides (plan section 13: the graph alone costs about 0.38 %, ten bands add 0.18 to 0.28 %).
 - **Tone dropouts under host reclaim.** Earlier runs on this and the previous build saw bursts of dropped 10 ms blocks (an 8-block cluster at 96 min of a 2 h run; 65 dropouts and 66 jumps from 207 s on in a 20 min run, with `engine_stats` xruns at 0) that did not repeat in the next run. Those runs had one tap, after the engine, so they could not say where the glitch came from: the argument "the engine counted no xruns" is not a measurement. The `--tap-pre` tap exists for that: a glitch that is on both taps is the tone player, the recorder or PipeWire (`before_engine`), one only on the second is ours (`engine_only`). The 30 min run above had none on either tap. A deliberate 63 ms freeze of the daemon (`stall.sh`) shows as 4 dropped blocks, 4 jumps and 1 xrun, so the tools do see a stall.
 
 ### Not measured

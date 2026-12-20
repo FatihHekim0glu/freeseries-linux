@@ -294,10 +294,13 @@ The default is active links and an active engine, which keeps the real sink runn
   - A *channel* reports `spatial=true` when a filter-chain spatializer's output stream (an 8-channel `Audio/Sink` input with a stereo `node.link-group` partner, such as HeSuVi on this machine) is linked into it. That is exactly the Windows architecture: spatializer → FreeSeries device → our EQ.
   - An *output* that is a spatializer input reports `spatial=true`, so the "applied twice, sounds hollow" warning keeps working.
   - The UI copy explains the setup: point your filter-chain's output at "FreeSeries".
-- **Level 2 (WP27, optional).** A per-channel "Virtual surround" switch.
-  - The daemon loads `libpipewire-module-filter-chain` into its own context: the 7.1 capture side becomes the channel sink, and its stereo playback side is linked into the engine.
-  - It uses the `sofa` plugin (installed **[verified]**) or the builtin convolver with a user-chosen HRIR. No HRIR ships, because of licensing.
-  - Memory is spent only while the switch is on.
+- **Level 2 (WP27, delivered; apps routed by G5).** A per-channel "Virtual surround" switch. What was built differs from the first plan text in these ways:
+  - **A helper process, not an in-daemon module.** The chain runs in `pipewire -c <conf>` (one helper per channel that has the switch on), not in `pw_context_load_module` of the daemon. PipeWire 1.6.12's filter-graph plugins keep memory after a module unload (a `pw-cli` load/unload of the same module kept about 770 kB after the first cycle and then grew about 20 kB per cycle; the `sofa` plugin about 3.3 MB per cycle on the daemon's heap), so "memory returns when the switch goes off" only holds when the graph lives in a process that ends. The helper dies with the daemon (`PR_SET_PDEATHSIG`) and is stopped with SIGKILL when the switch goes off, links first. G2 removed the `pre_exec` from its spawn: it starts through the `<daemon> exec-child` trampoline, and an exec failure prints `[E] cannot start ...`, so `spatial_set` drops the channel.
+  - **A 7.1 sink in front of the channel, not the channel itself.** The capture side is an 8-channel `Audio/Sink`, `freeseries-surround.<channel>` (`spatial::sink_name`), and its stereo playback side is linked into the channel's own sink. The channel sink stays, because recreating it would drop the engine session, the apps' stored targets and the user's volume.
+  - **Apps reach the 7.1 sink (G5).** While a channel's switch is on, placement pins that channel's apps to its 7.1 sink (`placement.rs`) and no longer puts back an app the user moved there. Main's surround sink takes the default while Main's switch is on and hands it back with the rest; `default_output` still reports Main.
+  - **The chain is linked only while something plays into the 7.1 sink.** An idle chain then costs 0 wakeups (with the link held it cost 469 wakeups and 8 ticks per 10 s, eight times the silence budget). Consequence: Level 1's `spatial=true` shows for a channel only while a stream plays into its 7.1 sink, and `get_state` has one `freeseries_device` (Main), so Media and Chat surround is not visible there.
+  - **The HRIR is the user's** (a HeSuVi 14-channel WAV through the builtin convolver, or a SOFA file through the `sofa` plugin); none ships, because of licensing. The choice survives a restart in `spatial.json` next to `state.json`. A bad HRIR or a missing plugin is found out from the helper's stderr (an `[E]` line or its end) and reported with a `devices` event.
+  - **Package.** The helper needs `pipewire` and `pipewire-audio` (the builtin and sofa plugins); `freeseries` depends on `pipewire-audio` since G7. Measurements are in docs/linux-measurements.md.
 
 ---
 
@@ -348,7 +351,7 @@ The default is active links and an active engine, which keeps the real sink runn
   No `node.latency` is set (D8).
 - **RNNoise lifecycle.** `Box<DenoiseState>` is created on the main loop only while strength > 0. It is handed to RT through a slot, and the old one is returned for freeing off the RT thread.
 - **Hold at unity.** A Props listener on `freeseries.mic` resets `channelVolumes` to 1.0 when an app's automatic gain control lowers it, and logs that once. **Mute is respected** (deviation; Windows forced unmute).
-- **Retry.** `global_remove` of the source, or a filter error, calls `on_lost`. The existing `Mic`/`MicShared` generation and 2 s retry logic moves into the daemon, and a registry "node added" event pokes it early. The dev instance never opens the mic path, as on Windows.
+- **Retry.** `global_remove` of the source, or a filter error, calls `on_lost`. The existing `Mic`/`MicShared` generation and retry logic moves into the daemon, with a backoff that doubles from 2 s to 60 s (G2: it also grows for a loss that follows every reopen, and resets only after a session that lasted 60 s or on `set_route` / `NotPresent`), and a registry "node added" event pokes it early. The dev instance never opens the mic path, as on Windows.
 - **Privacy.** Because the voice filter is passive, the real mic runs only while an app records FreeSeries Mic, or while meters or "hear yourself" are on, so KDE's mic-in-use indicator stays honest.
 
 ---
@@ -388,11 +391,15 @@ The default is active links and an active engine, which keeps the real sink runn
   - request `{"id":n,"cmd":"<tauri command name>","args":{…}}`
   - reply `{"id":n,"ok":…}` or `{"id":n,"err":"…"}`
   - event `{"event":"<tauri event name>","data":…}`
-- **Commands and events keep their Tauri names,** so `api.ts` maps them one to one. The table below says which file implements each.
+- **Commands and events keep their Tauri names,** so `api.ts` maps them one to one. The table below says which file implements each; the Stage 2 commands listed above have their own rows.
 - **`hello`** `{client:"ui"|"ctl", pid, token?, page?}` returns `{protocol:1, platform:"linux", instance, version, commit, owns:[…], virtualMic:true}`.
-  - A second UI's hello gets `err:"already-open"`, and the first UI receives `raise{token,page}`.
-- **New commands:** `make_default`, `open_ui`, `state_get`, `settings_patch`, `log_subscribe`, `asm_status`, `asm_takeover`, `asm_giveback`.
-- **New events:** `settings-changed`, `raise`, `quit`, `log`, `devices`, `apps`.
+  - A second UI's hello gets `err:"already-open"`, and the first UI receives `raise{token,page}`. **The launch page:** `open_ui {page?}` (`ear` or `compare`) is passed to the window as `--page`, and the Linux client takes the page of its own command line (`launch_page`, once) and of every `raise` (event `page`), so `--page ear` from the agent or the tray reaches the webview whether the window is starting or already open (G3.6).
+- **New commands:** `make_default`, `open_ui`, `state_get`, `settings_patch`, `log_subscribe`, `asm_status`, `asm_takeover`, `asm_giveback`, and the ones added by the Stage 2 and fix-round work packages:
+  - `spatial_state`, `spatial_set {channel, on}`, `spatial_hrir {path}` (WP27, `rpc/spatial.rs`): Level 2 virtual surround, Linux only.
+  - `begin_comparison`, `update_comparison`, `finish_comparison`, `comparison` (G1.2, `rpc/compare.rs`): Blind A/B as a plan override held by the daemon, so the window and the agent drive the same comparison.
+  - `agent_status` (G1.3, `rpc/agent.rs`): what the MCP endpoint last did (`{url, error}`); in Stage 2 the endpoint follows `settings.agent` and `agentToken` at start and on change.
+  - `hotkeys_state` (G1.4, `rpc/input.rs`): the payload of the last `hotkeys` event (`{bound, refused, hint?}`), for a window that opens after the event was sent.
+- **New events:** `settings-changed`, `raise`, `quit`, `log`, `devices`, `apps`, `comparison` (null once it ended), `agent` (the same payload as `agent_status`), `hotkeys`.
 - `levels` and `spectrum` stay request/response at the UI's existing cadence and are computed on the main loop (a spectrum is about 0.1–0.3 ms).
 
 | Handler file (owner) | Commands |
@@ -406,6 +413,9 @@ The default is active links and an active engine, which keeps the real sink runn
 | `rpc/input.rs` (WP15) | set_hotkeys, idle_seconds; event `hotkey` |
 | `rpc/desktop.rs` (WP14) | set_tray_menu, starts_with_windows, set_starts_with_windows, open_ui, asm_*; events `tray`, `raise`, `quit` |
 | `rpc/agent.rs`, `rpc/info.rs` (WP16) | set_agent, agent_reply, about, open_log_folder, log_subscribe; events `agent-request`, `log` |
+| `rpc/compare.rs` (G1.2) | begin_comparison, update_comparison, finish_comparison, comparison; event `comparison` |
+| `rpc/spatial.rs` (WP27) | spatial_state, spatial_set, spatial_hrir |
+| `rpc/agent.rs` (G1.3), `rpc/input.rs` (G1.4) | agent_status; hotkeys_state; events `agent`, `hotkeys` |
 | `rpc/settings.rs` (WP20) | state_get, settings_patch; event `settings-changed` |
 
 ### 11.2 Thin Tauri client (`app/src-tauri/src/linux_client.rs`)
@@ -540,7 +550,7 @@ Measured references on this machine **[verified]**:
 | Headset with OLED | ≤ +0.5 MB | Wayland connection; the glyphs are rodata |
 | Server-side deltas (soft; measured in WP07 and recorded) | pipewire ≤ +3 MB, wireplumber ≤ +1.5 MB, pipewire-pulse ≤ +1 MB | 4 adapter nodes with audioconvert, links, session items |
 | UI closed | **0 processes** (`pgrep` finds no `freeseries` UI or WebKit\* within 2 s of closing) | D1 |
-| UI open | Soft target ≤ 250 MB RSS across the UI, WebKitWebProcess and WebKitNetworkProcess, measured with and without each knob | unmeasured: webkit2gtk-4.1 is not installed |
+| UI open | Soft target ≤ 250 MB RSS across the UI, WebKitWebProcess and WebKitNetworkProcess; the gate is the tool's 204800 kB USS | measured: 195 MB USS (passes), 431 MB RSS (the 250 MB RSS soft target is exceeded; WebKitGTK's own cost) |
 
 **Wakeups** (per-thread `voluntary_ctxt_switches` deltas):
 - S0: main ≤ 1 per 10 s, engine 0 (blocked with no plan), headset 0 when absent.
@@ -548,6 +558,18 @@ Measured references on this machine **[verified]**:
 - Headset present: 0.5/s.
 
 **CPU:** the daemon in S1 ≤ 0.5 % of one core (4 chains × 2 ch × 10 biquads × 48 kHz, about 4 M biquad steps/s); silence ≤ 0.1 % (exact-zero skip).
+
+**S1 CPU limit, as decided (G6.9, 2026-12-20).** Profiled in the sandbox (dist, three channels, music into Media, `data-loop.0` over 20 s, three alternating rounds): flat EQs cost about 0.38 % (a wakeup per quantum, port copies and the node's process callback: the graph floor of PLAN-CORRECTIONS C5), ten bands add 0.18 to 0.28 % (4 chains × 2 ch × 10 biquads = 3.8 M steps/s), total 0.56 to 0.66 %. The sum cannot meet the literal 0.5 % on this machine. The number is the user's, so the gate was not loosened on its own: `tools/linux/budget-assert.sh` and the engine test `s1_budget_and_silence_cpu` keep 0.5 % as the default and `FS_S1_CPU_MILLI=750` (thousandths of a percent) is the explicit per-run opt-in to the re-baselined limit that C5 recommended; `run.sh` passes it through. Until the user picks a number, the S1 CPU row can fail by 0.07 to 0.16 points on a busy host; every other row is unaffected. The silence limit (0.1 %) is unchanged.
+
+**Private_Dirty and Pss_Shmem gates (memory trim, 2026-12-20).** PSS moves by about 400 kB with the libraries other processes share, so `budget-assert.sh` also gates the daemon's own pages, stable to about 20 kB from run to run (dist build, measured plus about 15 %; S0 is tight on purpose):
+
+| State | Private_Dirty limit | Pss_Shmem limit | Measured after the trim and the fix round |
+|---|---|---|---|
+| S0 | 940 kB | 64 kB | 900 to 916 kB (about 24 kB of headroom), Pss_Shmem 0 |
+| S1 | 1900 kB | 270 kB | 1692 to 1700 kB, Pss_Shmem 233 kB |
+| S2 | 2200 kB | 330 kB | 1916 to 1980 kB, Pss_Shmem 287 kB |
+
+The older RSS and PSS rows above stay as ceilings (S1 RSS 14 MB, PSS 6 MB, 4 threads). Measured on the dist profile: S0 RSS 8.2 MB, PSS 4.0 MB; S1 RSS 9.9 MB, PSS 5.1 MB; S2 RSS 10.6 MB, PSS 5.7 MB; threads 3, 4, 4. The budget tests must run with `--profile dist` (a `--release` build reads PSS 6259 kB, over the limit).
 
 **Other RAM measures:**
 - `M_ARENA_MAX=1`.
@@ -577,6 +599,9 @@ Measured references on this machine **[verified]**:
 11. **OLED text** is near, but not pixel-identical, to the canvas rendering. Characters outside Latin-1 show as `?`.
 12. **Icons** are sent as data URLs instead of RGBA arrays.
 13. **Channel gain** follows the sink's overall volume (mean of `channelVolumes`), not its L/R balance, which is the same scalar semantics as Windows.
+14. **Spatial sound and the apps.** The built-in virtual surround (Level 2) is a per-channel helper process with its own 7.1 sink (section 6.7). While a channel's switch is on, FreeSeries pins that channel's apps to the 7.1 sink instead of the channel sink, and it does not put back an app the user moved there; Main's surround sink takes the default and gives it back. Windows has no such switch and no HRIR to choose.
+15. **The window process.** On Windows the hidden window stays resident in the tray. On Linux the window exits on close and is started on demand, and the daemon starts nothing at login unless there is no tray host or no session bus, when the window opens visibly (Stage 2, section 15; 11.3). Hotkeys, the tray, placement, the OLED and the agent therefore run in the daemon, not in the window.
+16. **The S1 CPU limit** is decided by the user, not by the plan: 0.5 % stays the default gate and 0.75 % is an explicit opt-in (section 13).
 
 ---
 
@@ -603,6 +628,13 @@ Measured references on this machine **[verified]**:
 - A serde mirror of `store.ts`'s `Saved` with `#[serde(flatten)] extra`, so fields only the UI knows survive.
 - `migrate` is ported; writes are atomic (tmp, fsync, rename) and debounced to 500 ms.
 - The UI's `DaemonSettingsStore` uploads Stage-1 localStorage once when the daemon's file is empty.
+
+**Stage 2 is delivered (G1 to G6, 2026-12-20).** All nine policy areas are the daemon's (`OWNED = true` in `policy/{plan,placement,dial,tray,actions,screen,autoeq}.rs` and `policy/agent/mod.rs`, plus settings), so `hello.owns` lists every area and `rpc::owns_all()` is true. The consequences:
+- The daemon starts no UI at login or at start, unless there is no tray host (no StatusNotifierWatcher) or no session bus: then the window opens visibly, plan 11.3. The window is started on demand (tray click, `ctl open_ui`, `--page`), and closing it exits it and its WebKit children: with the window closed there are 0 UI processes (`ui_budget` and `gui-sandbox.sh` check it within 2 s).
+- Everything the UI used to run every few seconds is the daemon's now and event-driven: placement 300 ms after a stream appears (`placement.rs`), the dial balance, the OLED screen, the tray model, the hotkey actions, AutoEq downloads (curl), the MCP tools without a window (`sandbox_agent`), and the Blind A/B override.
+- The `FREESERIES_<AREA>_FORCE` and `FREESERIES_OWNS_ALL` variables are inert test hooks now; no Stage 1 daemon exists any more (every `OWNED` is a compile-time `true`); the Stage 1 code paths are dead or test-only.
+- The agent endpoint is opened by the daemon from `settings.agent` and `agentToken` (G1.3); before G1 a Stage 2 flip would have left it closed.
+- `micFeed` is in `list_outputs` (G1.1), so the Mic page, the tray's Mic entry and the agent's `cable` find the virtual mic.
 
 ---
 
@@ -737,7 +769,7 @@ Rejected crates: tokio, zbus, ksni (fallback only), ashpd, hidapi, cpal, reqwest
 | WP24 | OLED renderer + glyph tables | src/policy/{screen,oled_font}.rs, tools/oled-glyphs/* | WP13, WP15, WP22 |
 | WP25 | MCP tools in the daemon | src/policy/agent/* | WP16, WP21, WP23 |
 | WP26 | Flip to the on-demand UI; budgets | src/rpc/mod.rs (owns), src/ui_launch.rs (no hidden launch), app/src-tauri/src/linux_client.rs (close=exit), tests/sandbox_budget.rs | WP11, WP17, WP22, WP23, WP24, WP25 |
-| WP27 | (optional) Level 2 spatial | src/pw/spatial.rs, src/rpc/spatial.rs, app/src/views.tsx (toggle only) | WP09, WP26 |
+| WP27 | (optional) Level 2 spatial | src/pw/spatial.rs, src/rpc/spatial.rs, app/src/views.tsx (toggle only), tests/sandbox_spatial.rs, docs/linux-measurements.md (WP27 section) | WP09, WP26 (the helper needs `pipewire`; WP28 must depend on `pipewire-audio`, G7.1) |
 | WP28 | Packaging | packaging/{arch,desktop,icons}/*, scripts/upgrade.sh, THIRD-PARTY.md | WP14, WP17, WP26 |
 | WP29 | Linux CI | .github/workflows/linux.yml, tools/ci-linux.sh | WP06 |
 | WP30 | Soak, latency tools, docs | linux/freeseriesd/examples/{latency,soak}.rs, tools/linux/*, tools/pw-sandbox/soak.sh, README.md (Linux section), docs/linux.md, PRODUCT.md/DESIGN.md wording | WP26, WP28 |
@@ -822,7 +854,7 @@ Paths written as `src/pw/…`, `src/rpc/…` and so on in WP07–WP26 are under 
   - RNNoise lag is 480 ±4; noise is reduced at strength 1; latency ≤ quantum + 960.
   - With no consumer, the voice node and `test.mic` are not running; with `pw-record --target freeseries.mic` they run.
   - Hold-at-unity resets 0.3 to 1.0 within 100 ms and logs once; mute is kept.
-  - Removing the source fires on_lost within 1 s, retries every 2 s and returns `NotPresent`.
+  - Removing the source fires on_lost within 1 s, retries with a backoff from 2 s to 60 s and returns `NotPresent`.
   - No RNNoise state while strength is 0.
   - Hear-yourself links exist; measurement mode works.
 - **WP13:**

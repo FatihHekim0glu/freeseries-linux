@@ -76,7 +76,7 @@ No FreeSeries binary exists yet, so there are no `freeseriesd` RSS/PSS numbers.
   - `wakeups.<comm>` takes the maximum over threads with that kernel comm name. Comm is cut at 15 characters, so name the daemon's threads short and distinct (`engine`, `headset`, `agent`).
 - **`pw-dump` stderr noise.** On null sinks it prints harmless `enum params … Latency/Tag failed` errors to stderr. Send stderr to `/dev/null` in assertions.
 - **New sandbox suites.** Run `tools/pw-sandbox/check-isolation.sh` before and after any new suite. `live-snapshot.sh` is read-only.
-- **Concurrent sandboxes.** Other jobs may run their own sandboxes on this machine at the same time; one from `~/.cache/freeseries-wt/prework/routing-defaults` was running during this gate. Each sandbox has its own runtime dir, so they do not interact. Never `pkill pipewire` or `pkill wireplumber` by name; signal only the `SANDBOX_*_PID`s you started.
+- **Concurrent sandboxes.** Other jobs may run their own sandboxes on this machine at the same time; one from the pre-work routing-defaults check was running during this gate. Each sandbox has its own runtime dir, so they do not interact. Never `pkill pipewire` or `pkill wireplumber` by name; signal only the `SANDBOX_*_PID`s you started.
 
 ---
 
@@ -1153,3 +1153,73 @@ Fix round (G6)
 - [x] G6.R5 agent-port isolation (sandbox_budget; sandbox_spatial left to G5)
 - [ ] G6.R6 failover spike (G9's test)
 - [x] G6.R7 helper_ test disclosed
+
+## Fix round (2026-12-20): G1 to G10 in one place
+
+The six-way audit of `linux-port` at `31cdb6c` produced a verified fix list of ten groups with disjoint files. This section collects what each did, what deviated, what was measured and what is left open. The per-group merge sections above carry the gate output. Status of the nine README features is in the parity table of the fix list; after the round every row is "works" except the ones listed under "Open" below.
+
+| Group | Subject | Result |
+|---|---|---|
+| G1 | micFeed, comparison RPCs, agent endpoint, hotkeys_state, band cap | merged (`5fe9961`); the Mic page finds `freeseries-<instance>.mic` as `role: micFeed` |
+| G2 | no `pre_exec`, mic backoff, atomic `handback.json` | merged (`38380d9`) |
+| G3 | Stage 2 window (TypeScript and the Linux client) | merged (`86e0cda`) |
+| G4 | the Stage 2 flip: window exits on close, nothing hidden at login | merged (`ee14df0`) |
+| G5 | apps reach the 7.1 sink | merged (`de6418c`) |
+| G6 | CI, test hygiene, budget gates | merged (`68c36d3`) |
+| G7 | Arch packaging | merged (`ca46867`) |
+| G8 | Windows-shared files back to master | merged (`059e9b6`) |
+| G9 | engine and routing polish | merged (`02f36de`) |
+| G10 | docs and this log | this commit series |
+| G11 | upstream sync | not run (needs the user's approval) |
+
+### G6 (merged `68c36d3`; the integrator's gate run is in the section "G6 (2026-12-20)" above)
+
+Settling G5.4: the "Open" line of that section lists FS_REQUIRE_SOFA as open, but it is done: `ci-linux.sh` exports `FS_REQUIRE_SOFA=1` when `CI_REQUIRE_ALL` is set, `linux.yml` sets `CI_REQUIRE_ALL`, and `run.sh` passes the variable through.
+
+
+- **ci-linux.sh runs every stage** and collects failures into one summary instead of stopping at the first (`set -e` used to stop at the sandbox stage); `CI_REQUIRE_ALL=1` turns every SKIP into a failure; lint includes `cargo fmt -p freeseriesd --check`; the Windows guard diffs against `git merge-base HEAD <base>`; a `desktop` stage runs dbus_asm, dbus_desktop, dbus_stage2 and portal one test per sandbox (23 tests; `FSD_KWIN` passes through run.sh, and a private headless KWin is stopped by process group); a `winapp` stage checks `app/src-tauri` for `x86_64-pc-windows-gnu` with the llvm-rc recipe; the soak test (`--features rt-alloc-guard`, `FS_SOAK_SECS=60`) and the pulse test (`SANDBOX_PULSE=1`) have their own steps.
+- **run.sh hygiene:** a private bus config with one service directory (`tools/pw-sandbox/sandbox/session-bus.conf`), so the sandbox bus no longer activates the host's systemd1, plasma Notifications or `xdg-document-portal`; cleanup kills every process whose environ carries the sandbox `XDG_RUNTIME_DIR`, unmounts the portal FUSE directory (`fusermount3 -u`) and removes the directory.
+- **Tests:** `the_menu_answers_what_plasma_asks` follows the Stage 2 click and compares the thread set before and after; `every_response_is_byte_identical_to_agent_rs` compares only the status line and headers after a reset, and the agent port can be overridden for tests with `FREESERIES_AGENT_PORT` (paths.rs) so the tests no longer bind 47630/47631 on the host; "no curl" and a helper binary that listed as a test are no longer silent passes; `run_ignored` fails on a target that does not build or lists nothing.
+- **Workflow packages** gained `pipewire-audio`, `pipewire-pulse` and `llvm`; `linux.yml` sets `CI_REQUIRE_ALL`, and the kwin file capability was dropped. `ci-linux.sh` exports `FS_REQUIRE_SOFA=1` together with `CI_REQUIRE_ALL` (G5.4), and `run.sh` passes it into the sandbox, so a missing SOFA file fails instead of skipping.
+- **S1 CPU (G6.9):** profiled in the sandbox: about 0.38 % is the graph (a wakeup per quantum), ten bands add 0.18 to 0.28 %, total 0.56 to 0.66 %. A first commit set the default to 0.75 %; the second fix round put the default back to the literal 0.5 %, because the number is the user's, and keeps `FS_S1_CPU_MILLI=750` as the explicit opt-in (plan section 13). The engine test `s1_budget_and_silence_cpu` and `sandbox_budget` follow the same variable.
+- **Review run (a full `tools/ci-linux.sh` on the G6 tree, CI_REQUIRE_ALL, own KWin; it ran 20:54 to 21:21, before `eeb7b71` put the S1 CPU default back to 0.5 %, so its S1 and budget rows passed under the 0.75 % default):** lint, root (47), daemon (139), clippy, desktop (23 one per sandbox), ui, client, windows, winapp and pkg all ran and passed; the sandbox stage failed once, on `sandbox_engine::a_hundred_failovers_do_not_grow_the_server` (the server's Private_Dirty read 15.7 MB after 10 failovers, 26.4 MB at 20, back to 15.9 MB from 30 on, and 26.6 MB at the 100th sample, so the test saw +10.9 MB against a 1 MB limit). It passed in G9's own run (15896 to 15900 kB). The same high-water mark is in docs/linux.md ("the server grows by about 11 MB within the first 20 switches and then holds"): the test compares two single samples and can land on a spike. Open for G9's file: compare a median of the last samples.
+
+### Windows-shared files (G8 and one older change)
+
+- **`app/src-tauri/src/agent.rs` was reverted to master's** (the blocking accept and the wake-by-connect `Drop` were a Windows-only behaviour change with no Linux benefit, since the daemon's endpoint is `mcp.rs`; `agent.rs` serves the daemon only as the byte-identity oracle). `handback.rs` is master's again too: `git diff master` of both files is empty. `shared.rs` has `#[rustfmt::skip]` on the three `#[path]` mods so the daemon's `cargo fmt` does not reformat the shared files. `UiBridge::warn` is gone from `app/src-tauri/src/lib.rs`.
+- **`src/headset.rs`: an intentional Windows change stays.** WP04's review fix "back off on an instantly failing link without interrupter" (commit `d9aa066`) changes a Windows-only path: a link that fails at once with no interrupter now backs off instead of spinning. It is kept and is not confirmed on Windows; `build.yml` has never been dispatched, so the first Windows CI run after the upstream PR confirms it (`app/src-tauri` is checked for Windows only by the local `winapp` recipe).
+
+### Deviations of this round
+
+- G4 also edited `sandbox_engine.rs` (G9's) and `sandbox_handback.rs`; G1 made `plan::enabled` `pub(crate)`; G9 edited `routing.rs` (G5's file, `apps()` builds the icon key); G3 left `check` without the CRLF-sensitive fixture check (`check:linux` runs it; ci-linux calls `check:linux`); `ci-linux.sh` was changed by the integrator for that.
+- `hotkeys_state` is built on demand, not stored; the key order through the real window is covered by a unit test only (G3.R6).
+- The 2 h soak was not repeated on the final build: the 30 min soak on the trimmed build and the 240-switch run stand (docs/linux.md).
+- G10 did not edit `sandbox_handback.rs:540`, whose comment still says "retries every 2 s" (the mic retry doubles from 2 s to 60 s since G2); the test file is outside G10's group.
+
+### Measurements (dist, sandbox, after G1 to G5; the budget numbers of G6, G7 and G8 did not move them)
+
+| State | RSS kB | PSS kB | Private_Dirty kB (limit) | Pss_Shmem kB | Threads |
+|---|---|---|---|---|---|
+| S0 | 8248-8320 | 4058-4106 | 900-908 (940) | 0 | 3 |
+| S1 | 9908-10012 | 5095-5198 | 1692-1700 (1900) | 233 | 4 |
+| S2 | 10548-10852 | 5716-5857 | 1916-1980 (2200) | 287 | 4 |
+
+UI (docs/linux-measurements.md, "UI budget"): open about 195 MB USS (limit 200), gone within 2 s of closing (31 ms measured), the daemon's Private_Dirty +60 to +68 kB over 20 open/close cycles, 0 xruns. Spatial: idle helper 0 wakeups. S1 CPU 0.56 to 0.69 % on a busy host against the 0.5 % default; every other row passes.
+
+### Notes the packaging review left (G7)
+
+- `post_remove` is printed after the files are gone, so for a user who never ran `enable` the `disable --now` can fail before it stops the unit; `systemctl --user stop freeseriesd` first would be safer. The README says to run `disable --now` before `pacman -R`.
+- `freeseries-ui` depends on `freeseries=$pkgver`, which guards version bumps only: `pkgver` is fixed at 0.3.0, so a same-version rebuild of one package is not caught.
+
+### Open
+
+- **The S1 CPU number** is the user's decision (0.5 % default, 0.75 % opt-in); until then the S1 row can fail on a busy host.
+- **Real hardware:** the headset path (battery, mute, dial, OLED, the `on_state` poke) has no real-hidraw test; this machine has only a touchpad hidraw. The sandbox has no real-time scheduling.
+- **Windows:** `app/src-tauri` and `src/headset.rs` are not checked by a Windows CI run (`build.yml` never dispatched).
+- **`a_hundred_failovers_do_not_grow_the_server`** can fail on a spike (see G6); the 2 h soak on the final build; the real-kwin idle tests need `FSD_KWIN`.
+- **Left from G4:** the inert `FREESERIES_*_FORCE` / `OWNS_ALL` variables are still set by some tests and by `ui-budget.sh` (which also still drives `set_plan`); a tray click while a surviving UI unit has not reconnected can start a second window (the ListUnits guard runs only at start).
+- **`engine::tests::the_audio_paths_never_allocate` fails under `--profile dist`** (src/engine.rs:936, `fc` 51.839999999999996 against 51.83999999999999: a float compare, not an allocation). G1, G2 and G5 flagged it and G6 did not fix it. Owner: root `src/engine.rs` (G9's area or the integrator).
+- **`sandbox_spatial.rs:1071-1080` turns the agent on without `FREESERIES_AGENT_PORT`,** so it binds the default dev port on the host network. Owner: G5 or whoever owns `sandbox_spatial.rs`.
+- **`PRODUCT.md:32`** still says "until the daemon owns every policy area (Stage 1, today) a closed window is hidden and its process stays". That is stale after Stage 2. Owner: WP30's wording, or the integrator (outside G10's files).
+- **G11 (upstream sync)** needs the user's approval; the branch is not synced.
+- **Before any upstream PR:** this log and `docs/linux-measurements.md` name local scratch layouts and branch work; keep the status log out of the PR (its one local scratch path was removed at G10).
