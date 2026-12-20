@@ -119,6 +119,30 @@ pub struct Pw {
 }
 
 /// The client name PipeWire tools show for us.
+/// The context's `default.clock.quantum-limit` (client.conf merged into its properties): what libpipewire
+/// sizes the port buffers for. libpipewire's own default is 8192.
+fn quantum_limit(context: &pw::context::ContextRc) -> u32 {
+    // SAFETY: the context is alive; the properties it returns live as long as it does, and the string
+    // is copied out here.
+    let v = unsafe {
+        let props = pw::sys::pw_context_get_properties(context.as_raw_ptr());
+        if props.is_null() {
+            return 8192;
+        }
+        let key = c"default.clock.quantum-limit";
+        let p = pw::sys::pw_properties_get(props, key.as_ptr());
+        if p.is_null() {
+            return 8192;
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    };
+    v.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|&n| n > 0)
+        .unwrap_or(8192)
+}
+
 fn app_name(instance: Instance) -> &'static str {
     match instance {
         Instance::Release => "FreeSeries",
@@ -193,6 +217,7 @@ impl Pw {
         let context = pw::context::ContextRc::new(ml, Some(props)).map_err(|e| {
             ConnectError::Unavailable(format!("cannot create the PipeWire context: {e}"))
         })?;
+        filter::set_buffer_frames(quantum_limit(&context));
         let give_up = Instant::now() + CONNECT_PATIENCE;
         let mut said = false;
         let core = loop {
