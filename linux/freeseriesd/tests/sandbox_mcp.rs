@@ -43,7 +43,6 @@ impl agent::Handler for Theirs {
             Some(None) => agent::Reply::Accepted,
         }
     }
-    fn warn(&self, _: &str) {}
 }
 
 struct Ours {
