@@ -1,15 +1,529 @@
-// Package page "mic": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/mic.rs fills in (app.global::<MicState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Page "mic" (views.tsx Mic): source, noise removal, volume, hear yourself, the outgoing level, the mic EQ.
+// State and callbacks live in MicState, which src/pages/mic.rs fills in (app.global::<MicState>()).
+// The page creates no timers: Rust polls the level and spectrum only while the page is shown and the mic runs.
+import { Theme, Cap, Hint, Swatch, FsButton, FsLink, IconButton, Select, Card, Group, Row, Rule, Notice, PageScroll, Meter } from "../theme.slint";
+
+export struct MicBand {
+    kind: int,        // 0 low shelf, 1 peak, 2 high shelf
+    fc-shown: string,
+    fc-raw: string,
+    gain-shown: string,
+    gain-raw: string,
+    q-shown: string,
+    q-raw: string,
+}
 
 export global MicState {
-    // in property <...> and callback ... for this page
+    // ---- state ----
+    in property <bool> has-cable;
+    in property <bool> creating;
+    in property <string> create-text;
+    in property <string> needs-text;
+    in property <string> after-text;
+    in property <bool> show-create: true;
+    in property <[string]> devices;       // "Choose a microphone", the mics, "Not plugged in"
+    in property <int> device-index;
+    in property <bool> device-set;
+    in property <bool> broadcast;
+    in property <float> strength;
+    in property <string> strength-text;
+    in property <float> volume-db;
+    in property <string> volume-text;
+    in property <string> volume-note;
+    in property <string> mic-notice;      // snapshot.notice
+    in property <bool> monitor;
+    in property <bool> on;
+    in property <bool> running;
+    in property <string> level-text;
+    in property <float> level-frac;
+    in property <string> hint;
+    in property <string> error;           // shown when on
+    in property <string> credit;
+    // toolbar
+    in property <string> header-label;
+    in property <bool> header-live;
+    // EQ
+    in property <[MicBand]> bands;
+    in property <int> selected: -1;
+    in property <string> preamp-shown;
+    in property <string> preamp-raw;
+    in property <image> graph;
+    in property <string> readout;
+    in property <length> readout-x;
+    in property <length> readout-y;
+    in property <string> headroom;
+    in property <string> lower-text;
+    // ---- callbacks ----
+    callback pick-device(int);
+    callback set-strength(float);
+    callback reset-strength();
+    callback set-volume(float);
+    callback reset-volume();
+    callback set-monitor(bool);
+    callback set-on(bool);
+    callback create-mic();
+    callback check-again();
+    callback graph-resized(length, length);
+    callback graph-down(length, length);
+    callback graph-move(length, length);
+    callback graph-up();
+    callback graph-double(length, length);
+    callback graph-scroll(length, length, length);
+    callback select-band(int);
+    callback remove-band(int);
+    callback add-band();
+    callback set-kind(int, int);
+    callback edit-field(int, int, string);   // band, 0 freq 1 gain 2 q (3 preamp, band -1), text
+    callback step-field(int, int, int, bool);
+    callback lower-preamp();
+}
+
+component MicSwitch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? Theme.ink : Theme.line-2;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    animate background { duration: Theme.t-switch; }
+    Rectangle {
+        y: 3px;
+        x: root.checked ? 19px : 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.checked ? Theme.ground : #c9cacd;
+        animate x { duration: Theme.t-switch; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+// A range input whose value comes only from Rust; double-click resets it.
+component MicSlider inherits Rectangle {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 0;
+    in property <string> label;
+    callback changed(float);
+    callback reset();
+    height: 24px;
+    width: 140px;
+    property <float> frac: root.maximum > root.minimum ? (root.value - root.minimum) / (root.maximum - root.minimum) : 0;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    Rectangle { y: (parent.height - 4px) / 2; height: 4px; border-radius: 2px; background: Theme.line-2; }
+    Rectangle {
+        x: (parent.width - 16px) * root.frac;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.ink;
+        border-width: 1px;
+        border-color: #00000080;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        function set(x: length) {
+            let f = Math.clamp((x - 8px) / Math.max(1px, root.width - 16px), 0, 1);
+            let raw = root.minimum + f * (root.maximum - root.minimum);
+            let v = root.step > 0 ? root.minimum + Math.round((raw - root.minimum) / root.step) * root.step : raw;
+            if (v != root.value) { root.changed(v); }
+        }
+        pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.set(self.mouse-x); } }
+        moved => { if (self.pressed) { self.set(self.mouse-x); } }
+        double-clicked => { root.reset(); }
+    }
+}
+
+// A table cell: shows the formatted value, the raw number while focused (NumberCell in views.tsx).
+component NumCell inherits Rectangle {
+    in property <string> shown;
+    in property <string> raw;
+    in property <string> label;
+    in property <bool> selected: false;
+    callback edited(string);
+    callback step(int, bool);
+    callback focused();
+    height: 30px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.line-3 : root.selected ? Theme.line-2 : transparent;
+    background: ti.has-focus ? Theme.well : root.selected ? Theme.raise : transparent;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    ti := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.shown;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        single-line: true;
+        font-size: Theme.fs-body;
+        color: Theme.ink;
+        selection-background-color: Theme.selection;
+        selection-foreground-color: #ffffff;
+        edited => { root.edited(self.text); }
+        accepted => { self.clear-focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { self.clear-focus(); return accept; }
+            if (e.text == Key.UpArrow) { root.step(1, e.modifiers.shift); return accept; }
+            if (e.text == Key.DownArrow) { root.step(-1, e.modifiers.shift); return accept; }
+            reject
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                self.text = root.raw;
+                self.select-all();
+                root.focused();
+            } else {
+                self.text = root.shown;
+            }
+        }
+    }
+    changed shown => { if (!ti.has-focus) { ti.text = root.shown; } }
+}
+
+// The mic's toolbar switch (App.tsx: only on the Mic page and only when the virtual microphone exists).
+export component MicHeader inherits HorizontalLayout {
+    spacing: 12px;
+    padding-right: 12px;
+    alignment: end;
+    if MicState.has-cable: HorizontalLayout {
+        spacing: 12px;
+        alignment: end;
+        HorizontalLayout {
+            spacing: 6px;
+            if MicState.header-live: Swatch { channel: Theme.mic; y: (parent.height - self.height) / 2; }
+            Text {
+                text: MicState.header-label;
+                font-size: Theme.fs-label;
+                font-weight: 500;
+                color: MicState.header-live ? Theme.ink : Theme.dim;
+                vertical-alignment: center;
+            }
+        }
+        MicSwitch {
+            y: (parent.height - self.height) / 2;
+            checked: MicState.on;
+            enabled: MicState.device-set;
+            label: "Mic on";
+            toggled(v) => { MicState.set-on(v); }
+        }
+    }
+}
+
+component H2 inherits Text {
+    font-size: Theme.fs-body;
+    font-weight: 600;
+    color: Theme.ink;
+}
+
+component MicRow inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> detail2;
+    in property <bool> first: false;
+    min-height: 50px;
+    if !root.first: Rule { y: 0px; }
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: Theme.sp-lg;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.title; font-size: Theme.fs-body; color: Theme.ink; wrap: word-wrap; }
+            if root.detail != "": Text { text: root.detail; font-size: Theme.fs-label; color: Theme.dim; wrap: word-wrap; }
+            if root.detail2 != "": Text { text: root.detail2; font-size: Theme.fs-label; color: Theme.dim; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp-sm;
+            alignment: end;
+            @children
+        }
+    }
+}
+
+component BandTable inherits Rectangle {
+    height: 190px;
+    property <length> col-w: 100px;
+    Flickable {
+        content-width: tbl.preferred-width;
+        content-height: self.height;
+        tbl := HorizontalLayout {
+            spacing: 0px;
+            // row labels
+            VerticalLayout {
+                width: 58px;
+                padding-top: 3px;
+                spacing: 4px;
+                Cap { height: 28px; text: "Band"; }
+                if MicState.bands.length > 0: Cap { height: 30px; text: "Type"; }
+                if MicState.bands.length > 0: Cap { height: 30px; text: "Freq"; }
+                Cap { height: 30px; text: "Gain"; }
+                if MicState.bands.length > 0: Cap { height: 30px; text: "Q"; }
+            }
+            for b[i] in MicState.bands: VerticalLayout {
+                width: root.col-w;
+                padding-left: 4px;
+                padding-right: 4px;
+                padding-top: 3px;
+                spacing: 4px;
+                HorizontalLayout {
+                    height: 28px;
+                    spacing: 2px;
+                    Rectangle {
+                        border-radius: Theme.r-control;
+                        background: MicState.selected == i ? Theme.line-2 : pick.has-hover ? Theme.raise : transparent;
+                        accessible-role: button;
+                        accessible-label: "Select band " + (i + 1);
+                        Text { text: i + 1; font-size: Theme.fs-label; font-weight: 600; color: MicState.selected == i ? Theme.ink : Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                        pick := TouchArea { clicked => { MicState.select-band(i); } }
+                    }
+                    IconButton { glyph: "M3 3 L9 9 M9 3 L3 9"; danger: true; label: "Remove band " + (i + 1); clicked => { MicState.remove-band(i); } }
+                }
+                Select {
+                    min-width: 0px;
+                    height: 30px;
+                    options: ["Low shelf", "Peak", "High shelf"];
+                    current: b.kind;
+                    selected(k) => { MicState.set-kind(i, k); }
+                }
+                NumCell {
+                    shown: b.fc-shown; raw: b.fc-raw; label: "Band " + (i + 1) + " frequency"; selected: MicState.selected == i;
+                    focused => { MicState.select-band(i); }
+                    edited(t) => { MicState.edit-field(i, 0, t); }
+                    step(d, s) => { MicState.step-field(i, 0, d, s); }
+                }
+                NumCell {
+                    shown: b.gain-shown; raw: b.gain-raw; label: "Band " + (i + 1) + " gain"; selected: MicState.selected == i;
+                    focused => { MicState.select-band(i); }
+                    edited(t) => { MicState.edit-field(i, 1, t); }
+                    step(d, s) => { MicState.step-field(i, 1, d, s); }
+                }
+                NumCell {
+                    shown: b.q-shown; raw: b.q-raw; label: "Band " + (i + 1) + " width (Q)"; selected: MicState.selected == i;
+                    focused => { MicState.select-band(i); }
+                    edited(t) => { MicState.edit-field(i, 2, t); }
+                    step(d, s) => { MicState.step-field(i, 2, d, s); }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; min-width: 8px; }
+            // add band + preamp
+            VerticalLayout {
+                width: 112px;
+                padding-top: 3px;
+                spacing: 4px;
+                FsButton { text: "Add band"; clicked => { MicState.add-band(); } }
+                if MicState.bands.length > 0: Rectangle { height: 30px; }
+                if MicState.bands.length > 0: Rectangle { height: 30px; }
+                Rectangle { height: 30px; }
+            }
+            VerticalLayout {
+                width: 100px;
+                padding-left: 4px;
+                padding-right: 4px;
+                padding-top: 3px;
+                spacing: 4px;
+                Cap { height: 28px; text: "Preamp"; horizontal-alignment: center; }
+                if MicState.bands.length > 0: Rectangle { height: 30px; }
+                if MicState.bands.length > 0: Rectangle { height: 30px; }
+                NumCell {
+                    shown: MicState.preamp-shown; raw: MicState.preamp-raw; label: "Preamp";
+                    edited(t) => { MicState.edit-field(-1, 3, t); }
+                    step(d, s) => { MicState.step-field(-1, 3, d, s); }
+                }
+            }
+        }
+    }
+}
+
+component Graph inherits Rectangle {
+    height: 260px;
+    clip: true;
+    background: Theme.well;
+    border-radius: Theme.r-well;
+    property <length> pl: 36px;
+    property <length> pr: 14px;
+    property <length> pt: 14px;
+    property <length> pb: 24px;
+    property <length> pw: root.width - self.pl - self.pr;
+    property <length> ph: root.height - self.pt - self.pb;
+    changed width => { MicState.graph-resized(self.width, self.height); }
+    init => { MicState.graph-resized(self.width, self.height); }
+    Image { width: parent.width; height: parent.height; source: MicState.graph; image-fit: fill; }
+    for hz in [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]: Text {
+        x: root.pl + root.pw * Math.log(hz / 20, 10) / 3 - (hz == 20 ? 0px : hz == 20000 ? 30px : 15px);
+        y: root.height - 18px;
+        width: 30px;
+        text: hz >= 1000 ? (hz / 1000) + "k" : hz;
+        font-size: Theme.fs-note;
+        color: Theme.faint;
+        horizontal-alignment: hz == 20 ? left : hz == 20000 ? right : center;
+    }
+    for db in [-12, -6, 0, 6, 12]: Text {
+        x: 0px;
+        width: root.pl - 8px;
+        y: root.pt + root.ph * (18 - db) / 36 - 8px;
+        height: 16px;
+        text: db > 0 ? "+" + db : db;
+        font-size: Theme.fs-note;
+        color: Theme.faint;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if MicState.bands.length == 0: Cap { y: 40px; width: parent.width; text: "Flat · double-click the graph to add a band"; horizontal-alignment: center; }
+    if MicState.readout != "": Rectangle {
+        x: Math.clamp(MicState.readout-x - 86px, 0px, root.width - 172px);
+        y: MicState.readout-y < 64px ? MicState.readout-y + 20px : MicState.readout-y - 46px;
+        width: 172px;
+        height: 26px;
+        border-radius: Theme.r-control;
+        background: Theme.popover;
+        border-width: 1px;
+        border-color: Theme.line-2;
+        Text { text: MicState.readout; font-size: Theme.fs-note; color: Theme.ink; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    TouchArea {
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { MicState.graph-down(self.mouse-x, self.mouse-y); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { MicState.graph-up(); }
+        }
+        moved => { if (self.pressed) { MicState.graph-move(self.mouse-x, self.mouse-y); } }
+        double-clicked => { MicState.graph-double(self.mouse-x, self.mouse-y); }
+        scroll-event(e) => { MicState.graph-scroll(self.mouse-x, self.mouse-y, e.delta-y); accept }
+    }
 }
 
 export component MicPage inherits Rectangle {
-    PageStub { title: "Mic"; }
-}
-export component MicHeader inherits Rectangle {
-    // Toolbar content of the mic page (the "Live in FreeSeries Mic" switch).
-    width: 0px;
+    PageScroll {
+        if !MicState.has-cable: VerticalLayout {
+            spacing: Theme.sp-md;
+            H2 { text: "Virtual microphone"; }
+            Hint { text: MicState.needs-text; }
+            HorizontalLayout {
+                spacing: Theme.sp-sm;
+                alignment: start;
+                if MicState.show-create: FsButton {
+                    kind: "primary";
+                    text: MicState.creating ? "Adding…" : MicState.create-text;
+                    enabled: !MicState.creating;
+                    clicked => { MicState.create-mic(); }
+                }
+                FsButton { text: "Check again"; clicked => { MicState.check-again(); } }
+            }
+            Hint { text: MicState.after-text; }
+        }
+        if MicState.has-cable: HorizontalLayout {
+            spacing: Theme.sp-lg;
+            Group {
+                horizontal-stretch: 3;
+                min-width: 0px;
+                VerticalLayout {
+                    padding-left: 0px;
+                    MicRow {
+                        first: true;
+                        title: "Microphone";
+                        detail: "What FreeSeries listens to";
+                        Select {
+                            y: (parent.height - self.height) / 2;
+                            options: MicState.devices;
+                            current: MicState.device-index;
+                            placeholder: "Choose a microphone";
+                            selected(i) => { MicState.pick-device(i); }
+                        }
+                    }
+                    MicRow {
+                        title: "Remove background noise";
+                        detail: MicState.broadcast ? "NVIDIA Broadcast already does this" : "Fans, keys and room hum, gone between words";
+                        detail2: MicState.mic-notice;
+                        MicSlider {
+                            y: (parent.height - self.height) / 2;
+                            label: "Remove background noise";
+                            value: MicState.strength;
+                            minimum: 0;
+                            maximum: 1;
+                            step: 0.05;
+                            changed(v) => { MicState.set-strength(v); }
+                            reset => { MicState.reset-strength(); }
+                        }
+                        Text { width: 58px; text: MicState.strength-text; font-size: Theme.fs-body; color: Theme.ink; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    MicRow {
+                        title: "Mic volume";
+                        detail: MicState.volume-note;
+                        MicSlider {
+                            y: (parent.height - self.height) / 2;
+                            label: "Mic volume";
+                            value: MicState.volume-db;
+                            minimum: -12;
+                            maximum: 12;
+                            step: 0.5;
+                            changed(v) => { MicState.set-volume(v); }
+                            reset => { MicState.reset-volume(); }
+                        }
+                        Text { width: 58px; text: MicState.volume-text; font-size: Theme.fs-body; color: Theme.ink; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    MicRow {
+                        title: "Hear yourself";
+                        detail: "On your headphones, about 0.1 s late";
+                        MicSwitch {
+                            y: (parent.height - self.height) / 2;
+                            checked: MicState.monitor;
+                            label: "Hear yourself";
+                            toggled(v) => { MicState.set-monitor(v); }
+                        }
+                    }
+                }
+            }
+            Card {
+                horizontal-stretch: 2;
+                min-width: 0px;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 14px;
+                    alignment: start;
+                    HorizontalLayout {
+                        Cap { text: "Your voice, leaving"; vertical-alignment: bottom; }
+                        Text { text: MicState.level-text; font-size: Theme.fs-display; color: Theme.ink; horizontal-alignment: right; }
+                    }
+                    Meter { height: 4px; horizontal: true; level: MicState.level-frac; channel: Theme.mic; }
+                    Text { text: MicState.hint; font-size: Theme.fs-body; color: Theme.dim; wrap: word-wrap; }
+                    if MicState.broadcast && MicState.strength > 0: Notice {
+                        text: "NVIDIA Broadcast already removes the noise on your graphics card. Set Remove background noise to Off so the voice isn't cleaned twice.";
+                    }
+                    if MicState.on && MicState.error != "": Notice { text: MicState.error; }
+                }
+            }
+        }
+        if MicState.has-cable: H2 { text: "Mic EQ"; }
+        if MicState.has-cable: Graph { }
+        if MicState.has-cable && MicState.headroom != "": Notice {
+            text: MicState.headroom;
+            height: 62px;
+            FsLink { x: 14px; y: parent.height - 24px; text: MicState.lower-text; clicked => { MicState.lower-preamp(); } }
+        }
+        if MicState.has-cable: BandTable { }
+        if MicState.has-cable && MicState.bands.length > 0: Hint {
+            text: "Drag a point to move a band, scroll over it to change its width, double-click it to remove it. Double-click empty space to add one there.";
+        }
+        if MicState.has-cable: Hint { text: MicState.credit; }
+    }
 }
