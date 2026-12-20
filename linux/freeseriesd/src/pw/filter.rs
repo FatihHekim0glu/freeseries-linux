@@ -28,19 +28,37 @@ use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::pin::Pin;
 use std::ptr::{self, NonNull};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
 use pipewire as pw;
 use pw::properties::PropertiesBox;
 use pw::sys as pw_sys;
 use spa_sys::{spa_dict, spa_dict_item, spa_io_position};
 
+/// Frames the port buffers of this process's context hold: libpipewire sizes them for the context's
+/// `default.clock.quantum-limit` (8192 unless a client.conf says otherwise), not for the graph's quantum. Set
+/// once by `Pw::connect`; a cycle longer than this (a forced quantum above the limit) is cut to it, so the
+/// slices below never reach past a buffer.
+static BUFFER_FRAMES: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Records the buffer size of the context (frames).
+pub fn set_buffer_frames(frames: u32) {
+    BUFFER_FRAMES.store(frames.max(1), Ordering::Relaxed);
+}
+
+/// The frames of a cycle of `n` that fit a port buffer of `limit` frames.
+#[inline]
+pub fn clamp_frames(n: u32, limit: u32) -> u32 {
+    n.min(limit)
+}
+
 /// Ports per direction. The engine has 2 per channel (3 channels) in and at most 2 out.
 pub const MAX_PORTS: usize = 16;
 
 /// Implemented by the RT DSP state. Runs on the data loop thread.
 pub trait Dsp: Send + 'static {
-    /// `n_samples` is `position.clock.duration` for this cycle.
+    /// `n_samples` is `min(position.clock.duration, BUFFER_FRAMES)` for this cycle: the frames the port buffers can hold.
+    /// Slice by it, never by `position.clock.duration`.
     fn process(&mut self, ports: &Ports<'_>, n_samples: u32, position: &spa_io_position);
 }
 
@@ -187,7 +205,10 @@ unsafe extern "C" fn on_process<D: Dsp>(data: *mut c_void, position: *mut spa_io
     }
     // SAFETY: the server passes a valid position for the cycle.
     let pos = unsafe { &*position };
-    let n = pos.clock.duration as u32;
+    let n = clamp_frames(
+        pos.clock.duration as u32,
+        BUFFER_FRAMES.load(Ordering::Relaxed),
+    );
     let ports = Ports {
         h: &sh.ports,
         n,
@@ -500,6 +521,14 @@ pub fn ftz_daz(mxcsr: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cycle_longer_than_the_buffers_is_cut_to_them() {
+        assert_eq!(clamp_frames(1024, 2048), 1024);
+        assert_eq!(clamp_frames(2048, 2048), 2048);
+        assert_eq!(clamp_frames(4096, 2048), 2048);
+        assert_eq!(clamp_frames(4096, u32::MAX), 4096);
+    }
 
     #[test]
     fn ftz_daz_bits() {

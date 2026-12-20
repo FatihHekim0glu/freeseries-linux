@@ -118,6 +118,30 @@ pub struct Pw {
     pub lp: &'static pw::loop_::Loop,
 }
 
+/// The context's `default.clock.quantum-limit` (client.conf merged into its properties): what libpipewire
+/// sizes the port buffers for. libpipewire's own default is 8192.
+fn quantum_limit(context: &pw::context::ContextRc) -> u32 {
+    // SAFETY: the context is alive; the properties it returns live as long as it does, and the string
+    // is copied out here.
+    let v = unsafe {
+        let props = pw::sys::pw_context_get_properties(context.as_raw_ptr());
+        if props.is_null() {
+            return 8192;
+        }
+        let key = c"default.clock.quantum-limit";
+        let p = pw::sys::pw_properties_get(props, key.as_ptr());
+        if p.is_null() {
+            return 8192;
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    };
+    v.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|&n| n > 0)
+        .unwrap_or(8192)
+}
+
 /// The client name PipeWire tools show for us.
 fn app_name(instance: Instance) -> &'static str {
     match instance {
@@ -180,10 +204,20 @@ impl Pw {
             "application.id" => "dev.freeseries.app",
             // FTZ/DAZ on the data thread: denormals in IIR tails cost 100x per sample.
             "cpu.zero.denormals" => "true",
+            // The default client.conf loads modules this daemon never uses: no devices, no endpoints
+            // and no node factory of its own (nodes are made by the server's `adapter`).
+            "module.client-device" => "false",
+            "module.session-manager" => "false",
+            "module.adapter" => "false",
+            // Do not mlock the mapped port buffers: the server sizes them for clock.quantum-limit
+            // (2 x 32 KiB per port) and mlock makes every page resident, while a 1024-frame cycle
+            // touches 4 KiB of each.
+            "mem.allow-mlock" => "false",
         };
         let context = pw::context::ContextRc::new(ml, Some(props)).map_err(|e| {
             ConnectError::Unavailable(format!("cannot create the PipeWire context: {e}"))
         })?;
+        filter::set_buffer_frames(quantum_limit(&context));
         let give_up = Instant::now() + CONNECT_PATIENCE;
         let mut said = false;
         let core = loop {

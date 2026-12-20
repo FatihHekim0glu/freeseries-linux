@@ -48,7 +48,9 @@ build() {
 }
 
 package_freeseries() {
-	depends=(pipewire wireplumber libpipewire curl dbus hicolor-icon-theme)
+	# glibc>=2.36: the daemon is linked with -z pack-relative-relocs (RELR, linux/freeseriesd/build.rs), which
+	# needs GLIBC_ABI_DT_RELR at load time.
+	depends=(pipewire wireplumber libpipewire curl dbus hicolor-icon-theme 'glibc>=2.36')
 	optdepends=(
 		'freeseries-ui: the settings window'
 		'xdg-desktop-portal: global hotkeys through the GlobalShortcuts portal'

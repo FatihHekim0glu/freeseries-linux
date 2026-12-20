@@ -24,6 +24,9 @@ use crate::rt;
 pub const TIMING: Timing = Timing {
     retry: Duration::from_millis(500),
     watch: Duration::from_secs(30),
+    // Registry events and the headset's presence (below) poke the engine, so with no usable output it
+    // need not look every 500 ms.
+    absent: Duration::from_secs(30),
 };
 
 type Shared = Arc<dyn Presence + Sync>;
@@ -57,6 +60,15 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
 
     let engine = Arc::new(Engine::start_with(PwBackend::new(cx), Deferred, TIMING));
     cx.set_engine(Some(engine.clone()));
+    // A headset switching on or off changes `Presence::is_on` without any registry event.
+    let poker = engine.clone();
+    let online = std::sync::atomic::AtomicU8::new(2);
+    crate::headset_host::on_state(move |s| {
+        let now = s.online.map_or(2, u8::from);
+        if online.swap(now, Ordering::Relaxed) != now {
+            poker.poke();
+        }
+    });
 
     let graph = cx.pw.graph.clone();
     cx.pw.observe(move |ev| {

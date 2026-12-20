@@ -1283,6 +1283,7 @@ mod sandbox {
         assert_eq!(about["dev"], true);
 
         // The logs folder is opened with xdg-open, and exists.
+        let threads_before = d.threads();
         assert!(ctl.call("open_log_folder", json!({})).unwrap().is_null());
         let until = Instant::now() + Duration::from_secs(5);
         while !marker.exists() && Instant::now() < until {
@@ -1294,7 +1295,8 @@ mod sandbox {
             "{:?}",
             d.threads()
         );
-        assert_eq!(d.threads().len(), 1, "{:?}", d.threads());
+        // Same threads as before the call (the daemon runs main, data-loop.0 and the engine here, not one).
+        assert_eq!(d.threads(), threads_before, "the opener took a thread");
         let state =
             PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap()).join("freeseries-dev/logs");
         assert_eq!(

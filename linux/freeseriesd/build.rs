@@ -9,6 +9,9 @@ fn main() {
             git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".into())
         });
     println!("cargo:rustc-env=FREESERIES_COMMIT={commit}");
+    // RELR: the ~6000 relative relocations of a PIE take 1.5 kB instead of 136 kB of .rela.dyn, which the
+    // loader reads (and keeps resident) at every start. glibc >= 2.36, binutils >= 2.38 or lld >= 15.
+    println!("cargo:rustc-link-arg-bins=-Wl,-z,pack-relative-relocs");
     // A worktree keeps HEAD and its log in its own git dir; a commit or checkout rewrites logs/HEAD.
     if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]) {
         println!("cargo:rerun-if-changed={dir}/HEAD");
