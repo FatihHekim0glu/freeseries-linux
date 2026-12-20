@@ -765,3 +765,19 @@ Deviations and what later work must know:
 **BLOCKED:** none for WP13. No real headset was available, so the hidraw link is tested against fixtures and the Sim only. `cargo fmt --check` still differs in linux/freeseriesd/build.rs (not a WP13 file).
 
 **Later packages must know:** WP18/WP23 must map the access value "monitor" (alongside absent, noPermission, owner, readOnly) to a message. WP09 should use `headset_host::state_json()` / `state()`; the dial is null unless access is Owner. The udev rule is at `packaging/udev/70-freeseries.rules` (WP27 packaging installs it).
+
+## 2026-12-20 WP16 merged (MCP endpoint, set_agent, about, log stream)
+
+Landed: `linux/freeseriesd/src/mcp.rs` (polled MCP endpoint on the main loop, no thread), `rpc/agent.rs` (set_agent, agent_reply Stage 1 bridge), `rpc/info.rs` (about, open_log_folder, log_subscribe), `tests/sandbox_mcp.rs`. Merged as "Merge wp/WP16" (review fixes included).
+
+Gate (merged tree): freeseriesd build, 30 unit + 11 sandbox_mcp plain tests, clippy (no warnings in freeseriesd; 2 old ones in root `engine.rs`), root `--lib` 46 tests, Windows guard `cargo check --release --lib --target x86_64-pc-windows-gnu`, and `sandbox_mcp --ignored` 4 passed (401/403/503, Stage 1 forwarding, no listener thread, ports 47630/47631, tickets survive set_agent).
+
+Measurements (sandbox, `tools/budget.sh`, 5 s): idle, agent off: Rss 6484 kB, Pss 2322 kB, Private_Dirty 756 kB, 2 threads, 0 wakeups. Agent on (port 47630, token set via ctl): Rss 6568 kB, Pss 2310 kB, Private_Dirty 760 kB, 2 threads, 0 wakeups. All within section 13.
+
+Deviations:
+- `set_agent` with an unchanged port and token is a no-op (requests in flight stay). Tickets are process-wide and never repeat; disabling answers waiting requests with 503.
+- `open_log_folder` starts `/bin/sh -c 'exec xdg-open "$1" &'` (no thread); a missing xdg-open is not reported to the caller. The opener stays in the daemon's cgroup; WP14 may move it to StartTransientUnit or FileManager1.ShowFolders.
+
+BLOCKED / pre-existing: running `sandbox_daemon` (2 tests: quit_from_ctl_exits_zero, quit_flushes_the_exit_hooks_writes) and `sandbox_nodes` (3 tests) with all tests in one process fail identically on the tree before WP16 (ee6fa5b); each passes when run alone (as `tools/ci-linux.sh` does). Not caused by WP16. Root `cargo build/test` without `--lib` fails on Windows-only examples on Linux (old).
+
+Later packages must know: WP25 calls `mcp::set_handler(policy_agent)` once at start-up on the main thread, even while agent access is off; it is kept across set_agent and disable/enable. `complete`, `poke`, `set_handler` are main-thread only (debug_assert); from other threads use `Main::post(|| mcp::poke())` (WP23 AutoEq).
