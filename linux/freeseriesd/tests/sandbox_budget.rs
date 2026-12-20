@@ -340,7 +340,7 @@ fn s1_s2_and_analyser() {
     d.ok("set_analysing", json!({ "on": false }));
     std::thread::sleep(Duration::from_secs(3));
 
-    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.5 % unless FS_S1_CPU_MILLI says
+    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.75 % unless FS_S1_CPU_MILLI says
     // otherwise); the rest of the test still runs, and the failures are asserted together at the end.
     let mut failed: Vec<&str> = Vec::new();
     cpu_by_thread(pid, 10);

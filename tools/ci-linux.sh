@@ -126,9 +126,9 @@ run_ignored() {
 			tools/pw-sandbox/run.sh cargo test --profile "$prof" --locked -p freeseriesd --test "$n" -- --ignored --exact "$t" || failed+=("$n::$t")
 		done < <(cargo test --profile "$prof" --locked -p freeseriesd --test "$n" -- --ignored --list --format=terse 2>/dev/null | sed -n 's/: test$//p')
 	done
-	((total)) || { echo "FAIL $stage: $* list no #[ignore] tests" >&2; exit 1; }
+	((total)) || { echo "FAIL $stage: $* list no #[ignore] tests" >&2; return 1; }
 	if ((${#failed[@]})); then
-		echo "FAIL $stage: ${#failed[@]} of $total failed: ${failed[*]}" >&2; exit 1
+		echo "FAIL $stage: ${#failed[@]} of $total failed: ${failed[*]}" >&2; return 1
 	fi
 	echo "$stage: $total tests passed, one sandbox each"
 }

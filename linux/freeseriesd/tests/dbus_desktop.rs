@@ -464,10 +464,17 @@ fn the_menu_answers_what_plasma_asks() {
         .read1()
         .unwrap();
     assert_eq!(errors, vec![9999]);
-    assert_eq!(window.event("tray", SHORT), json!("bypass"));
+    // Stage 2: "bypass" is a daemon item, so the click is the daemon's action and the window is told the
+    // setting, not the click (a `tray` event is only for ids the daemon does not own).
+    let ev = window.wait(
+        |v| v["event"] == "settings-changed" && v["data"]["bypass"] == json!(true),
+        SHORT,
+    );
+    assert_eq!(ev["data"]["bypass"], json!(true));
 
-    // Idle: one thread, no voluntary context switches.
-    std::thread::sleep(Duration::from_millis(500));
+    // Idle: no voluntary context switches. The click above was an action (a settings write, throttled), so let
+    // its one timer fire before the window opens.
+    std::thread::sleep(Duration::from_secs(2));
     let read = |key: &str| -> u64 {
         let text = std::fs::read_to_string(format!("/proc/{}/status", daemon.pid())).unwrap();
         text.lines()
