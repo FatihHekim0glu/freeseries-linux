@@ -26,23 +26,22 @@ pub fn handle(call: &Call) -> Handled {
     }
 }
 
-/// `xdg-open` on the logs folder (plan §13). The opener is reaped by a thread that lives as long as it
-/// does, so no zombie is left behind and nothing waits on the main loop.
+/// `xdg-open` on the logs folder (plan §13). No thread and no zombie: a short-lived `sh` starts the
+/// opener in the background and exits at once, so it is reaped here in milliseconds and the opener
+/// belongs to init/systemd --user (a subreaper), however long the file manager runs.
 fn open_log_folder() -> Result<Value, String> {
     let dir = cx().paths.logs();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut child = std::process::Command::new("xdg-open")
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"exec xdg-open "$1" </dev/null >/dev/null 2>&1 &"#, "xdg-open"])
         .arg(&dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn()
+        .status()
         .map_err(|e| format!("couldn't run xdg-open: {e}"))?;
-    let reaper = std::thread::Builder::new().name("xdg-open".into()).spawn(move || {
-        let _ = child.wait();
-    });
-    if let Err(e) = reaper {
-        log::warn!("xdg-open: no thread to wait for it: {e}");
+    if !status.success() {
+        return Err("couldn't run xdg-open".into());
     }
     Ok(Value::Null)
 }
@@ -56,7 +55,9 @@ fn log_subscribe(call: &Call) -> Result<Value, String> {
         s.push(call.client);
         Some(s.len() == 1)
     });
-    let Some(first) = first else { return Ok(Value::Null) };
+    let Some(first) = first else {
+        return Ok(Value::Null);
+    };
     if first {
         let main = cx().main.clone();
         crate::log::set_tap(Some(Box::new(move |line| tap(&main, line))));

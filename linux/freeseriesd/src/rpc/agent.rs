@@ -44,15 +44,20 @@ pub fn handle(call: &Call) -> Handled {
 fn set_agent(call: &Call) -> Result<Value, String> {
     let enabled: bool = call.get("enabled")?;
     let token: String = call.get("token")?;
-    mcp::disable(); // frees the port before it is taken again
     if !enabled {
+        mcp::disable(); // waiting requests get 503, the port is free
         return Ok(Value::Null);
     }
     if token.len() < MIN_TOKEN {
+        mcp::disable();
         return Err("agent access needs a token".into());
     }
     let cx = cx();
     let port = cx.instance.agent_port();
+    if mcp::is_open_with(port, &token) {
+        // Nothing changed: leave the requests in flight alone, as Windows' detached threads do.
+        return Ok(Value::String(format!("http://127.0.0.1:{port}/mcp")));
+    }
     let url = mcp::enable(&cx, port, token, Box::new(Bridge)).map_err(|e| format!("Couldn't open port {port} for agents: {e}"))?;
     log::info!("agent access on at {url}");
     Ok(Value::String(url))

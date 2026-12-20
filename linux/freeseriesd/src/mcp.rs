@@ -20,13 +20,15 @@
 //! The second half of the file ([`enable`], [`disable`], [`complete`], [`poke`], [`set_handler`])
 //! is the daemon side: the one `Endpoint` lives in a thread-local, its fd on the main loop. Stage 1's
 //! handler is `rpc::agent::Bridge` (forwards to the UI); WP25 swaps in the policy's agent with
-//! [`set_handler`].
+//! [`set_handler`], once, at start-up: it is kept across `set_agent` and works while agent access is off.
+//! [`complete`], [`poke`] and [`set_handler`] belong to the main thread (from another, `Main::post` them).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use pipewire::loop_::IoSource;
 use pipewire::spa::support::system::IoFlags;
@@ -168,6 +170,16 @@ impl Endpoint {
         self.port
     }
 
+    /// The ticket the next request will get. Tickets only grow, so a late reply for a request of an
+    /// endpoint that was closed can never match a newer one: carry this over to the next endpoint.
+    pub fn next_ticket(&self) -> Ticket {
+        self.next_ticket
+    }
+
+    pub fn set_next_ticket(&mut self, ticket: Ticket) {
+        self.next_ticket = self.next_ticket.max(ticket);
+    }
+
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}{PATH}", self.port)
     }
@@ -283,7 +295,9 @@ impl Endpoint {
     }
 
     fn io(&mut self, ticket: Ticket, flags: u32, handler: &mut dyn Handler, now: u64) {
-        let Some(i) = self.conns.iter().position(|c| c.ticket == ticket) else { return };
+        let Some(i) = self.conns.iter().position(|c| c.ticket == ticket) else {
+            return;
+        };
         match self.conns[i].phase {
             Phase::Reading(_) => self.read(i, handler, now),
             Phase::Writing { .. } => self.write(i, handler, now),
@@ -301,7 +315,9 @@ impl Endpoint {
         let mut chunk = [0u8; 4096];
         loop {
             let conn = &mut self.conns[i];
-            let Phase::Reading(reader) = &mut conn.phase else { return };
+            let Phase::Reading(reader) = &mut conn.phase else {
+                return;
+            };
             let eof = match conn.stream.read(&mut chunk) {
                 Ok(0) => true,
                 Ok(n) => {
@@ -319,7 +335,9 @@ impl Endpoint {
             };
             match parse(reader, eof) {
                 Parsed::More => continue,
-                Parsed::Bad(why) => return self.send(i, "400 Bad Request", "", why.to_string(), now),
+                Parsed::Bad(why) => {
+                    return self.send(i, "400 Bad Request", "", why.to_string(), now);
+                }
                 Parsed::Ready(request) => {
                     let ticket = self.conns[i].ticket;
                     match respond(request, self.port, &self.token, ticket, handler, now) {
@@ -390,7 +408,9 @@ impl Endpoint {
 
     fn try_flush(&mut self, i: usize, now: u64) -> io::Result<()> {
         let conn = &mut self.conns[i];
-        let Phase::Writing { out, at } = &mut conn.phase else { return Ok(()) };
+        let Phase::Writing { out, at } = &mut conn.phase else {
+            return Ok(());
+        };
         while *at < out.len() {
             match conn.stream.write(&out[*at..]) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
@@ -453,13 +473,7 @@ impl Endpoint {
 
     /// The timerfd goes off at the next deadline, or never.
     fn arm(&mut self) {
-        let next = self
-            .conns
-            .iter()
-            .flat_map(|c| [Some(c.deadline), if let Phase::Waiting { wake } = c.phase { wake } else { None }])
-            .flatten()
-            .min()
-            .unwrap_or(0);
+        let next = self.conns.iter().flat_map(|c| [Some(c.deadline), if let Phase::Waiting { wake } = c.phase { wake } else { None }]).flatten().min().unwrap_or(0);
         if next == self.armed {
             return;
         }
@@ -596,15 +610,29 @@ struct Live {
     _src: IoSource<'static, Fd>,
     ep: Endpoint,
     handler: Box<dyn Handler>,
+    /// Installed by `set_handler`: it outlives `disable`/`enable`.
+    custom: bool,
 }
 
 thread_local! {
     static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+    /// The next ticket across `disable`/`enable`: one counter for the whole process, as Windows' `UiBridge`.
+    static NEXT_TICKET: Cell<Ticket> = const { Cell::new(1) };
+    /// A handler installed with `set_handler` that outlives the endpoint (used by `enable` over its default).
+    static CUSTOM: RefCell<Option<Box<dyn Handler>>> = const { RefCell::new(None) };
+}
+
+/// The thread of `start`: the main loop's. `complete`, `poke` and `set_handler` belong there.
+static MAIN: OnceLock<std::thread::ThreadId> = OnceLock::new();
+
+fn assert_main() {
+    debug_assert!(MAIN.get().is_none_or(|m| *m == std::thread::current().id()), "mcp: call this from the main loop's thread only");
 }
 
 /// Start-up (plan §4): agent access starts off; the UI's `set_agent` turns it on. This only hooks the
 /// exit, so the port is free again before the process ends.
 pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
+    let _ = MAIN.set(std::thread::current().id());
     cx.on_exit(ExitStage::Last, |_: ExitReason| disable());
     crate::rpc::info::start();
     crate::ipc::on_disconnect(|_, peer| {
@@ -619,22 +647,41 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens `127.0.0.1:port` and puts its fd on the main loop; `handler` answers. An open endpoint is
-/// closed first (the port is free again before it is taken). Returns the URL.
+/// True while the endpoint is open on exactly this port with this token (`set_agent` then has nothing to do).
+pub fn is_open_with(port: u16, token: &str) -> bool {
+    LIVE.with(|l| l.borrow().as_ref().is_some_and(|l| l.ep.port() == port && l.ep.token == token))
+}
+
+/// Opens `127.0.0.1:port` and puts its fd on the main loop. `handler` answers unless `set_handler`
+/// installed one (that one is kept across `disable`). An open endpoint is closed first (the port is
+/// free again before it is taken). Returns the URL.
 pub fn enable(cx: &Rc<Daemon>, port: u16, token: String, handler: Box<dyn Handler>) -> io::Result<String> {
     disable();
-    let ep = Endpoint::start(port, token)?;
+    let mut ep = Endpoint::start(port, token)?;
+    ep.set_next_ticket(NEXT_TICKET.with(Cell::get));
     let url = ep.url();
     let src = cx.lp.add_io(Fd(ep.fd()), IoFlags::IN, |_| with(|ep, h| ep.dispatch(h, now_ms())));
-    LIVE.with(|l| *l.borrow_mut() = Some(Live { _src: src, ep, handler }));
+    let kept = CUSTOM.with(|c| c.borrow_mut().take());
+    let custom = kept.is_some();
+    LIVE.with(|l| *l.borrow_mut() = Some(Live { _src: src, ep, handler: kept.unwrap_or(handler), custom }));
     Ok(url)
 }
 
-/// Closes the endpoint: no socket, no fd, no heap. Waiting requests are dropped with their connections.
+/// Closes the endpoint: no socket, no fd, no heap. Waiting requests get 503 first. The ticket counter
+/// and a handler from `set_handler` survive for the next `enable`.
 pub fn disable() {
     // Taken out first: dropping a handler or an fd must not find the cell borrowed.
     let live = LIVE.with(|l| l.try_borrow_mut().ok().and_then(|mut l| l.take()));
-    drop(live);
+    if let Some(mut live) = live {
+        live.ep.fail_waiting(live.handler.as_mut(), now_ms());
+        NEXT_TICKET.with(|t| t.set(live.ep.next_ticket()));
+        let Live { _src, ep, handler, custom } = live;
+        if custom {
+            CUSTOM.with(|c| *c.borrow_mut() = Some(handler));
+        }
+        drop(_src);
+        drop(ep);
+    }
 }
 
 pub fn is_enabled() -> bool {
@@ -651,26 +698,38 @@ pub fn connections() -> usize {
     LIVE.with(|l| l.borrow().as_ref().map_or(0, |l| l.ep.connections()))
 }
 
-/// Replaces the handler (Stage 2 swaps the Stage 1 bridge for the policy's agent). Waiting requests
-/// of the old handler get 503.
+/// Replaces the handler (Stage 2 swaps the Stage 1 bridge for the policy's agent); waiting requests
+/// of the old handler get 503. The new handler is kept across `disable`/`enable` (so `set_agent`
+/// does not bring the bridge back), and works while agent access is off too: it is used when it is
+/// turned on. Main thread only.
 pub fn set_handler(handler: Box<dyn Handler>) {
+    assert_main();
     with(|ep, h| {
         ep.fail_waiting(h, now_ms());
     });
+    let mut handler = Some(handler);
     LIVE.with(|l| {
         if let Some(live) = l.borrow_mut().as_mut() {
-            live.handler = handler;
+            live.handler = handler.take().unwrap();
+            live.custom = true;
         }
     });
+    if let Some(h) = handler {
+        CUSTOM.with(|c| *c.borrow_mut() = Some(h));
+    }
 }
 
-/// Finishes a waiting request (`agent_reply`). A ticket that timed out already is ignored.
+/// Finishes a waiting request (`agent_reply`). A ticket that timed out already is ignored. Main thread
+/// only: from another thread it would find no endpoint (use `Main::post`).
 pub fn complete(ticket: Ticket, reply: Reply) {
+    assert_main();
     with(|ep, h| ep.complete(ticket, reply, h, now_ms()));
 }
 
-/// Something a waiting request depends on changed (AutoEq's index arrived): resume them all.
+/// Something a waiting request depends on changed (AutoEq's index arrived): resume them all. Main
+/// thread only: from another thread it does nothing (use `Main::post`).
 pub fn poke() {
+    assert_main();
     with(|ep, h| ep.poke(h, now_ms()));
 }
 
@@ -678,7 +737,9 @@ pub fn poke() {
 /// does nothing: handlers return `Step`s instead.
 fn with(f: impl FnOnce(&mut Endpoint, &mut dyn Handler)) {
     LIVE.with(|l| {
-        let Ok(mut l) = l.try_borrow_mut() else { return };
+        let Ok(mut l) = l.try_borrow_mut() else {
+            return;
+        };
         if let Some(live) = l.as_mut() {
             let Live { ep, handler, .. } = live;
             f(ep, handler.as_mut());
