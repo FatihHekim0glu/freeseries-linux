@@ -208,8 +208,8 @@ pub const INDEX_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// A download that has not finished by then is killed (curl's own `--max-time` is 30 s).
 pub const TIMEOUT: Duration = Duration::from_secs(40);
-/// How often the main loop looks at a running download.
-pub const POLL: Duration = Duration::from_millis(100);
+/// Slack after [`TIMEOUT`] before the loop wakes to kill an overdue download.
+const KILL_SLACK: Duration = Duration::from_millis(50);
 const INDEX_MAX: u64 = 16 << 20;
 const PRESET_MAX: u64 = 1 << 20;
 
@@ -225,8 +225,9 @@ pub fn cache_fresh(path: &Path, ttl: Duration) -> bool {
 fn curl(url: &str, tmp: &Path, max_bytes: u64) -> Command {
     let mut c = Command::new("curl");
     // Only https and file URLs, redirects only to https; the body is bounded.
+    // `-g` (--globoff): an index path with `[..]` or `{..}` is a path, not a URL range to expand.
     c.args([
-        "-fsSL",
+        "-fsSLg",
         "--max-time",
         "30",
         "--proto",
@@ -296,8 +297,9 @@ pub struct Done {
     pub result: Result<(), String>,
 }
 
-/// The running `curl` children. One child, one pipe, no thread: the main loop calls [`Downloads::poll`]
-/// every [`POLL`] while there is a job.
+/// The running `curl` children. One child, one pipe, no thread, no timer: a child's exit is a SIGCHLD,
+/// which the daemon already takes through its signalfd, and every wakeup runs the loop's iteration hooks,
+/// which call [`Downloads::poll`]. The only deadline is the one for the kill ([`Downloads::deadline`]).
 #[derive(Default)]
 pub struct Downloads {
     jobs: Vec<Job>,
@@ -386,9 +388,12 @@ impl Downloads {
         done
     }
 
-    /// When the loop should look again.
-    pub fn deadline(&self, now: Instant) -> Option<Instant> {
-        (!self.jobs.is_empty()).then(|| now + POLL)
+    /// When the loop must look again even if no child exits: the earliest kill time.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.jobs
+            .iter()
+            .map(|j| j.started + TIMEOUT + KILL_SLACK)
+            .min()
     }
 
     pub fn kill_all(&mut self) {
@@ -428,35 +433,43 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
+/// What the iteration hook does (main loop): reaps finished and overdue downloads, runs their
+/// continuations. Returns when to look again (the earliest kill time; a child's exit wakes the loop by
+/// SIGCHLD) and, when nothing runs any more, the hook to remove.
+pub fn tick(now: Instant) -> (Option<Instant>, Option<u64>) {
+    let done = STATE.with(|s| s.borrow_mut().dl.poll(now));
+    if !done.is_empty() {
+        finished(done);
+    }
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let next = s.dl.deadline();
+        let hook = if next.is_none() { s.hook.take() } else { None };
+        (next, hook)
+    })
+}
+
+/// Is the iteration hook installed (a download is running)?
+pub fn watching() -> bool {
+    STATE.with(|s| s.borrow().hook.is_some())
+}
+
 /// Makes sure a download is being watched by the main loop.
 fn watch(cx: &Rc<Daemon>) {
-    let install = STATE.with(|s| {
+    let (first, install) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         let first = !s.exit_hook;
         s.exit_hook = true;
-        (s.hook.is_none(), first)
+        (first, s.hook.is_none())
     });
-    if install.1 {
+    if first {
         cx.on_exit(ExitStage::Flush, |_| {
             STATE.with(|s| s.borrow_mut().dl.kill_all())
         });
     }
-    if install.0 {
+    if install {
         let id = cx.on_iteration(|| {
-            let now = Instant::now();
-            let done = STATE.with(|s| s.borrow_mut().dl.poll(now));
-            if !done.is_empty() {
-                finished(done);
-            }
-            let (next, hook) = STATE.with(|s| {
-                let mut s = s.borrow_mut();
-                let next = s.dl.deadline(now);
-                if next.is_none() {
-                    (None, s.hook.take())
-                } else {
-                    (next, None)
-                }
-            });
+            let (next, hook) = tick(Instant::now());
             if let (Some(h), Some(cx)) = (hook, try_cx()) {
                 cx.remove_iteration_hook(h);
             }
@@ -505,12 +518,22 @@ fn finished(done: Vec<Done>) {
 
 /// The cached index's state; starts a download when the cache is missing or old (and none is running).
 pub fn index(cx: &Rc<Daemon>) -> Index {
-    let path = cx.paths.autoeq_index();
+    index_at(
+        &cx.paths.autoeq_index(),
+        &base_url(),
+        Instant::now(),
+        || watch(cx),
+    )
+}
+
+/// [`index`] with its inputs given (the sandbox and unit tests drive it with `file://` bases and a clock
+/// of their own): `watch` runs once a download has been started.
+pub fn index_at(path: &Path, base: &str, now: Instant, watch: impl FnOnce()) -> Index {
+    let path = path.to_owned();
     let have = path.is_file();
     if have && cache_fresh(&path, INDEX_TTL) {
         return Index::Ready;
     }
-    let now = Instant::now();
     let (running, failed) = STATE.with(|s| {
         let s = s.borrow();
         (s.dl.running(Kind::Index), s.failed.clone())
@@ -528,11 +551,11 @@ pub fn index(cx: &Rc<Daemon>) -> Index {
     {
         return usable(Some(e));
     }
-    let url = index_url(&base_url());
+    let url = index_url(base);
     let started = STATE.with(|s| s.borrow_mut().dl.start(Kind::Index, &url, &path, now));
     match started {
         Ok(_) => {
-            watch(cx);
+            watch();
             usable(None)
         }
         Err(e) => {
@@ -572,21 +595,33 @@ pub fn fetch_preset(
     entry: &Entry,
     done: impl FnOnce(Result<Preset, String>) + 'static,
 ) {
-    let url = preset_url(&base_url(), &entry.path, &entry.name);
+    fetch_preset_at(
+        &cx.paths.autoeq_index(),
+        &base_url(),
+        entry,
+        Instant::now(),
+        done,
+        || watch(cx),
+    );
+}
+
+/// [`fetch_preset`] with its inputs given; the preset's scratch file is next to `index_path`.
+pub fn fetch_preset_at(
+    index_path: &Path,
+    base: &str,
+    entry: &Entry,
+    now: Instant,
+    done: impl FnOnce(Result<Preset, String>) + 'static,
+    watch: impl FnOnce(),
+) {
+    let url = preset_url(base, &entry.path, &entry.name);
     let id = STATE.with(|s| s.borrow().dl.next + 1);
-    let dest = cx
-        .paths
-        .autoeq_index()
-        .with_file_name(format!("preset-{id}.txt"));
-    let started = STATE.with(|s| {
-        s.borrow_mut()
-            .dl
-            .start(Kind::Preset, &url, &dest, Instant::now())
-    });
+    let dest = index_path.with_file_name(format!("preset-{id}.txt"));
+    let started = STATE.with(|s| s.borrow_mut().dl.start(Kind::Preset, &url, &dest, now));
     match started {
         Ok(id) => {
             STATE.with(|s| s.borrow_mut().waiters.push((id, Box::new(done))));
-            watch(cx);
+            watch();
         }
         Err(e) => done(Err(format!("curl: {e}"))),
     }

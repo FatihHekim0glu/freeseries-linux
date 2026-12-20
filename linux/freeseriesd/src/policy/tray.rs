@@ -24,9 +24,16 @@ pub const OWNED: bool = false;
 /// `hello.owns` is not changed by it).
 pub const FORCE_ENV: &str = "FREESERIES_TRAY_FORCE";
 
+/// Needs the plan area as well (see [`super::actions::OWNED`]): a click patches the settings, and the plan
+/// area applies them to the engine.
 pub fn enabled() -> bool {
-    OWNED || std::env::var_os(FORCE_ENV).is_some()
+    (OWNED || std::env::var_os(FORCE_ENV).is_some()) && super::actions::plan_runs()
 }
+
+const _: () = assert!(
+    !OWNED || super::plan::OWNED,
+    "the tray acts through the plan area"
+);
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct TrayOutput {
@@ -115,50 +122,19 @@ pub fn tray_pick(id: &str) -> (&str, &str) {
     }
 }
 
-/// `shortName` of devices.ts: "Headphones (8- Arctis Nova Pro Wireless)" -> "Arctis Nova Pro Wireless".
-/// Regex `\((?:\d+- )?(.+)\)$` first match (leftmost `(`), `.` not matching line terminators.
-pub fn short_name(name: &str) -> &str {
-    let term = |c: char| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}');
-    if !name.ends_with(')') {
-        return name;
-    }
-    let end = name.len() - 1;
-    for (at, c) in name.char_indices() {
-        if c != '(' || at >= end {
-            continue;
-        }
-        let rest = &name[at + 1..end]; // must be `(?:\d+- )?(.+)` with `.+` non-empty and terminator-free
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        // Greedy optional prefix first: "\d+- " then at least one char; else the whole rest.
-        let inner = if digits > 0 && rest[digits..].starts_with("- ") && rest.len() > digits + 2 {
-            &rest[digits + 2..]
-        } else {
-            rest
-        };
-        if !inner.is_empty() && !inner.chars().any(term) {
-            return inner;
-        }
-        // The prefix may also be given back: "(12- )" tries `.+` = "12- ".
-        if !rest.is_empty() && !rest.chars().any(term) {
-            return rest;
-        }
-    }
-    name
-}
-
-// ---- the daemon side ----------------------------------------------------------------------------------
+/// `shortName` of devices.ts (`plan::short_name`, WP21's port).
+pub use super::plan::short_name;
 
 /// The tray state from the settings (App.tsx `trayState(...)`): `outputs` are the saved outputs with
 /// their short names, `listening` the playing output or the one that would play, `sound` the editing
-/// channel's preset. On Linux the virtual mic always exists, so `micOn` is `mic.device.is_some()`.
+/// channel's preset. `micOn` is null while there is no mic path (`mic_path`: the `freeseries.mic` node,
+/// which exists only after Setup) or no microphone picked (policy.ts `trayState`).
 pub fn state_of(
     s: &settings::Saved,
     running_output: Option<&str>,
     sound: &settings::SavedChannel,
+    mic_path: bool,
 ) -> TrayState {
-    let sounds = super::actions::Sounds {
-        library: &s.library,
-    };
     TrayState {
         outputs: s
             .outputs
@@ -170,13 +146,13 @@ pub fn state_of(
             .collect(),
         listening: microute::listening(running_output, &s.outputs, s.chosen.as_deref())
             .map(str::to_owned),
-        sounds: (0..sounds.len())
-            .map(|i| sounds.name(i).to_owned())
+        sounds: super::plan::sounds(&s.library)
+            .map(|n| n.name.clone())
             .collect(),
         sound: sound.preset_name.clone(),
         bypass: s.bypass,
         running: s.running,
-        mic_on: s.mic.device.as_ref().map(|_| s.mic.on),
+        mic_on: (mic_path && s.mic.device.is_some()).then_some(s.mic.on),
     }
 }
 
@@ -252,9 +228,13 @@ fn refresh(cx: &Rc<Daemon>) {
         return;
     }
     let running = RT.with(|r| r.borrow().as_ref().and_then(|r| r.running_output.clone()));
+    let mic_path = {
+        let g = crate::pw::registry::lock(&cx.pw.graph);
+        crate::pw::mic::own_mic_in(&g, cx.instance).is_some()
+    };
     let items = settings::with(|s| {
         let sound = super::actions::editing_sound(cx, s);
-        tray_menu(&state_of(s, running.as_deref(), &sound))
+        tray_menu(&state_of(s, running.as_deref(), &sound, mic_path))
     });
     let Some(items) = items else { return };
     let changed = RT.with(|r| {

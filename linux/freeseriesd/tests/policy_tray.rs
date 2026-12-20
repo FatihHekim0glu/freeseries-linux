@@ -129,9 +129,7 @@ fn hotkeys_act_as_the_ui_does() {
             mic_on: false,
             has_channel: c["hasChannel"].as_bool().unwrap(),
             sound: &sound,
-            sounds: Sounds {
-                library: &libs[c["set"].as_u64().unwrap() as usize],
-            },
+            library: &libs[c["set"].as_u64().unwrap() as usize],
         };
         let got = effect_json(&hotkey(
             HotkeyAction::from_id(s(&c["action"])).unwrap(),
@@ -159,9 +157,7 @@ fn tray_clicks_act_as_the_ui_does() {
             mic_on: flag,
             has_channel: c["hasChannel"].as_bool().unwrap(),
             sound: &sound,
-            sounds: Sounds {
-                library: &libs[c["set"].as_u64().unwrap() as usize],
-            },
+            library: &libs[c["set"].as_u64().unwrap() as usize],
         };
         assert_eq!(
             effect_json(&tray_click(s(&c["id"]), &st)),
@@ -215,7 +211,7 @@ fn a_hotkey_with_no_channel_changes_no_sound_but_bypass_still_flips() {
         mic_on: false,
         has_channel: false,
         sound: &sound,
-        sounds: Sounds { library: &[] },
+        library: &[],
     };
     assert_eq!(hotkey(HotkeyAction::NextSound, &st), Effect::None);
     assert_eq!(tray_click("sound:Flat", &st), Effect::None);
@@ -427,16 +423,215 @@ fn downloads_are_polled_children_and_rename_atomically() {
         .unwrap();
     assert!(bad.result.is_err());
     assert!(!d.join("p.txt").exists() && !d.join("p.txt.part").exists());
-    // An overdue child is killed.
+    // An overdue child is killed. A FIFO nobody writes to keeps curl blocked in open(), so only the
+    // timeout can end it (curl's own failure would give another message).
+    let fifo = d.join("fifo");
+    let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
     dl.start(
         autoeq::Kind::Index,
-        "file:///dev/zero",
+        &format!("file://{}", fifo.display()),
         &d.join("z"),
         Instant::now() - autoeq::TIMEOUT - Duration::from_secs(1),
     )
     .unwrap();
     let out = dl.poll(Instant::now());
     assert!(dl.is_idle());
-    assert!(out.len() == 1 && out[0].result.is_err(), "{out:?}");
+    assert!(out.len() == 1, "{out:?}");
+    assert_eq!(out[0].result, Err("curl timed out".to_string()));
+    assert!(!d.join("z.part").exists());
     let _ = std::fs::remove_dir_all(d);
+}
+
+// ---- the daemon glue of AutoEq, without a daemon (clock, base and `watch` are given) --------------------
+
+/// Runs `tick` until the downloads are done (a real loop wakes on SIGCHLD; here it just looks again).
+fn drain() {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (next, hook) = autoeq::tick(Instant::now());
+        if next.is_none() {
+            assert!(hook.is_none() || !autoeq::watching());
+            return;
+        }
+        assert!(Instant::now() < until, "downloads did not finish");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn the_index_glue_downloads_caches_backs_off_and_retries() {
+    if !have_curl() {
+        eprintln!("SKIP: no curl");
+        return;
+    }
+    let d = tmp("glue");
+    let base = format!("file://{}/results", d.display());
+    let cache = d.join("cache/autoeq/INDEX.md");
+    let t0 = Instant::now();
+    let mut watched = 0;
+    // The index is missing and the source is not there either: Downloading, then a failure that is kept.
+    assert_eq!(
+        autoeq::index_at(&cache, &base, t0, || watched += 1),
+        autoeq::Index::Downloading
+    );
+    assert_eq!(watched, 1);
+    // Still running: a second ask neither starts nor watches again.
+    assert_eq!(
+        autoeq::index_at(&cache, &base, t0, || watched += 1),
+        autoeq::Index::Downloading
+    );
+    assert_eq!(watched, 1);
+    drain();
+    let failed = autoeq::index_at(&cache, &base, t0, || watched += 1);
+    assert!(
+        matches!(&failed, autoeq::Index::Failed(e) if e.contains("curl")),
+        "{failed:?}"
+    );
+    assert_eq!(watched, 1, "no new download inside the back-off");
+    // The source appears; still inside the back-off, nothing is tried.
+    std::fs::create_dir_all(d.join("results")).unwrap();
+    std::fs::write(d.join("results/INDEX.md"), "- [HD 650](./o/ov) by x on y\n").unwrap();
+    let inside = t0 + autoeq::RETRY_AFTER - Duration::from_secs(1);
+    assert!(matches!(
+        autoeq::index_at(&cache, &base, inside, || watched += 1),
+        autoeq::Index::Failed(_)
+    ));
+    assert_eq!(watched, 1);
+    // After the back-off one more try runs, and succeeds.
+    let after = t0 + autoeq::RETRY_AFTER + Duration::from_secs(1);
+    assert_eq!(
+        autoeq::index_at(&cache, &base, after, || watched += 1),
+        autoeq::Index::Downloading
+    );
+    assert_eq!(watched, 2);
+    drain();
+    assert_eq!(
+        autoeq::index_at(&cache, &base, after, || watched += 1),
+        autoeq::Index::Ready
+    );
+    assert_eq!(watched, 2, "a fresh cache starts nothing");
+    assert!(cache.is_file());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_preset_glue_hands_the_parsed_preset_to_its_waiter_and_leaves_no_file() {
+    if !have_curl() {
+        eprintln!("SKIP: no curl");
+        return;
+    }
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let d = tmp("glue-preset");
+    let base = format!("file://{}/results", d.display());
+    std::fs::create_dir_all(d.join("results/a/b")).unwrap();
+    std::fs::write(
+        d.join("results/a/b/Arctis Nova Pro ParametricEQ.txt"),
+        "Preamp: -3.0 dB\nFilter 1: ON PK Fc 105 Hz Gain -2.5 dB Q 0.70\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("results/a/b/Empty ParametricEQ.txt"),
+        "Preamp: -1 dB\n",
+    )
+    .unwrap();
+    let entry = |name: &str, path: &str| autoeq::Entry {
+        name: name.into(),
+        path: path.into(),
+        source: "s".into(),
+    };
+    let cache = d.join("cache/autoeq/INDEX.md");
+    let got: Rc<RefCell<Vec<Result<Preset, String>>>> = Rc::default();
+    let mut watched = 0;
+    for (name, path) in [
+        ("Arctis Nova Pro", "a/b"),
+        ("Empty", "a/b"),
+        ("Missing", "a/b"),
+    ] {
+        let sink = got.clone();
+        autoeq::fetch_preset_at(
+            &cache,
+            &base,
+            &entry(name, path),
+            Instant::now(),
+            move |r| sink.borrow_mut().push(r),
+            || watched += 1,
+        );
+    }
+    assert_eq!(watched, 3);
+    drain();
+    let got = got.borrow();
+    assert_eq!(got.len(), 3);
+    let ok: Vec<_> = got.iter().filter_map(|r| r.as_ref().ok()).collect();
+    assert_eq!(ok.len(), 1);
+    assert_eq!(ok[0].bands.len(), 1);
+    assert!(
+        got.iter()
+            .any(|r| r.as_ref().is_err_and(|e| e.contains("no filters")))
+    );
+    assert!(
+        got.iter()
+            .any(|r| r.as_ref().is_err_and(|e| e.contains("curl")))
+    );
+    let left: Vec<_> = std::fs::read_dir(d.join("cache/autoeq"))
+        .map(|r| r.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "scratch files left: {left:?}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_path_with_url_glob_characters_is_one_url() {
+    if !have_curl() {
+        return;
+    }
+    let d = tmp("globoff");
+    std::fs::create_dir_all(d.join("a[1]{x}")).unwrap();
+    std::fs::write(d.join("a[1]{x}/f.txt"), "ok").unwrap();
+    let dest = d.join("out.txt");
+    autoeq::curl_download(
+        &format!("file://{}/a[1]{{x}}/f.txt", d.display()),
+        &dest,
+        1 << 10,
+    )
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "ok");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn no_timer_runs_while_a_download_only_waits_for_its_child() {
+    let mut dl = autoeq::Downloads::default();
+    assert_eq!(dl.deadline(), None);
+    let d = tmp("deadline");
+    let t0 = Instant::now();
+    dl.start(autoeq::Kind::Index, "file:///nonexistent", &d.join("x"), t0)
+        .unwrap();
+    let due = dl.deadline().unwrap();
+    // The one wakeup it asks for is the kill, not a poll tick.
+    assert!(due >= t0 + autoeq::TIMEOUT, "{:?}", due - t0);
+    dl.kill_all();
+    let _ = std::fs::remove_dir_all(d);
+}
+
+// ---- tray state ---------------------------------------------------------------------------------------
+
+#[test]
+fn mic_on_is_null_until_the_mic_path_exists_and_a_microphone_is_picked() {
+    use freeseriesd::policy::settings::Saved;
+    let mut s = Saved::default();
+    let sound = SavedChannel::default();
+    let mic = |s: &Saved, path| state_of(s, None, &sound, path).mic_on;
+    assert_eq!(mic(&s, true), None, "no microphone picked");
+    s.mic.device = Some("pw:test.mic".into());
+    s.mic.on = true;
+    assert_eq!(
+        mic(&s, false),
+        None,
+        "picked, but Setup has not made the cable"
+    );
+    assert_eq!(mic(&s, true), Some(true));
+    s.mic.on = false;
+    assert_eq!(mic(&s, true), Some(false));
 }

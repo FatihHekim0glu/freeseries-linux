@@ -12,21 +12,34 @@ use freeseries::eq::Preset;
 use super::ordmap::OrdMap;
 use super::plan;
 use super::settings::{self, Json, NamedPreset, Saved, SavedChannel};
-use super::tray::{strip_edited, tray_pick as pick_of};
+use super::tray::tray_pick as pick_of;
 use crate::daemon::Daemon;
+use crate::ipc::ClientId;
 
 /// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
 ///
 /// Stays false until the window stops handling the `hotkey` and `tray` events (the integrator flips it
 /// with `tray::OWNED` and the App.tsx change). While false [`start`] installs nothing, and a hotkey goes
 /// to the window as in Stage 1.
+///
+/// Flipping it needs `plan::OWNED` too (the compile-time check below): the actions only patch the
+/// settings, and it is the plan area that applies bypass, running, the chosen output and the sound to the
+/// engine. With the area owned, [`start`] also binds the portal shortcuts by itself, following
+/// `settings.hotkeys` (App.tsx then no longer calls `set_hotkeys`).
 pub const OWNED: bool = false;
+
+const _: () = assert!(!OWNED || plan::OWNED, "hotkeys act through the plan area");
 
 /// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox tests).
 pub const FORCE_ENV: &str = "FREESERIES_HOTKEYS_FORCE";
 
+/// The plan area runs (owned, or forced for the tests): without it a patched setting never reaches the engine.
+pub fn plan_runs() -> bool {
+    plan::OWNED || std::env::var_os(plan::FORCE_ENV).is_some()
+}
+
 pub fn enabled() -> bool {
-    OWNED || std::env::var_os(FORCE_ENV).is_some()
+    (OWNED || std::env::var_os(FORCE_ENV).is_some()) && plan_runs()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,39 +95,6 @@ impl HotkeyAction {
     }
 }
 
-/// `sounds = [...BUILTIN, ...library]` without copying either.
-#[derive(Clone, Copy)]
-pub struct Sounds<'a> {
-    pub library: &'a [NamedPreset],
-}
-
-impl<'a> Sounds<'a> {
-    pub fn len(&self) -> usize {
-        plan::builtin().len() + self.library.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-    fn at(&self, i: usize) -> &'a NamedPreset {
-        let b = plan::builtin();
-        if i < b.len() {
-            &b[i]
-        } else {
-            &self.library[i - b.len()]
-        }
-    }
-    pub fn name(&self, i: usize) -> &'a str {
-        &self.at(i).name
-    }
-    pub fn preset(&self, i: usize) -> Preset {
-        self.at(i).preset.clone()
-    }
-    /// `findIndex(n => n.name === name)`: the first match, built-ins first.
-    pub fn position(&self, name: &str) -> Option<usize> {
-        (0..self.len()).find(|&i| self.name(i) == name)
-    }
-}
-
 /// What the daemon must do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
@@ -146,7 +126,8 @@ pub struct ActionState<'a> {
     pub has_channel: bool,
     /// The edited channel's current sound (`DEFAULT_CHANNEL` when there is none).
     pub sound: &'a SavedChannel,
-    pub sounds: Sounds<'a>,
+    /// `sounds` is `[...BUILTIN, ...library]` (`plan::sounds`).
+    pub library: &'a [NamedPreset],
 }
 
 /// App.tsx `onHotkey`.
@@ -155,24 +136,12 @@ pub fn hotkey(action: HotkeyAction, st: &ActionState) -> Effect {
         HotkeyAction::Bypass => Effect::SetBypass(!st.bypass),
         _ if !st.has_channel => Effect::None,
         _ => {
-            let n = st.sounds.len() as i64;
-            let at = st
-                .sounds
-                .position(strip_edited(&st.sound.preset_name))
-                .map_or(-1, |i| i as i64);
-            // JS: sounds[(at + (next ? 1 : n - 1)) % n]; the remainder keeps the sign of the dividend, and an
-            // index of -0 is index 0.
-            let step = if action == HotkeyAction::NextSound {
-                1
-            } else {
-                n - 1
-            };
-            let i = ((at + step) % n).max(0) as usize;
-            Effect::SetChannel(apply_preset(
-                st.sound,
-                st.sounds.preset(i),
-                Some(st.sounds.name(i)),
-            ))
+            let to = plan::cycle_sound(
+                st.library,
+                &st.sound.preset_name,
+                action == HotkeyAction::NextSound,
+            );
+            Effect::SetChannel(apply_preset(st.sound, to.preset.clone(), Some(&to.name)))
         }
     }
 }
@@ -182,12 +151,10 @@ pub fn tray_click(id: &str, st: &ActionState) -> Effect {
     match pick_of(id) {
         ("output", value) => Effect::SetChosenOutput(value.to_owned()),
         // applyPreset returns early when no channel is open (`if (!editingChannel) return;`).
-        ("sound", value) => match st.sounds.position(value) {
-            Some(i) if st.has_channel => Effect::SetChannel(apply_preset(
-                st.sound,
-                st.sounds.preset(i),
-                Some(st.sounds.name(i)),
-            )),
+        ("sound", value) => match plan::sounds(st.library).find(|n| n.name == value) {
+            Some(to) if st.has_channel => {
+                Effect::SetChannel(apply_preset(st.sound, to.preset.clone(), Some(&to.name)))
+            }
             _ => Effect::None,
         },
         ("bypass", _) => Effect::SetBypass(!st.bypass),
@@ -267,9 +234,7 @@ fn run(cx: &Rc<Daemon>, decide: impl FnOnce(&ActionState) -> Effect) -> bool {
             mic_on: s.mic.on,
             has_channel: key.is_some(),
             sound: &sound,
-            sounds: Sounds {
-                library: &s.library,
-            },
+            library: &s.library,
         };
         let effect = decide(&st);
         let patch = match effect {
@@ -325,10 +290,36 @@ pub fn pick(id: &str) -> bool {
     run(&cx, |st| tray_click(id, st))
 }
 
-/// Start-up (called by `policy::start`): hotkeys and `freeseriesd action` run in the daemon.
+thread_local! {
+    /// What the portal was last asked for (nothing is asked until hotkeys are switched on).
+    static WANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Binds or releases the portal shortcuts to match `settings.hotkeys`. The daemon runs this with no
+/// window, so there is no RPC to answer: the call gets a responder for no client (its answer goes
+/// nowhere), and the outcome (bound and refused shortcuts) reaches a window, if one is open, through the
+/// portal's own `hotkeys` event.
+fn follow_setting(on: bool) {
+    if WANT.with(|w| w.replace(on)) == on {
+        return;
+    }
+    if crate::dbus::conn::conn().is_none() {
+        return; // no session bus, no portal: `freeseriesd action <id>` still works
+    }
+    let none = serde_json::Value::Null;
+    let nobody = crate::rpc::Call::new("set_hotkeys", &none, ClientId::MAX, &none).later();
+    crate::dbus::portal::set_hotkeys(on, nobody);
+}
+
+/// Start-up (called by `policy::start`): hotkeys and `freeseriesd action` run in the daemon, and the portal
+/// shortcuts follow `settings.hotkeys` (now, and after every change).
 pub fn start(_cx: &Rc<Daemon>) -> Result<(), String> {
     if enabled() {
         crate::rpc::input::set_action_hook(hotkey_by_id);
+        settings::on_change(|s| follow_setting(s.hotkeys));
+        if let Some(on) = settings::with(|s| s.hotkeys) {
+            follow_setting(on);
+        }
     }
     Ok(())
 }
