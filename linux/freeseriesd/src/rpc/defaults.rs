@@ -17,6 +17,8 @@ use serde_json::Value;
 
 use super::{Call, Handled};
 use crate::daemon::cx;
+use crate::dbus::conn::{conn, err_text};
+use crate::dbus::systemd;
 use crate::pw::defaults::PwDefaults;
 use crate::pw::registry::{ID_PREFIX, lock};
 
@@ -52,6 +54,36 @@ fn open_sound_settings() -> Result<Value, String> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let argv = first_installed(&SOUND_SETTINGS, &path)
         .ok_or("No sound settings found (tried systemsettings, kcmshell6 and pavucontrol).")?;
+    // A transient unit of its own (like the UI, §11.4): the window outlives a daemon restart or upgrade
+    // instead of dying with freeseriesd.service. Without the user manager's bus: the shell launch.
+    if let Some(conn) = conn() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let unit = format!(
+            "app-freeseries-settings@{}x{}.service",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        );
+        let env: Vec<String> = ["WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP"]
+            .iter()
+            .filter_map(|k| Some(format!("{k}={}", std::env::var(k).ok()?)))
+            .collect();
+        let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        let msg = systemd::start_transient(&unit, &argv[0], &args, &env);
+        conn.call(msg, move |r| match r {
+            Ok(_) => log::info!("sound settings: started {unit}"),
+            Err(e) => {
+                log::warn!(
+                    "sound settings: StartTransientUnit failed ({}); starting it directly",
+                    err_text(&e)
+                );
+                if let Err(e) = launch(&argv) {
+                    log::warn!("sound settings: {e}");
+                }
+            }
+        });
+        return Ok(Value::Null);
+    }
     launch(&argv)?;
     Ok(Value::Null)
 }

@@ -105,8 +105,17 @@ impl DefaultOutput for PwDefaults {
             .strip_prefix(ID_PREFIX)
             .ok_or_else(|| format!("{device} is not a PipeWire output"))?
             .to_string();
-        if !plan_set(&mut lock(&self.graph).defaults, &name)? {
-            return Ok(());
+        {
+            // Never to an output that is not there: WirePlumber would keep its history's pick (ours,
+            // for it outranks a real sink) while `moved_to` claimed a hand-back (Windows' IPolicyConfig
+            // refuses an inactive endpoint the same way).
+            let mut g = lock(&self.graph);
+            if !g.node_by_name(&name).is_some_and(|n| n.is_sink()) {
+                return Err(format!("{device} is not an output that is present"));
+            }
+            if !plan_set(&mut g.defaults, &name)? {
+                return Ok(());
+            }
         }
         if self.main.is_main_thread() {
             return if write(&cx(), &name) {

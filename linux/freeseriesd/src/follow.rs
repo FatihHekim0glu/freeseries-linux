@@ -12,7 +12,7 @@
 //! - Quit: `Handback.away` (exit stage `Defaults`; the apps were released in stage `Apps`). SIGTERM, SIGINT
 //!   and SIGHUP write no default (logout; plan §4): WirePlumber falls back by itself, and next start
 //!   re-selects Main.
-//! - Not before the `default` metadata is bound and WirePlumber has published `default.audio.sink`:
+//! - Not before the `default` metadata is bound, WirePlumber has published `default.audio.sink` and `main` exists:
 //!   `take_back` reads the effective default, and without it `moved_to` would be lost for good
 //!   (pre-work verifier check V3).
 
@@ -26,7 +26,7 @@ use crate::daemon::{Daemon, ExitReason, ExitStage, cx, try_cx};
 use crate::pw::Event;
 use crate::pw::defaults::PwDefaults;
 use crate::pw::metadata::{Change, Which};
-use crate::pw::registry::{ID_PREFIX, lock};
+use crate::pw::registry::{ID_PREFIX, Kind, lock};
 use crate::shared::failing::{Failing, HICCUP};
 use crate::shared::handback::{FileStore, Handback};
 
@@ -68,9 +68,14 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// The mic's current error, if it is on and failing (WP12's word, shown as "Mic off: ...").
+    /// The mic's current error, if it is on and failing (WP12's word, shown as "Mic off: ..."); `tick` reads it.
     pub fn set_mic_error(&mut self, error: Option<String>) {
         self.mic_error = error;
+    }
+
+    /// The mic error the tracker was last told.
+    pub fn mic_error(&self) -> Option<&str> {
+        self.mic_error.as_deref()
     }
 
     /// Whether a `Running` is waiting for WirePlumber's default.
@@ -173,15 +178,6 @@ fn with_follow(f: impl FnOnce(&Rc<Follower>)) {
     }
 }
 
-/// The mic is failing (`Some`) or fine (`None`). Main thread. A failure that lasts is shown in the tray's
-/// tooltip and told once, like the output's.
-pub fn mic_error(error: Option<String>) {
-    with_follow(|f| {
-        f.tracker.borrow_mut().set_mic_error(error);
-        f.evaluate(Instant::now());
-    });
-}
-
 impl Follower {
     fn main_id() -> String {
         format!("{ID_PREFIX}{}", cx().instance.node_name("main"))
@@ -199,7 +195,12 @@ impl Follower {
     fn ready(&self) -> bool {
         let cx = cx();
         let g = lock(&cx.pw.graph);
-        g.defaults.bound && g.defaults.sink.is_some()
+        // `main` too: `take_back` needs it, and a `moved_to` must wait for it, not be dropped.
+        let main = Self::main_id();
+        g.defaults.bound
+            && g.defaults.sink.is_some()
+            && g.node_by_name(main.strip_prefix(ID_PREFIX).unwrap_or(&main))
+                .is_some()
     }
 
     fn evaluate(&self, now: Instant) {
@@ -216,14 +217,9 @@ impl Follower {
         let cx = cx();
         match step.action {
             Some(Action::Running(output)) => {
-                // `main` only when it exists: a `moved_to` waits for it rather than being dropped.
-                let main = Self::main_id();
-                let main = lock(&cx.pw.graph)
-                    .node_by_name(main.strip_prefix(ID_PREFIX).unwrap_or(&main))
-                    .is_some()
-                    .then_some(main);
+                // `ready` has seen to it that `main` exists.
                 log::info!("engine plays on {output}");
-                self.handback.running(&output, main.as_deref());
+                self.handback.running(&output, Some(&Self::main_id()));
             }
             Some(Action::Away) => {
                 log::info!("engine is away");
@@ -254,8 +250,15 @@ impl Follower {
     /// The iteration hook: when a young failure turns old, look again; the loop sleeps until then.
     fn tick(&self) -> Option<Instant> {
         let now = Instant::now();
+        // The mic's error is set and cleared on this loop (its retry timer wakes it), so a look after
+        // every iteration sees every change without a wakeup of its own.
+        let mic = crate::pw::mic::get().and_then(|m| m.snapshot().1);
+        let changed = self.tracker.borrow().mic_error() != mic.as_deref();
+        if changed {
+            self.tracker.borrow_mut().set_mic_error(mic);
+        }
         let due = self.tracker.borrow().deadline();
-        if due.is_some_and(|d| d <= now) {
+        if changed || due.is_some_and(|d| d <= now) {
             self.evaluate(now);
         }
         self.tracker.borrow().deadline().filter(|d| *d > now)
@@ -292,7 +295,10 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     cx.pw.observe(|ev| {
         let metadata = matches!(
             ev,
-            Event::MetadataBound(Which::Default)
+            Event::Added {
+                kind: Kind::Node,
+                ..
+            } | Event::MetadataBound(Which::Default)
                 | Event::Metadata {
                     which: Which::Default,
                     change: Change::Defaults,
