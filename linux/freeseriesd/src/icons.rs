@@ -1,10 +1,11 @@
 //! owned by WP10: App icons for `app_icon`: freedesktop icon-theme lookup, sent as data URLs.
 //!
-//! The key is what `audio_apps` reports as `path` (plan §7): `application.icon-name`, else the app id,
-//! else the binary. Lookup order:
+//! The key is what `audio_apps` reports as `path` (plan §7): `application.icon-name`, else the portal app
+//! id (Flatpak), else `application.id`, else the binary, else the application name. Lookup order:
 //! 1. the `.desktop` file, found in `applications/` of `XDG_DATA_HOME` and every `XDG_DATA_DIRS` entry
 //!    (Flatpak and Snap exports included) by file name (the app id), then by `StartupWMClass`, then by the
-//!    `Exec` basename; its `Icon=` is the icon name (or an absolute path);
+//!    `Exec` basename, last by the `Name=` entry (a Flatpak app that sets only `application.name`); its
+//!    `Icon=` is the icon name (or an absolute path);
 //! 2. the icon name through the KDE icon theme (`[Icons] Theme` of the kdeglobals cascade: user, `kdedefaults/`, `XDG_CONFIG_DIRS`, else `breeze`; and that theme's `Inherits`),
 //!    then `hicolor`, then `/usr/share/pixmaps`, at 32 px, then 48 px, then scalable, then whatever else
 //!    the theme has (the UI scales it);
@@ -131,7 +132,10 @@ struct Entry {
     icon: String,
 }
 
-fn read_entry(path: &Path) -> Option<(String, Option<String>, Option<String>)> {
+/// (icon, StartupWMClass, Exec basename, Name)
+type Parsed = (String, Option<String>, Option<String>, Option<String>);
+
+fn read_entry(path: &Path) -> Option<Parsed> {
     if fs::metadata(path).ok()?.len() > MAX_DESKTOP_BYTES {
         return None;
     }
@@ -139,7 +143,8 @@ fn read_entry(path: &Path) -> Option<(String, Option<String>, Option<String>)> {
     let icon = ini_value(&text, "Desktop Entry", "Icon")?;
     let wm_class = ini_value(&text, "Desktop Entry", "StartupWMClass");
     let exec = ini_value(&text, "Desktop Entry", "Exec").and_then(|e| exec_basename(&e));
-    Some((icon, wm_class, exec))
+    let name = ini_value(&text, "Desktop Entry", "Name");
+    Some((icon, wm_class, exec, name))
 }
 
 /// `env FOO=1 /usr/bin/firefox %u` is "firefox": the first word that is not `env` or an assignment.
@@ -169,6 +174,7 @@ fn find_entry(dirs: &Dirs, key: &str) -> Option<Entry> {
     // KDE and GNOME use for vendor prefixes: `kde4/`, `org.kde.`).
     let lower = key.to_lowercase();
     let mut by_exec = None;
+    let mut by_name = None;
     for d in &dirs.data {
         let mut stack = vec![d.join("applications")];
         let mut depth_guard = 0;
@@ -185,19 +191,21 @@ fn find_entry(dirs: &Dirs, key: &str) -> Option<Entry> {
                 if path.is_dir() {
                     stack.push(path);
                 } else if path.extension().is_some_and(|x| x == "desktop")
-                    && let Some((icon, wm, exec)) = read_entry(&path)
+                    && let Some((icon, wm, exec, name)) = read_entry(&path)
                 {
                     if wm.is_some_and(|w| w.to_lowercase() == lower) {
                         return Some(Entry { icon });
                     }
                     if by_exec.is_none() && exec.is_some_and(|x| x.to_lowercase() == lower) {
                         by_exec = Some(Entry { icon });
+                    } else if by_name.is_none() && name.is_some_and(|n| n.to_lowercase() == lower) {
+                        by_name = Some(Entry { icon });
                     }
                 }
             }
         }
     }
-    by_exec
+    by_exec.or(by_name)
 }
 
 /// The theme names to search: the KDE theme, its `Inherits`, then `hicolor`.
@@ -368,6 +376,27 @@ mod tests {
         ] {
             assert_eq!(base64(input.as_bytes()), want);
         }
+    }
+
+    #[test]
+    fn a_desktop_name_finds_the_entry_when_nothing_else_matches() {
+        let root = std::env::temp_dir().join(format!("fs-icons-name-{}", std::process::id()));
+        let apps = root.join("applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(
+            apps.join("org.x.Player.desktop"),
+            "[Desktop Entry]\nName=Cool Player\nIcon=player-icon\nExec=flatpak run org.x.Player\n",
+        )
+        .unwrap();
+        let hit = find_entry(
+            &Dirs {
+                data: vec![root.clone()],
+                ..Dirs::default()
+            },
+            "cool player",
+        );
+        assert_eq!(hit.map(|e| e.icon).as_deref(), Some("player-icon"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -534,3 +534,61 @@ fn pulse_apps_with_one_process_id_stay_separate() {
     assert_ne!(routed_to("FlatB").as_deref(), Some("freeseries.media"));
     pa.into_iter().for_each(kill);
 }
+
+/// A Pulse app inside Flatpak (a `/.flatpak-info` file makes pipewire-pulse record the portal app id on its
+/// stream): `audio_apps` gives that id as the icon key. Needs SANDBOX_PULSE=1 and bwrap.
+#[test]
+#[ignore]
+fn a_flatpak_pulse_app_has_the_portal_app_id_as_its_icon_key() {
+    assert!(
+        std::env::var_os("SANDBOX_PULSE").is_some_and(|v| !v.is_empty()),
+        "run with SANDBOX_PULSE=1"
+    );
+    let d = start(None);
+    setup(&d);
+    let info = sandbox().join("flatpak-info");
+    std::fs::write(&info, "[Application]\nname=org.example.FlatApp\n").unwrap();
+    let pa = Command::new("bwrap")
+        // A small root of its own (the real one is read-only, so `/.flatpak-info` could not be made on it).
+        .args(["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin"])
+        .args([
+            "--symlink",
+            "usr/lib",
+            "/lib",
+            "--symlink",
+            "usr/lib",
+            "/lib64",
+        ])
+        .args([
+            "--ro-bind",
+            "/etc",
+            "/etc",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+        ])
+        .arg("--bind")
+        .args([runtime(), runtime()])
+        .arg("--ro-bind")
+        .arg(&info)
+        .args([
+            "/.flatpak-info",
+            "pacat",
+            "--playback",
+            "--raw",
+            "--format=s16le",
+        ])
+        .args(["--rate=48000", "--channels=2", "--client-name=FlatPortal"])
+        .arg("--property=application.name=FlatPortal")
+        .stdin(std::fs::File::open("/dev/zero").unwrap())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("bwrap");
+    wait_for("the Flatpak app is listed", Duration::from_secs(8), || {
+        app(&apps(&d), "FlatPortal").is_some_and(|a| a["path"] == "org.example.FlatApp")
+    });
+    kill(pa);
+    let _ = std::fs::remove_file(&info);
+}

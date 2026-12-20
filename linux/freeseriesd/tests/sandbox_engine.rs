@@ -6,7 +6,7 @@
 //! for t in levels_through_the_engine main_volume_is_ramped_and_mute_is_silence impulse_latency_is_at_most_a_quantum \
 //!          output_failover_keeps_each_eq a_surround_loop_is_excluded a_forced_rate_change_reopens_the_session \
 //!          sleep_mode_idles_the_output_and_wakes_on_a_stream a_stalled_daemon_is_counted_as_xruns \
-//!          s1_budget_and_silence_cpu stage_one_commands; do
+//!          s1_budget_and_silence_cpu stage_one_commands a_hundred_failovers_do_not_grow_the_server; do
 //!   tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_engine -- --ignored --exact $t
 //! done
 //! # The soak needs the allocation guard (a test build) and takes FS_SOAK_SECS (default 600):
@@ -990,6 +990,55 @@ fn output_failover_keeps_each_eq() {
     assert!(d.stats()["openedTotal"].as_u64().unwrap() >= 3);
 }
 
+/// A kB figure of `/proc/<pid>/smaps_rollup`.
+fn rollup_kb(pid: u32, key: &str) -> i64 {
+    std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup"))
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("{key}:")))
+        .and_then(|v| v.split_whitespace().next()?.parse().ok())
+        .expect(key)
+}
+
+/// Pre-work C6: link churn must not keep growing the PipeWire server. 100 failovers (the headset
+/// unplugged and back); after the first 10 the server's Private_Dirty may grow by less than 1 MB.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn a_hundred_failovers_do_not_grow_the_server() {
+    let server: u32 = std::env::var("SANDBOX_PW_PID")
+        .expect("run inside tools/pw-sandbox/run.sh")
+        .parse()
+        .unwrap();
+    let mut d = daemon_with_plan(&[(HEADPHONES, flat()), (SPEAKERS, flat())]);
+    d.wait_running(HEADPHONES, Duration::from_secs(5));
+    let (mut after_10, mut worst_gap) = (0, Duration::ZERO);
+    for i in 1..=100 {
+        fake_device("stop");
+        worst_gap = worst_gap.max(d.wait_running(SPEAKERS, Duration::from_secs(5)));
+        fake_device("start");
+        d.wait_running(HEADPHONES, Duration::from_secs(10));
+        if i == 10 {
+            after_10 = rollup_kb(server, "Private_Dirty");
+        }
+        if i % 10 == 0 {
+            println!(
+                "failover {i}: server Private_Dirty {} kB, Rss {} kB",
+                rollup_kb(server, "Private_Dirty"),
+                rollup_kb(server, "Rss")
+            );
+        }
+    }
+    let after_100 = rollup_kb(server, "Private_Dirty");
+    println!("server Private_Dirty: {after_10} kB after 10 failovers, {after_100} kB after 100");
+    println!("longest failover gap: {worst_gap:?}");
+    assert!(
+        after_100 - after_10 < 1024,
+        "the server grew by {} kB over 90 failovers (limit 1024 kB)",
+        after_100 - after_10
+    );
+    assert!(d.stats()["openedTotal"].as_u64().unwrap() >= 201);
+}
+
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
 fn a_surround_loop_is_excluded() {
@@ -1169,7 +1218,8 @@ fn sleep_mode_idles_the_output_and_wakes_on_a_stream() {
 
     d.ok("set_sleep", json!({ "on": true }));
     wait_for("the engine is passive", Duration::from_secs(5), || {
-        d.stats()["passive"] == true && d.stats()["opened"] == 1
+        let s = d.stats();
+        s["passive"] == true && s["opened"] == 1 && s["sessions"] == 1
     });
     assert_eq!(
         node_obj("freeseries.engine").unwrap()["info"]["props"]["node.passive"]
@@ -1218,6 +1268,7 @@ fn sleep_mode_idles_the_output_and_wakes_on_a_stream() {
         let out = d.ok("levels", json!({}))["out"].as_f64().unwrap_or(0.0);
         s["passive"] == false
             && s["opened"] == 1
+            && s["sessions"] == 1
             && s["cycles"].as_u64().unwrap_or(0) > 20
             && out > 0.1
     });
@@ -1226,7 +1277,10 @@ fn sleep_mode_idles_the_output_and_wakes_on_a_stream() {
     wait_for(
         "passive again after the ear test",
         Duration::from_secs(6),
-        || d.stats()["passive"] == true && d.stats()["opened"] == 1,
+        || {
+            let s = d.stats();
+            s["passive"] == true && s["opened"] == 1 && s["sessions"] == 1
+        },
     );
     wait_for("idle after the ear test", Duration::from_secs(10), || {
         matches!(node_state("test.headphones").as_str(), "idle" | "suspended")

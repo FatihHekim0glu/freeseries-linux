@@ -92,10 +92,10 @@ impl Drop for Session {
     fn drop(&mut self) {
         let id = self.id;
         if self.main.is_main_thread() {
-            close(id);
+            release(id);
         } else {
             // Gone: the daemon is exiting and the process ends without unwinding PipeWire (daemon.rs).
-            let _ = self.main.call(Duration::from_secs(2), move || close(id));
+            let _ = self.main.call(Duration::from_secs(2), move || release(id));
         }
     }
 }
@@ -120,7 +120,10 @@ impl AudioBackend for PwBackend {
             ));
         }
         // The cheap refusals first, without a round trip: a missing output, or one that would feed back.
-        loopguard::check_target(&lock(&self.graph), &mix.to)?;
+        if let Err(e) = loopguard::check_target(&lock(&self.graph), &mix.to) {
+            let _ = self.main.post(close_retired);
+            return Err(e);
+        }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = sync_channel(1);
         let (mix, instance) = (mix.clone(), self.instance);
@@ -138,6 +141,7 @@ impl AudioBackend for PwBackend {
             }),
             Ok(Err(e)) => Err(e),
             Err(_) => {
+                let _ = self.main.post(close_retired);
                 // Nobody owns it now: let the main loop destroy it. (An answer that crossed this timeout
                 // is destroyed with it.)
                 let _ = self.main.post(move || close(id));
@@ -168,6 +172,11 @@ struct Live {
     channels: Vec<(String, u32)>,
     map: OutMap,
     passive: bool,
+    /// Lost because its settings changed (`follow_passivity`): when the engine drops its handle the session
+    /// is kept, `retired`, until the replacement has answered, so the swap has no gap (pre-work C2). Losses
+    /// for any other reason (a loop, a vanished target, a rate change, a refused link) are closed at once.
+    keep: Cell<bool>,
+    retired: Cell<bool>,
     rate: u32,
     rt: Arc<rt::Shared>,
     logged_xruns: Cell<u64>,
@@ -220,6 +229,7 @@ fn open_on_main(
             live.check();
         }
         Err(e) => {
+            close_retired();
             let _ = tx.send(Err(e));
         }
     }
@@ -282,6 +292,8 @@ fn build(
         map,
         source_ids,
         passive: sleep,
+        keep: Cell::new(false),
+        retired: Cell::new(false),
         rate,
         rt: shared,
         logged_xruns: Cell::new(0),
@@ -381,6 +393,10 @@ impl Live {
             if let Some(tx) = self.reply.borrow_mut().take() {
                 let _ = tx.send(Ok(()));
             }
+            // The replacement is up: a session kept for the swap has done its job.
+            if let Some(cx) = try_cx() {
+                cx.main.post(close_retired);
+            }
         }
     }
 
@@ -425,7 +441,10 @@ impl Live {
         }
         if let Some(cx) = try_cx() {
             let id = self.id;
-            cx.main.post(move || close(id));
+            cx.main.post(move || {
+                close(id);
+                close_retired();
+            });
         }
     }
 
@@ -441,6 +460,28 @@ impl Live {
         log::info!("engine session {} lost: {why}", self.id);
         (self.on_lost)();
     }
+}
+
+/// The engine dropped its handle on `id`. A session lost for a settings change stays up (retired) until its
+/// replacement answers; any other is destroyed. Main loop only.
+fn release(id: u64) {
+    let kept = sessions()
+        .iter()
+        .any(|s| s.id == id && s.keep.get() && !s.retired.replace(true));
+    if !kept {
+        close(id);
+    }
+}
+
+/// Destroys the sessions kept for a swap. Main loop only.
+fn close_retired() {
+    let gone: Vec<Rc<Live>> = LIVE.with(|l| {
+        let mut l = l.borrow_mut();
+        let (gone, keep) = l.drain(..).partition(|s| s.retired.get());
+        *l = keep;
+        gone
+    });
+    drop(gone);
 }
 
 /// Destroys the session `id`, links first. Main loop only.
@@ -492,6 +533,12 @@ pub fn on_event(ev: &Event) {
                     s.lose(&format!("the channel device {} went away", n.name));
                 } else if filter == Some(n.id) {
                     s.lose("the engine filter went away");
+                }
+            }
+            // A session kept for a swap whose ends vanished has nothing left to carry.
+            for s in live.iter().filter(|s| s.retired.get()) {
+                if n.id == s.target_id || s.source_ids.contains(&n.id) {
+                    close(s.id);
                 }
             }
         }
@@ -580,6 +627,9 @@ pub fn follow_passivity() {
     let want = passive_now();
     for s in sessions() {
         if s.passive != want {
+            if !s.lost.get() {
+                s.keep.set(true);
+            }
             s.lose("its settings changed");
         }
     }
