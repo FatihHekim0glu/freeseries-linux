@@ -741,17 +741,40 @@ fn sockets(pid: u32) -> usize {
         .count()
 }
 
+/// The count once start-up has finished opening its sockets (the bus connection can complete after the
+/// control socket already answers).
+fn settled_sockets(pid: u32) -> usize {
+    let mut n = sockets(pid);
+    loop {
+        std::thread::sleep(Duration::from_millis(300));
+        let m = sockets(pid);
+        if m == n {
+            return n;
+        }
+        n = m;
+    }
+}
+
+/// The count reaches `want` within a moment (a closed control connection takes a loop iteration to vanish).
+fn expect_sockets(pid: u32, want: usize, why: &str) {
+    let until = Instant::now() + Duration::from_secs(2);
+    while sockets(pid) != want && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(sockets(pid), want, "{why}");
+}
+
 /// Without `WAYLAND_DISPLAY` the idle time is 0 and no Wayland socket ever opens, however often it is asked.
 #[test]
 #[ignore]
 fn idle_without_wayland_is_zero_and_opens_no_socket() {
     let s = Setup::start("idle-none.log", &[]);
     let pid = s._daemon.pid();
-    let before = sockets(pid);
+    let before = settled_sockets(pid);
     for _ in 0..5 {
         assert_eq!(ctl("idle_seconds", json!({})), Ok(json!(0)));
     }
-    assert_eq!(sockets(pid), before, "no Wayland fd unless needed");
+    expect_sockets(pid, before, "no Wayland fd unless needed");
 }
 
 /// Idle time against a private headless KWin, which must not share anything with the user's session:
@@ -778,9 +801,9 @@ fn idle_with_a_private_kwin() {
     );
     let s = Setup::start("idle-kwin.log", &[("WAYLAND_DISPLAY", &text)]);
     let pid = s._daemon.pid();
-    let before = sockets(pid);
+    let before = settled_sockets(pid);
     assert_eq!(ctl("idle_seconds", json!({})), Ok(json!(0)));
-    assert_eq!(sockets(pid), before + 1, "one Wayland socket once asked");
+    expect_sockets(pid, before + 1, "one Wayland socket once asked");
     let threads = std::fs::read_dir(format!("/proc/{pid}/task"))
         .unwrap()
         .count();
@@ -800,7 +823,7 @@ fn idle_with_a_private_kwin() {
     std::thread::sleep(Duration::from_secs(3));
     let later = ctl("idle_seconds", json!({})).unwrap().as_u64().unwrap();
     assert!((62..=66).contains(&later), "T + (now - idled_at): {later}");
-    assert_eq!(sockets(pid), before + 1, "still the same one connection");
+    expect_sockets(pid, before + 1, "still the same one connection");
 }
 
 /// Re-arming replaces the Wayland connection (the new socket usually gets the old fd number, and the
@@ -818,17 +841,17 @@ fn idle_rearm_and_disarm_with_a_private_kwin() {
     );
     let s = Setup::start("idle-rearm.log", &[("WAYLAND_DISPLAY", &text)]);
     let pid = s._daemon.pid();
-    let before = sockets(pid);
+    let before = settled_sockets(pid);
     let arm = |ms: Value| ctl("idle_watch", json!({ "thresholdMs": ms })).unwrap();
     arm(json!(60000));
-    assert_eq!(sockets(pid), before + 1);
+    expect_sockets(pid, before + 1, "armed: one Wayland socket");
     std::thread::sleep(Duration::from_millis(200)); // let the loop take the first socket
     let t0 = Instant::now();
     arm(json!(1000));
-    assert_eq!(
-        sockets(pid),
+    expect_sockets(
+        pid,
         before + 1,
-        "exactly one Wayland socket after re-arming"
+        "exactly one Wayland socket after re-arming",
     );
     let idled_after = loop {
         std::thread::sleep(Duration::from_millis(50));
@@ -848,9 +871,9 @@ fn idle_rearm_and_disarm_with_a_private_kwin() {
     // arms the Stage 1 watch, which is a fresh connection.
     arm(Value::Null);
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(sockets(pid), before, "Wayland socket closed");
+    expect_sockets(pid, before, "Wayland socket closed");
     assert_eq!(ctl("idle_seconds", json!({})), Ok(json!(0)));
-    assert_eq!(sockets(pid), before + 1, "a question arms it again");
+    expect_sockets(pid, before + 1, "a question arms it again");
 }
 
 /// Not a test: the activated service of `activation_starts_one_flow_only`. The private bus starts this
