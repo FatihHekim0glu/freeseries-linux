@@ -45,3 +45,17 @@ Caveats: nodes are not linked or running (no graph traffic); no pulse clients ar
   `default.audio.source` itself, so tests need no manual `pw-metadata` default. FreeSeries virtual nodes are
   `Audio/Sink` and `Audio/Source/Virtual`, which are not affected.
 - `pw-dump` prints harmless `enum params ... Latency/Tag failed` errors on stderr for null sinks.
+
+## Server delta with the real `freeseries.*` nodes (WP07, sandbox)
+
+`SANDBOX_PULSE=1 tools/pw-sandbox/run.sh <script>`: the dist `freeseriesd`, then `ctl install_device` (main + mic) and two `ctl add_channel_device` (media, chat): 4 adapter nodes with ports, the daemon's one client, no links yet (links arrive with WP08/WP09, so this is the node floor). Two runs:
+
+| Process | Delta Rss | Delta Pss | Budget (soft) |
+|---|---|---|---|
+| pipewire | +800 / +820 kB | +800 / +821 kB | <= +3 MB |
+| wireplumber | +220 / +220 kB | +220 / +221 kB | <= +1.5 MB |
+| pipewire-pulse | 0 / 0 kB | 0 / +1 kB | <= +1 MB |
+
+Restarts on the same server cost more than the first start (re-measured in review, 4 nodes, `SANDBOX_PULSE=1`): the first start was pipewire +956 kB RSS / +956 kB Private_Dirty; restarts 2 to 4 were +1.43 to +1.48 MB RSS and Private_Dirty. wireplumber grew +196, +268, +304, +380 kB across the 4 starts (about 60 kB more per restart); pipewire-pulse stayed at 0. Use pipewire about +1.45 MB and wireplumber +0.2 to +0.4 MB as the steady-state baseline, not the cold figures above.
+
+Within budget. The delta includes the daemon's own client object. Links, the engine filter and the voice filter are measured by WP09/WP12/WP30 (pre-work pw-filter C6: later starts cost more than the first).
