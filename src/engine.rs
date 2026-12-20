@@ -155,11 +155,15 @@ pub struct Timing {
     pub retry: Duration,
     /// Between checks for a better or vanished output while playing.
     pub watch: Duration,
+    /// Between attempts while none of the plan's outputs is usable (absent, or its headset is off). A host
+    /// that pokes the engine whenever that can change (Linux: registry events and headset presence) sets
+    /// this long; `retry` otherwise.
+    pub absent: Duration,
 }
 
 impl Default for Timing {
     fn default() -> Self {
-        Timing { retry: Duration::from_millis(500), watch: Duration::from_secs(2) }
+        Timing { retry: Duration::from_millis(500), watch: Duration::from_secs(2), absent: Duration::from_millis(500) }
     }
 }
 
@@ -438,10 +442,12 @@ impl Engine {
             // A failed attempt takes a generation too, so the live session's own is kept apart:
             // without it, a failed switch made the playing session's "lost" look stale.
             let (mut generation, mut live) = (0u64, 0u64);
+            // The last look found none of the plan's outputs usable: nothing to retry until a poke.
+            let mut none_usable = false;
             loop {
                 let wait = match (&plan, &session) {
                     (None, _) => None,
-                    (Some(_), None) => Some(timing.retry),
+                    (Some(_), None) => Some(if none_usable { timing.absent } else { timing.retry }),
                     (Some(_), Some(_)) => Some(timing.watch),
                 };
                 let cmd = match wait {
@@ -507,6 +513,7 @@ impl Engine {
                 let present = backend.outputs().unwrap_or_default();
                 let usable: Vec<&Output> =
                     p.outputs.iter().filter(|o| present.iter().any(|d| d.id == o.id && presence.is_on(d))).collect();
+                none_usable = usable.is_empty();
                 if session.as_ref().is_some_and(|(_, active)| !usable.iter().any(|o| &o.id == active)) {
                     session = None; // the playing output went away or was switched off
                 }
@@ -731,7 +738,7 @@ mod tests {
         }
     }
 
-    const FAST: Timing = Timing { retry: Duration::from_millis(10), watch: Duration::from_millis(10) };
+    const FAST: Timing = Timing { retry: Duration::from_millis(10), watch: Duration::from_millis(10), absent: Duration::from_millis(10) };
 
     fn wait_for(what: &str, cond: impl Fn() -> bool) {
         let start = Instant::now();
@@ -848,7 +855,7 @@ mod tests {
     }
 
     /// Nothing ticks on its own for an hour: every look at the outputs below comes from a command.
-    const SLOW: Timing = Timing { retry: Duration::from_secs(3600), watch: Duration::from_secs(3600) };
+    const SLOW: Timing = Timing { retry: Duration::from_secs(3600), watch: Duration::from_secs(3600), absent: Duration::from_secs(3600) };
 
     /// `n` bands of every kind, spread over the audible range.
     fn bands(n: usize, gain_db: f64) -> Preset {
@@ -1001,6 +1008,25 @@ mod tests {
         drop(gate);
         looks.recv_timeout(Duration::from_secs(3)).expect("one look for the burst");
         assert!(looks.recv_timeout(Duration::from_millis(100)).is_err(), "a burst of pokes looked more than once");
+    }
+
+    #[test]
+    fn with_no_usable_output_the_engine_waits_for_a_poke_not_for_retry() {
+        const ABSENT: Timing = Timing { retry: Duration::from_millis(10), watch: Duration::from_secs(3600), absent: Duration::from_secs(3600) };
+        let fake = Fake::default();
+        fake.off.lock().unwrap().extend(["headset".to_string(), "monitor".to_string()]);
+        let (tx, looks) = mpsc::channel();
+        *fake.looks.lock().unwrap() = Some(tx);
+        let engine = Engine::start_with(fake.clone(), fake.clone(), ABSENT);
+        engine.set_plan(Some(plan()));
+        looks.recv_timeout(Duration::from_secs(3)).expect("the look the plan starts");
+        // `retry` is 10 ms, yet nothing looks again: no output is usable, a poke will say when one is.
+        assert!(looks.recv_timeout(Duration::from_millis(300)).is_err(), "retried with nothing usable");
+        // A usable output that fails to open is still retried at `retry`.
+        fake.off.lock().unwrap().remove("headset");
+        fake.results.lock().unwrap().extend([Err("busy".into()), Err("busy".into())]);
+        engine.poke();
+        wait_for("running after the retries", || engine.status() == running("headset"));
     }
 
     #[test]
