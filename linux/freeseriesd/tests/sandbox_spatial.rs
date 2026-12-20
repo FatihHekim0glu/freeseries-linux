@@ -4,7 +4,9 @@
 //! ```sh
 //! for t in back_left_arrives_binaural_and_the_eq_still_shows spatial_is_reported_and_commands_are_checked \
 //!          memory_returns_when_the_switch_goes_off sofa_chain_loads_and_survives_a_restart \
-//!          the_helper_is_noticed_when_it_dies_and_never_outlives_the_daemon; do
+//!          the_helper_is_noticed_when_it_dies_and_never_outlives_the_daemon \
+//!          every_speaker_reaches_the_right_ear an_idle_chain_costs_nothing_and_playing_starts_cleanly \
+//!          an_unusable_hrir_is_reported_and_the_switch_reads_off get_state_reports_spatial_for_main; do
 //!   tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_spatial -- --ignored --exact $t
 //! done
 //! ```
@@ -85,8 +87,12 @@ impl Daemon {
     }
 }
 
-#[allow(clippy::zombie_processes)] // the child is waited for by `Daemon::drop` or killed below
 fn start_daemon() -> Daemon {
+    start_daemon_env(&[])
+}
+
+#[allow(clippy::zombie_processes)] // the child is waited for by `Daemon::drop` or killed below
+fn start_daemon_env(env: &[(&str, &str)]) -> Daemon {
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -96,6 +102,7 @@ fn start_daemon() -> Daemon {
     cmd.arg("run")
         .env_remove("FREESERIES_INSTANCE")
         .env_remove("JOURNAL_STREAM")
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
@@ -322,6 +329,51 @@ fn rss_kb(pid: u32) -> u64 {
         .expect("Rss")
 }
 
+/// Voluntary context switches over all threads of `pid`.
+fn switches(pid: u32) -> u64 {
+    std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("status")).ok())
+        .filter_map(|s| {
+            s.lines()
+                .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"))
+                .and_then(|v| v.trim().parse::<u64>().ok())
+        })
+        .sum()
+}
+
+/// utime + stime of the process, in clock ticks (1/100 s).
+fn cpu_ticks(pid: u32) -> u64 {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let f: Vec<&str> = s[s.rfind(')').unwrap() + 2..].split_whitespace().collect();
+    f[11].parse::<u64>().unwrap() + f[12].parse::<u64>().unwrap()
+}
+
+fn rollup_kb(pid: u32, key: &str) -> u64 {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).unwrap();
+    s.lines()
+        .find_map(|l| l.strip_prefix(key))
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| panic!("{key}"))
+}
+
+/// (context switches, cpu ticks) the process spent in `window`.
+fn spent(pid: u32, window: Duration) -> (u64, u64) {
+    let (s0, t0) = (switches(pid), cpu_ticks(pid));
+    std::thread::sleep(window);
+    (switches(pid) - s0, cpu_ticks(pid) - t0)
+}
+
+/// A stream that plays `wav` into the 7.1 sink `into` until killed.
+fn play(into: &str, wav: &Path) -> Child {
+    spawn(
+        Command::new("pw-cat")
+            .args(["-p", "--target", into, "--latency", "1024"])
+            .arg(wav),
+    )
+}
+
 fn spatial_flag(d: &mut Daemon, id: &str) -> Option<bool> {
     d.ok("list_outputs", json!({}))
         .as_array()
@@ -342,11 +394,6 @@ fn turn_on(d: &mut Daemon, hrir: &Path, channel: &str) {
             .count()
             == 8
     });
-    wait_for(
-        "the stereo output is linked into the channel",
-        Duration::from_secs(5),
-        || linked(&format!("{sink}.out"), &format!("freeseries.{channel}")),
-    );
 }
 
 #[test]
@@ -370,6 +417,21 @@ fn back_left_arrives_binaural_and_the_eq_still_shows() {
         "rl-tone-rec.wav",
     );
     let (l, r) = (got.channel(0), got.channel(1));
+    // The sound starts cleanly: the output is linked in as the stream arrives, so no more than a few
+    // milliseconds of the 3 s tone may be missing at its start.
+    let (first, last) = (
+        first_over(&l, 0.02).expect("sound in the left ear"),
+        l.iter().rposition(|x| x.abs() > 0.02).unwrap(),
+    );
+    eprintln!(
+        "the 3 s tone spans {} frames at the engine input",
+        last - first
+    );
+    assert!(
+        last - first >= 3 * RATE as usize - 480,
+        "the tone starts and ends cleanly: {} frames",
+        last - first
+    );
     let (l, r) = (steady(&l, RATE, 1, 0.8), steady(&r, RATE, 1, 0.8));
     let (gl, gr) = (goertzel_db(l, RATE, 1000.0), goertzel_db(r, RATE, 1000.0));
     eprintln!("left ear {gl:.2} dBFS, right ear {gr:.2} dBFS");
@@ -502,12 +564,34 @@ fn spatial_is_reported_and_commands_are_checked() {
     assert!(d.call("spatial_set", json!({ "on": true })).is_err());
 
     turn_on(&mut d, &hrir, "main");
+    // Idle, the chain's output is not linked into the channel (it would cost wakeups), so the flag is off;
+    // while a stream plays into the 7.1 sink it is on.
+    assert_eq!(spatial_flag(&mut d, "pw:freeseries.main"), Some(false));
+    let wav = sandbox().join("rl-flag.wav");
+    write_wav(
+        &wav,
+        RATE,
+        8,
+        &rear_left_only(&sine(RATE, 1, 30.0, 1000.0, -30.0)),
+    );
+    let mut p = play("freeseries-surround.main", &wav);
     wait_for(
         "spatial=true in list_outputs",
         Duration::from_secs(5),
         || spatial_flag(&mut d, "pw:freeseries.main") == Some(true),
     );
     assert_eq!(spatial_flag(&mut d, "pw:freeseries.media"), Some(false));
+    let _ = p.kill();
+    let _ = p.wait();
+    wait_for(
+        "spatial=false when it stops",
+        Duration::from_secs(5),
+        || spatial_flag(&mut d, "pw:freeseries.main") == Some(false),
+    );
+    let mut p = play("freeseries-surround.main", &wav);
+    wait_for("spatial=true again", Duration::from_secs(5), || {
+        spatial_flag(&mut d, "pw:freeseries.main") == Some(true)
+    });
     // The 7.1 sink is not listed (it is not an output, and it is not a channel), and the engine can still run.
     let ids: Vec<String> = d
         .ok("list_outputs", json!({}))
@@ -527,6 +611,8 @@ fn spatial_is_reported_and_commands_are_checked() {
 
     // Off: the nodes are gone and spatial is false again.
     d.ok("spatial_set", json!({ "channel": "main", "on": false }));
+    let _ = p.kill();
+    let _ = p.wait();
     wait_for("the chain is gone", Duration::from_secs(5), || {
         node_id("freeseries-surround.main").is_none()
             && node_id("freeseries-surround.main.out").is_none()
@@ -555,6 +641,7 @@ fn memory_returns_when_the_switch_goes_off() {
     let hrir = sandbox().join("hrir.wav");
     write_hrir(&hrir);
     let hrir = std::env::var_os("FS_HRIR").map_or(hrir, PathBuf::from);
+    // S1 as §13 has it: flat EQ, no music into Media (nothing plays until the chain is on).
     let mut d = daemon_with_plan(flat());
     std::thread::sleep(Duration::from_millis(1500));
     let pid = d.pid();
@@ -570,10 +657,21 @@ fn memory_returns_when_the_switch_goes_off() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(4);
+    let wav = sandbox().join("rl-mem.wav");
+    write_wav(
+        &wav,
+        RATE,
+        8,
+        &rear_left_only(&sine(RATE, 1, 30.0, 1000.0, -30.0)),
+    );
     for i in 0..cycles {
         turn_on(&mut d, &hrir, "main");
+        // Audio flows through the chain while it is on.
+        let mut p = play("freeseries-surround.main", &wav);
         std::thread::sleep(Duration::from_millis(1500));
         let on = (private_dirty_kb(pid), rss_kb(pid));
+        let _ = p.kill();
+        let _ = p.wait();
         d.ok("spatial_set", json!({ "channel": "main", "on": false }));
         wait_for("gone", Duration::from_secs(5), || {
             node_id("freeseries-surround.main").is_none()
@@ -709,4 +807,315 @@ fn the_helper_is_noticed_when_it_dies_and_never_outlives_the_daemon() {
         helpers().is_empty()
     });
     assert!(node_id("freeseries-surround.media").is_none());
+}
+
+/// A HeSuVi-layout HRIR where HRIR channel `c` is one impulse of height `(c + 1) / 16` at frame `3 c`: the
+/// height says which HRIR channel an ear got, the frame its delay.
+fn write_coded_hrir(path: &Path) {
+    let frames = 64;
+    let mut s = vec![0f32; frames * 14];
+    for c in 0..14 {
+        s[3 * c * 14 + c] = (c + 1) as f32 / 16.0;
+    }
+    write_wav(path, RATE, 14, &s);
+}
+
+#[test]
+#[ignore]
+fn every_speaker_reaches_the_right_ear() {
+    let hrir = sandbox().join("coded.wav");
+    write_coded_hrir(&hrir);
+    let mut d = daemon_with_plan(flat());
+    turn_on(&mut d, &hrir, "main");
+    // The 7.1 order the sink has, and (left ear, right ear) HRIR channels of each position as
+    // /usr/share/pipewire/filter-chain/sink-virtual-surround-7.1-hesuvi.conf wires them (LFE as FC).
+    let expect: [(&str, usize, usize); 8] = [
+        ("FL", 0, 1),
+        ("FR", 8, 7),
+        ("FC", 6, 13),
+        ("LFE", 6, 13),
+        ("RL", 4, 5),
+        ("RR", 12, 11),
+        ("SL", 2, 3),
+        ("SR", 10, 9),
+    ];
+    // One impulse per speaker, half a second apart.
+    let frames = RATE as usize * 5;
+    let mut s = vec![0f32; frames * 8];
+    for p in 0..8 {
+        s[(RATE as usize / 2 * (p + 1) + 1000) * 8 + p] = 1.0;
+    }
+    let wav = sandbox().join("all-speakers.wav");
+    write_wav(&wav, RATE, 8, &s);
+    let got = through(
+        "freeseries-surround.main",
+        "freeseries.main",
+        &wav,
+        "all-speakers-rec.wav",
+    );
+    let (l, r) = (got.channel(0), got.channel(1));
+    // Walk the recording: a burst starts at the first sample over 0.01 in either ear and lasts 200 frames.
+    let mut at = 0;
+    let mut found = Vec::new();
+    while at < l.len() {
+        if l[at].abs() > 0.01 || r[at].abs() > 0.01 {
+            let end = (at + 200).min(l.len());
+            let top = |x: &[f32]| {
+                x[at..end]
+                    .iter()
+                    .enumerate()
+                    .fold(
+                        (0usize, 0f32),
+                        |b, (i, v)| if v.abs() > b.1 { (i, v.abs()) } else { b },
+                    )
+            };
+            found.push((top(&l), top(&r)));
+            at = end;
+        } else {
+            at += 1;
+        }
+    }
+    assert_eq!(found.len(), 8, "one burst per speaker: {found:?}");
+    for ((name, el, er), ((li, lv), (ri, rv))) in expect.iter().zip(&found) {
+        let (gl, gr) = (
+            (lv * 16.0).round() as usize - 1,
+            (rv * 16.0).round() as usize - 1,
+        );
+        eprintln!(
+            "{name}: left ear HRIR channel {gl}, right ear {gr}, right lags {} frames",
+            *ri as i64 - *li as i64
+        );
+        assert_eq!((gl, gr), (*el, *er), "{name}: HRIR channels per ear");
+        assert_eq!(
+            *ri as i64 - *li as i64,
+            3 * (*er as i64 - *el as i64),
+            "{name}: interaural delay"
+        );
+    }
+}
+
+/// A 14-channel HRIR of `taps` frames of decaying noise: the load of a real HeSuVi file.
+fn write_noise_hrir(path: &Path, taps: usize) {
+    let mut seed = 12345u32;
+    let mut s = vec![0f32; taps * 14];
+    for (i, v) in s.iter_mut().enumerate() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let decay = 1.0 - (i / 14) as f32 / taps as f32;
+        *v = ((seed >> 8) as f32 / (1 << 24) as f32 - 0.5) * 0.1 * decay;
+    }
+    write_wav(path, RATE, 14, &s);
+}
+
+#[test]
+#[ignore]
+fn an_idle_chain_costs_nothing_and_playing_starts_cleanly() {
+    let hrir = sandbox().join("noise.wav");
+    write_noise_hrir(&hrir, 1024);
+    let mut d = daemon_with_plan(flat());
+    turn_on(&mut d, &hrir, "main");
+    std::thread::sleep(Duration::from_secs(3));
+    let h = helpers();
+    assert_eq!(h.len(), 1, "{h:?}");
+    let pid = h[0];
+    assert!(
+        !linked("freeseries-surround.main.out", "freeseries.main"),
+        "idle: the output is not linked into the channel"
+    );
+    let mem = |what: &str| {
+        eprintln!(
+            "helper {what}: Rss {} kB, Pss {} kB, Private_Dirty {} kB",
+            rollup_kb(pid, "Rss:"),
+            rollup_kb(pid, "Pss:"),
+            rollup_kb(pid, "Private_Dirty:")
+        )
+    };
+    mem("idle");
+    let (sw, ticks) = spent(pid, Duration::from_secs(10));
+    eprintln!("helper idle, 10 s: {sw} voluntary context switches, {ticks} cpu ticks");
+    assert!(sw <= 20, "an idle chain wakes about never: {sw} in 10 s");
+    assert!(
+        ticks <= 1,
+        "an idle chain uses no cpu: {ticks} ticks in 10 s"
+    );
+
+    // Playing: the output is linked, the graph runs every quantum.
+    let wav = sandbox().join("rl-long.wav");
+    write_wav(
+        &wav,
+        RATE,
+        8,
+        &rear_left_only(&sine(RATE, 1, 30.0, 1000.0, -30.0)),
+    );
+    let mut p = play("freeseries-surround.main", &wav);
+    wait_for("linked while playing", Duration::from_secs(5), || {
+        linked("freeseries-surround.main.out", "freeseries.main")
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    mem("playing");
+    let (sw, ticks) = spent(pid, Duration::from_secs(10));
+    eprintln!("helper playing, 10 s: {sw} voluntary context switches, {ticks} cpu ticks");
+    assert!(sw > 100, "the graph runs while a stream plays: {sw}");
+    let _ = p.kill();
+    let _ = p.wait();
+
+    // Stopped again: the link goes, and the helper is quiet again.
+    wait_for(
+        "unlinked after the stream ended",
+        Duration::from_secs(5),
+        || !linked("freeseries-surround.main.out", "freeseries.main"),
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    let (sw, ticks) = spent(pid, Duration::from_secs(10));
+    eprintln!("helper idle again, 10 s: {sw} voluntary context switches, {ticks} cpu ticks");
+    assert!(
+        sw <= 20 && ticks <= 1,
+        "quiet again: {sw} switches, {ticks} ticks"
+    );
+}
+
+#[test]
+#[ignore]
+fn an_unusable_hrir_is_reported_and_the_switch_reads_off() {
+    let mut d = daemon_with_plan(flat());
+    // Not HDF5: refused before anything starts.
+    let junk = sandbox().join("junk.sofa");
+    std::fs::write(&junk, "this is not a SOFA file\n").unwrap();
+    let e = d.call("spatial_hrir", json!({ "path": junk })).unwrap_err();
+    assert!(e.contains("SOFA"), "{e}");
+    assert!(helpers().is_empty());
+    // HDF5 by its first bytes, but not a SOFA file: the plugin cannot load it. The helper's own error
+    // is what turns the switch off again, with a reason.
+    let bad = sandbox().join("bad.sofa");
+    let mut bytes = b"\x89HDF\r\n\x1a\n".to_vec();
+    bytes.extend_from_slice(&[0u8; 512]);
+    std::fs::write(&bad, bytes).unwrap();
+    d.ok("spatial_hrir", json!({ "path": bad }));
+    let r = d.call("spatial_set", json!({ "channel": "chat", "on": true }));
+    eprintln!("spatial_set on a bad SOFA: {r:?}");
+    // Something may have to play for the graph to be activated: play into the sink while it exists.
+    let wav = sandbox().join("rl-bad.wav");
+    write_wav(
+        &wav,
+        RATE,
+        8,
+        &rear_left_only(&sine(RATE, 1, 10.0, 1000.0, -30.0)),
+    );
+    let mut p = None;
+    wait_for(
+        "the switch reads off with a reason",
+        Duration::from_secs(10),
+        || {
+            let st = d.ok("spatial_state", json!({}));
+            if p.is_none() && st["channels"]["chat"] == true {
+                p = Some(play("freeseries-surround.chat", &wav));
+            }
+            st["channels"]["chat"] == false
+                && st["error"]
+                    .as_str()
+                    .is_some_and(|e| e.contains("[E]") || e.contains("could not"))
+        },
+    );
+    if let Some(mut p) = p {
+        let _ = p.kill();
+        let _ = p.wait();
+    }
+    let st = d.ok("spatial_state", json!({}));
+    eprintln!("state after the failure: {st}");
+    wait_for("the helper is stopped", Duration::from_secs(3), || {
+        helpers().is_empty() && node_id("freeseries-surround.chat").is_none()
+    });
+}
+
+#[test]
+#[ignore]
+fn get_state_reports_spatial_for_main() {
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    let hrir = sandbox().join("hrir.wav");
+    write_hrir(&hrir);
+    let ui = sandbox().join("fake-ui.sh");
+    std::fs::write(&ui, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&ui, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let settings = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap())
+        .join("freeseries/settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let ch = json!({"volume": 1.0, "muted": false, "presetName": "Flat", "preset": flat()});
+    std::fs::write(
+        &settings,
+        json!({
+            "source": null,
+            "outputs": [{ "id": HEADPHONES, "name": "Test Headphones" }],
+            "running": true, "autoSwitch": true, "chosen": null,
+            "channels": { "main": ch, "media": ch, "chat": ch },
+            "balance": 0.0, "bypass": false, "loud": false, "library": [],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    // The daemon with the MCP door, the plan area forced on (nobody else owns them in this tree yet).
+    let mut d = start_daemon_env(&[
+        ("FREESERIES_AGENT_FORCE", "1"),
+        ("FREESERIES_PLAN_FORCE", "1"),
+        ("FREESERIES_UI", ui.to_str().unwrap()),
+    ]);
+    d.ok("install_device", json!({}));
+    d.ok("add_channel_device", json!({}));
+    d.ok("add_channel_device", json!({}));
+    d.ok("set_plan", json!({ "plan": plan(flat()) }));
+    let url = d
+        .ok("set_agent", json!({"enabled": true, "token": TOKEN}))
+        .as_str()
+        .unwrap()
+        .to_string();
+    let get_state = || -> Value {
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "get_state", "arguments": {}}})
+        .to_string();
+        let out = run(
+            "curl",
+            &[
+                "-s",
+                "-m",
+                "20",
+                "-H",
+                &format!("Authorization: Bearer {TOKEN}"),
+                "-X",
+                "POST",
+                "--data-binary",
+                &body,
+                &url,
+            ],
+        );
+        let v: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+        serde_json::from_str(
+            v["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{v}")),
+        )
+        .unwrap()
+    };
+    let spatial = |st: &Value| {
+        st["freeseries_device"]["spatial_sound"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert!(spatial(&get_state()).starts_with("off"), "{}", get_state());
+    turn_on(&mut d, &hrir, "main");
+    let wav = sandbox().join("rl-state.wav");
+    write_wav(
+        &wav,
+        RATE,
+        8,
+        &rear_left_only(&sine(RATE, 1, 30.0, 1000.0, -30.0)),
+    );
+    let mut p = play("freeseries-surround.main", &wav);
+    wait_for("get_state says spatial", Duration::from_secs(8), || {
+        spatial(&get_state()).starts_with("on")
+    });
+    eprintln!(
+        "get_state freeseries_device: {}",
+        get_state()["freeseries_device"]
+    );
+    let _ = p.kill();
+    let _ = p.wait();
 }

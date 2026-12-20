@@ -17,23 +17,41 @@
 //! `sink-virtual-surround-7.1-hesuvi.conf`), or a SOFA file (the `sofa` plugin). None ships (licensing).
 //!
 //! Why a helper process and not `pw_context_load_module` in the daemon (the plan's wording; a deviation, with
-//! measurements in docs/linux-port-status.md): PipeWire 1.6.12's filter-graph plugins leak on every load and
-//! unload (the builtin convolver about 230 kB per switch cycle, the `sofa` plugin about 3.3 MB, measured on
-//! the daemon's heap in the sandbox), so "memory returns when the switch goes off" can only hold when the
-//! graph lives in a process that ends. The helper dies with the daemon (`PR_SET_PDEATHSIG`), its nodes go
-//! with it, and nothing of it runs on the daemon's loop or in its real-time paths.
+//! measurements in docs/linux-measurements.md): PipeWire 1.6.12's filter-graph plugins leak on every load and
+//! unload (a reviewer's `pw-cli` load/unload cycles of the same module kept about 770 kB after the first and
+//! then about 20 kB per cycle; the `sofa` plugin was measured at about 3.3 MB per cycle on the daemon's heap),
+//! so "memory returns when the switch goes off" can only hold when the graph lives in a process that ends.
+//! The helper dies with the daemon (`PR_SET_PDEATHSIG`, with the fork race closed), its nodes go with it, and
+//! nothing of it runs on the daemon's loop or in its real-time paths.
 //!
-//! Memory is spent only while a switch is on: switching off ends the helper (links first). Nothing runs on a timer. The choice survives a restart in `spatial.json` next to `state.json`.
+//! Memory is spent only while a switch is on: switching off ends the helper (links first). Nothing runs on a
+//! timer. The choice survives a restart in `spatial.json` next to `state.json`.
+//!
+//! An idle chain costs nothing: the stereo output is linked into the channel only while a stream is linked
+//! into the 7.1 sink (the registry's links say so). While the link is absent the helper's graph is not
+//! scheduled (no wakeups, no convolving of silence); with it present, the channel's sink would drive the
+//! graph every quantum. A consequence: `spatial=true` (Level 1) shows for the channel only while something
+//! plays into the 7.1 sink.
+//!
+//! A chain that cannot run (a bad HRIR, a missing plugin) is found out from the helper's stderr, which is
+//! an `add_io` source of the main loop: an `[E]` line, or the end of the stream (the helper died). The
+//! chain is then stopped, the reason kept for the UI, and the UI told with a `devices` event.
 //!
 //! Main thread only.
 
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::fmt::Write as _;
+use std::io::Read;
+use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+
+use pipewire as pw;
+use pw::loop_::IoSource;
+use pw::spa::support::system::IoFlags;
 
 use freeseries::engine::DeviceRole;
 use serde::{Deserialize, Serialize};
@@ -41,7 +59,7 @@ use serde_json::{Value, json};
 
 use super::links::{self, LinkSet, Want};
 use super::{Event, registry};
-use crate::daemon::{Daemon, cx};
+use crate::daemon::{Daemon, Fd, cx, try_cx};
 use crate::paths::{self, Instance};
 use crate::state::CHANNEL_ORDER;
 
@@ -49,8 +67,12 @@ use crate::state::CHANNEL_ORDER;
 pub const MODULE: &str = "libpipewire-module-filter-chain";
 /// The program that hosts it.
 pub const HOST: &str = "pipewire";
-/// How long the helper has to end after SIGTERM before it is killed.
-const STOP_PATIENCE: Duration = Duration::from_millis(500);
+/// The SPA plugin files the graph needs, under `filter-graph/` in the SPA plugin directory
+/// (package `pipewire-audio`; the module itself is in `libpipewire`).
+const PLUGIN_BUILTIN: &str = "libspa-filter-graph-plugin-builtin.so";
+const PLUGIN_SOFA: &str = "libspa-filter-graph-plugin-sofa.so";
+/// A SOFA file is HDF5: this is its signature.
+const HDF5_SIGNATURE: [u8; 8] = *b"\x89HDF\r\n\x1a\n";
 /// A HeSuVi WAV has this many channels.
 pub const HESUVI_CHANNELS: u16 = 14;
 
@@ -106,13 +128,12 @@ pub fn check_hrir(path: &Path) -> Result<Kind, String> {
     if !meta.is_file() {
         return Err(format!("{} is not a file", path.display()));
     }
-    if kind == Kind::Wav {
-        use std::io::Read;
-        let mut head = Vec::new();
-        std::fs::File::open(path)
-            .and_then(|f| f.take(4096).read_to_end(&mut head))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        match wav_channels(&head) {
+    let mut head = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(4096).read_to_end(&mut head))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    match kind {
+        Kind::Wav => match wav_channels(&head) {
             Some(HESUVI_CHANNELS) => {}
             Some(n) => {
                 return Err(format!(
@@ -121,6 +142,11 @@ pub fn check_hrir(path: &Path) -> Result<Kind, String> {
                 ));
             }
             None => return Err(format!("{} is not a WAV file", path.display())),
+        },
+        Kind::Sofa => {
+            if !head.starts_with(&HDF5_SIGNATURE) {
+                return Err(format!("{} is not a SOFA file", path.display()));
+            }
         }
     }
     Ok(kind)
@@ -269,25 +295,31 @@ pub fn wants(instance: Instance, role: DeviceRole) -> Vec<Want> {
         .collect()
 }
 
-/// A running chain: the helper process and the links into the channel. Dropping it destroys the links, then
-/// ends the helper (its nodes go with it) and removes its config.
+/// A running chain: the helper process and, while a stream plays into the 7.1 sink, the links into the
+/// channel. Dropping it destroys the links, then ends the helper (its nodes go with it) and removes its
+/// config.
 struct Chain {
     role: DeviceRole,
     child: Child,
     conf: PathBuf,
     links: Option<LinkSet>,
+    /// The helper's stderr, watched by the main loop. Dropped (source first) with the chain.
+    src: Option<IoSource<'static, Fd>>,
+    stderr: Option<ChildStderr>,
+    /// The first `[E]` line the helper logged: its graph cannot run.
+    error: Option<String>,
+    /// The helper closed its stderr: it is gone.
+    eof: bool,
 }
 
 impl Drop for Chain {
     fn drop(&mut self) {
         self.links = None;
-        // SAFETY: plain kill(2) on our own child, which has not been reaped (`try_wait` said so or was
-        // never asked).
-        unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
-        let until = Instant::now() + STOP_PATIENCE;
-        while Instant::now() < until && self.child.try_wait().ok().flatten().is_none() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        self.src = None;
+        self.stderr = None;
+        // SIGKILL, so that stopping never waits on the helper (it holds no state; the server removes its
+        // nodes when its socket closes). `Child::kill` does nothing for a child that was already reaped,
+        // so no pid that the kernel may have reused is ever signalled.
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.conf);
@@ -323,6 +355,8 @@ thread_local! {
     static CONFIG: RefCell<Config> = RefCell::new(Config::default());
     /// Why the last attempt to load a chain failed, for the UI.
     static LAST_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// A helper's stderr said something that needs the iteration hook's attention.
+    static DIRTY: Cell<bool> = const { Cell::new(false) };
 }
 
 fn file(cx: &Daemon) -> PathBuf {
@@ -352,13 +386,29 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         }),
         Err(_) => Config::default(),
     };
-    // A helper that dies takes its nodes with it; the removal is how the daemon finds out.
+    // Links come and go with the streams that play into a 7.1 sink: the chain's output follows them. A
+    // helper that dies takes its nodes with it; the removal (or the end of its stderr) is how we find out.
     cx.pw.observe(|ev| {
-        if let Event::Removed(registry::Entry::Node(_)) = ev
-            && CHAINS.with(|c| !c.borrow().is_empty())
-        {
-            reap();
+        if CHAINS.with(|c| c.borrow().is_empty()) {
+            return;
         }
+        match ev {
+            Event::Removed(registry::Entry::Node(_)) => sweep(),
+            Event::Removed(registry::Entry::Link(_))
+            | Event::Added {
+                kind: registry::Kind::Link,
+                ..
+            } => follow_inputs(),
+            _ => {}
+        }
+    });
+    // Stopping a chain from inside its own stderr callback would destroy a source that is dispatching:
+    // the callback only notes it, and this hook (after the iteration) acts.
+    cx.on_iteration(|| {
+        if DIRTY.replace(false) {
+            sweep();
+        }
+        None
     });
     let wanted: Vec<DeviceRole> = CHANNEL_ORDER
         .into_iter()
@@ -397,8 +447,9 @@ fn load(cx: &Rc<Daemon>, role: DeviceRole) -> Result<(), String> {
         return Err("PipeWire is gone".into());
     }
     if !module_present() {
-        return Err(format!("{MODULE} is not installed"));
+        return Err(format!("{MODULE} is not installed (package libpipewire)"));
     }
+    plugins_present(kind)?;
     let conf = cx
         .paths
         .runtime
@@ -412,30 +463,47 @@ fn load(cx: &Rc<Daemon>, role: DeviceRole) -> Result<(), String> {
     cmd.arg("-c")
         .arg(&conf)
         .stdin(Stdio::null())
-        .stdout(Stdio::null());
-    // SAFETY: only async-signal-safe calls (prctl, sigemptyset, sigprocmask) between fork and exec. The
-    // daemon blocks its stop signals in every thread and the mask is inherited: the helper must be able to
-    // take SIGTERM, and must die with the daemon.
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: only async-signal-safe calls (prctl, getppid, _exit, sigemptyset, sigprocmask) between fork
+    // and exec. The daemon blocks its stop signals in every thread and the mask is inherited: the helper
+    // must be able to take SIGTERM, and must die with the daemon. If the daemon died between fork and
+    // prctl the death signal would never come: the parent check catches that.
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
+            if libc::getppid() != parent {
+                libc::_exit(0);
+            }
             let mut set: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut set);
             libc::sigprocmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
             Ok(())
         });
     }
-    let child = cmd.spawn().map_err(|e| {
+    let mut child = cmd.spawn().map_err(|e| {
         let _ = std::fs::remove_file(&conf);
         format!("cannot start {HOST}: {e}")
     })?;
-    let links = links::get().map(|l| l.add(wants(cx.instance, role), None));
+    let stderr = child.stderr.take().expect("stderr was piped");
+    let fd = stderr.as_raw_fd();
+    // SAFETY: fcntl on a pipe fd this function owns.
+    unsafe {
+        let fl = libc::fcntl(fd, libc::F_GETFL);
+        libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK);
+    }
+    let src = cx.lp.add_io(Fd(fd), IoFlags::IN, move |_| on_stderr(role));
     CHAINS.with(|c| {
         c.borrow_mut().push(Chain {
             role,
             child,
             conf,
-            links,
+            links: None,
+            src: Some(src),
+            stderr: Some(stderr),
+            error: None,
+            eof: false,
         })
     });
     log::info!(
@@ -457,22 +525,120 @@ fn unload(role: DeviceRole) -> bool {
     !gone.is_empty()
 }
 
-/// Forgets the chains whose helper has exited (a bad HRIR, a crash, someone's `kill`): their nodes are
-/// gone, so the switch is off, and the reason is kept for the UI. The config keeps the channel, so the
-/// next start tries again.
-fn reap() {
-    let dead: Vec<(DeviceRole, std::process::ExitStatus)> = CHAINS.with(|c| {
+/// The first `[E]` line in a chunk of the helper's stderr.
+fn error_line(chunk: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(chunk)
+        .lines()
+        .find(|l| l.contains("[E]"))
+        .map(|l| l.trim().chars().take(240).collect())
+}
+
+/// The helper's stderr is readable (or closed). Main loop; only notes what it sees.
+fn on_stderr(role: DeviceRole) {
+    let note = CHAINS.with(|c| {
+        let mut c = c.borrow_mut();
+        let Some(ch) = c.iter_mut().find(|c| c.role == role && !c.eof) else {
+            return false;
+        };
+        let Some(err) = ch.stderr.as_mut() else {
+            return false;
+        };
+        let mut buf = [0u8; 2048];
+        for _ in 0..8 {
+            match err.read(&mut buf) {
+                Ok(0) => {
+                    ch.eof = true;
+                    break;
+                }
+                Ok(n) => {
+                    if ch.error.is_none() {
+                        ch.error = error_line(&buf[..n]);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        ch.eof || ch.error.is_some()
+    });
+    if note {
+        DIRTY.set(true);
+    }
+}
+
+/// Stops and forgets the chains that cannot run: a helper that exited (a crash, someone's `kill`) or that
+/// logged an error (a graph that did not start: an HRIR the plugin cannot read, a plugin it cannot make).
+/// Their switch is off, and the reason is kept for the UI. An exit leaves the channel in the config, so
+/// the next start tries again; a graph that failed is taken out of it, as it would fail again.
+fn sweep() {
+    let found: Vec<(DeviceRole, Result<String, String>)> = CHAINS.with(|c| {
         c.borrow_mut()
             .iter_mut()
-            .filter_map(|c| c.child.try_wait().ok().flatten().map(|st| (c.role, st)))
+            .filter_map(|c| {
+                if let Some(e) = c.error.clone() {
+                    return Some((c.role, Err(e)));
+                }
+                let st = if c.eof {
+                    c.child.wait().ok()
+                } else {
+                    c.child.try_wait().ok().flatten()
+                };
+                st.map(|st| (c.role, Ok(st.to_string())))
+            })
             .collect()
     });
-    for (role, st) in dead {
-        let msg = format!("the {} virtual surround stopped ({st})", role.as_str());
+    if found.is_empty() {
+        return;
+    }
+    for (role, why) in found {
+        let msg = match &why {
+            Ok(st) => format!("the {} virtual surround stopped ({st})", role.as_str()),
+            Err(e) => format!(
+                "the {} virtual surround could not start: {e}",
+                role.as_str()
+            ),
+        };
         log::warn!("{msg}");
         LAST_ERROR.with(|l| *l.borrow_mut() = Some(msg));
         unload(role);
+        if why.is_err() {
+            CONFIG.with(|c| c.borrow_mut().channels.retain(|r| *r != role));
+            if let Some(cx) = try_cx() {
+                save(&cx);
+            }
+        }
     }
+    crate::ipc::emit("devices", &Value::Null);
+}
+
+/// Links each chain's output into its channel while a stream is linked into its 7.1 sink, and only then:
+/// an unlinked graph is not scheduled, so an idle chain wakes nothing.
+fn follow_inputs() {
+    let Some(cx) = try_cx() else {
+        return;
+    };
+    let busy: Vec<(DeviceRole, bool)> = {
+        let g = registry::lock(&cx.pw.graph);
+        CHAINS.with(|c| {
+            c.borrow()
+                .iter()
+                .map(|c| {
+                    let id = g.node_by_name(&node_names(cx.instance, c.role).0);
+                    let busy = id.is_some_and(|n| g.links.values().any(|l| l.in_node == n.id));
+                    (c.role, busy)
+                })
+                .collect()
+        })
+    };
+    CHAINS.with(|c| {
+        for (ch, (_, busy)) in c.borrow_mut().iter_mut().zip(busy) {
+            if busy && ch.links.is_none() {
+                ch.links = links::get().map(|l| l.add(wants(cx.instance, ch.role), None));
+            } else if !busy {
+                ch.links = None;
+            }
+        }
+    });
 }
 
 fn channel_role(name: &str) -> Result<DeviceRole, String> {
@@ -542,7 +708,7 @@ pub fn set_hrir(path: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// Is the module installed? (`spatial_state` tells the UI to hide the switch when it is not.)
+/// Is the module installed?
 fn module_present() -> bool {
     let dir = std::env::var_os("PIPEWIRE_MODULE_DIR")
         .map(PathBuf::from)
@@ -550,9 +716,39 @@ fn module_present() -> bool {
     dir.join(format!("{MODULE}.so")).exists()
 }
 
+/// The filter-graph plugins `kind` needs: the builtin one always (copy, mixer, convolver), `sofa` for SOFA.
+/// Both come from `pipewire-audio`, not from the package that has the module.
+fn plugins_present(kind: Kind) -> Result<(), String> {
+    let dir = std::env::var_os("SPA_PLUGIN_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/usr/lib/spa-0.2"));
+    plugins_in(&dir, kind)
+}
+
+fn plugins_in(spa_dir: &Path, kind: Kind) -> Result<(), String> {
+    let dir = spa_dir.join("filter-graph");
+    let need: &[&str] = match kind {
+        Kind::Wav => &[PLUGIN_BUILTIN],
+        Kind::Sofa => &[PLUGIN_BUILTIN, PLUGIN_SOFA],
+    };
+    for f in need {
+        if !dir.join(f).exists() {
+            return Err(format!(
+                "the PipeWire filter-graph plugin {f} is missing (package pipewire-audio)"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Can virtual surround work here at all? (`spatial_state` tells the UI to hide the switch when not.)
+fn available() -> bool {
+    module_present() && plugins_present(Kind::Wav).is_ok()
+}
+
 /// The reply to `spatial_state`.
 pub fn state_json() -> Value {
-    reap();
+    sweep();
     let live: Vec<DeviceRole> = CHAINS.with(|c| c.borrow().iter().map(|c| c.role).collect());
     let cfg = CONFIG.with(|c| c.borrow().clone());
     let channels: serde_json::Map<String, Value> = CHANNEL_ORDER
@@ -561,7 +757,7 @@ pub fn state_json() -> Value {
         .map(|r| (r.as_str().to_string(), json!(live.contains(&r))))
         .collect();
     json!({
-        "available": module_present(),
+        "available": available(),
         "hrir": cfg.hrir,
         "kind": cfg.hrir.as_deref().and_then(kind_of).map(|k| match k { Kind::Wav => "wav", Kind::Sofa => "sofa" }),
         "channels": channels,
@@ -580,6 +776,47 @@ mod tests {
         assert_eq!(wav_channels(&h), Some(14));
         assert_eq!(wav_channels(b"RIFF"), None);
         assert_eq!(wav_channels(b"not a wav file at all"), None);
+    }
+
+    #[test]
+    fn a_sofa_file_must_be_hdf5() {
+        let dir = std::env::temp_dir().join(format!("fs-spatial-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let junk = dir.join("junk.sofa");
+        std::fs::write(&junk, "this is not a SOFA file").unwrap();
+        assert!(check_hrir(&junk).unwrap_err().contains("not a SOFA"));
+        let hdf = dir.join("hdf.sofa");
+        std::fs::write(&hdf, b"\x89HDF\r\n\x1a\nrest").unwrap();
+        assert_eq!(check_hrir(&hdf), Ok(Kind::Sofa));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_plugin_names_its_package() {
+        let dir = std::env::temp_dir().join(format!("fs-spa-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("filter-graph")).unwrap();
+        let e = plugins_in(&dir, Kind::Wav).unwrap_err();
+        assert!(
+            e.contains(PLUGIN_BUILTIN) && e.contains("pipewire-audio"),
+            "{e}"
+        );
+        std::fs::write(dir.join("filter-graph").join(PLUGIN_BUILTIN), "").unwrap();
+        assert_eq!(plugins_in(&dir, Kind::Wav), Ok(()));
+        assert!(
+            plugins_in(&dir, Kind::Sofa)
+                .unwrap_err()
+                .contains(PLUGIN_SOFA)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stderr_errors_are_found() {
+        assert_eq!(error_line(b"[W] a\n[I] b\n"), None);
+        assert_eq!(
+            error_line(b"[W] a\n[E] 12:3 filter-graph.c: cannot create plugin\n").as_deref(),
+            Some("[E] 12:3 filter-graph.c: cannot create plugin")
+        );
     }
 
     #[test]

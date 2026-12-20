@@ -770,7 +770,19 @@ function VirtualSurround() {
     return (await transport())(cmd, args);
   };
   const refresh = () => call("spatial_state").then((v) => setSt(v as SpatialState), () => setSt(null));
-  useEffect(() => void refresh(), []);
+  useEffect(() => {
+    void refresh();
+    // The daemon says `devices` when a chain stopped by itself (a helper that died, an HRIR that would not load).
+    let off: (() => void) | undefined;
+    let gone = false;
+    import("@tauri-apps/api/event")
+      .then(({ listen }) => listen("devices", () => void refresh()))
+      .then((un) => (gone ? un() : (off = un)), () => {});
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
   const act = (cmd: string, args: Record<string, unknown>) =>
     call(cmd, args).then(
       () => setError(null),
@@ -798,7 +810,7 @@ function VirtualSurround() {
       </ul>
       <p className="hint hint-below">
         {st.hrir
-          ? `Using ${st.hrir}. Play into the channel's "Virtual Surround" device (7.1) to hear it; the EQ comes after it.`
+          ? `Using ${st.hrir}. FreeSeries does not move apps for you: in your system sound settings, send an app's sound to the channel's "Virtual Surround" device (7.1). An app that FreeSeries itself routes to a channel is put back on the channel. The EQ comes after the surround.`
           : "Virtual surround needs an HRIR file, which FreeSeries does not ship. Pick your own."}
       </p>
       {(error ?? st.error) && <p className="notice">{error ?? st.error}</p>}
