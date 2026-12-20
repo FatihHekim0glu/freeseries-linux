@@ -1228,3 +1228,16 @@ UI (docs/linux-measurements.md, "UI budget"): open about 195 MB USS (limit 200),
 
 - Merged wp/G10 (documentation fix round: README, docs/linux.md, docs/linux-port.md, docs/linux-measurements.md, this log). No code changed, so no build, test or memory gate was re-run for this merge; S0/S1/S2 figures are those already recorded for the G6 tree.
 - Fix round: [x] G10 R1 to R8 (README ASM give back, scratch path, rebase and G6 notes, open_ui syntax, overclaims, UI budget figures, Open list, PRODUCT.md:32 recorded as Open).
+
+## Slint window
+
+### S0 scaffold (2026-12-20)
+Crate `linux/freeseries-ui` (Slint 1.19.1 software renderer, winit, no tokio/GTK/WebKit; own workspace and lock;
+vendored `blocking` patched to stop its 500 ms wakeup). Works: theme tokens and shared widgets, shell (sidebar, toolbar,
+status, frameless window, toast), socket client (single instance, reconnect, settings cache), page stubs and seams,
+`tools/linux/slint-sandbox.sh` (build, shot, smoke, budget). Gate: clippy -D warnings clean, 7 unit tests, headless
+smoke 8/8 PASS.
+Missing: every page body (mixer, EQ, presets, devices, mic, headset, compare, ear test, settings, log); sidebar status
+is event-driven only; no portal file filters; no CI hook; pointer interactions not exercised by tests.
+Numbers (dist, 1040x700, 30 s idle, loaded machine): binary 11.2 MB, RSS 21.1 MB, PSS 16.6 MB, Private_Dirty 8.8 MB,
+6 threads, CPU idle 0.000 %, 0 idle context switches, first commit 1.3 s (load avg ~40; 159 ms unloaded earlier).
