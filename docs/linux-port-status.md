@@ -702,3 +702,13 @@ Not run: `cargo test --workspace` in debug fails to build the root crate's Windo
 **BLOCKED:** `actionlint .github/workflows/linux.yml` (tool not installed, no sudo), and the workflow has never run on GitHub; needs the user's approval to push, or a machine with actionlint.
 
 **Later packages must know:** when you add packaging/, linux_client or the PKGBUILD, the matching CI stage turns on by itself; keep `--locked` working by asking the integrator to regenerate Cargo.lock.
+
+## 2026-12-20 WP19 merged (golden policy fixtures)
+
+Landed: `app/scripts/export-fixtures.ts` (exporter and `--check`), `app/src/policy.ts` and `app/src/App.tsx` owns/guard changes, and 48 fixture files in `linux/freeseriesd/tests/fixtures/policy` (scale 0.1, seed 20261219). Gate: npm ci, `npm run check`, `npm run build`, exporter `--check`, cargo build, test and clippy for the freeseriesd crate, and the Windows guard (§5.3) all pass. No Rust sources were touched, so no daemon measurement was taken.
+
+Deviations and what later work must know:
+- `placement/mixer.json` is not exported (the Mixer is UI-only). WP22 must drop or replace the pre-work test `mixer_matches_ts`.
+- Counts now live in one top-level `manifest.json` (`files[name].cases`, plus a `notes` array). Scale-0.1 counts are about a tenth of the pre-work's, so WP20, WP21, WP22 and WP25 must not assert pre-work counts such as mcp-agent fuzz n >= 3000. `--scale 1` reproduces the pre-work.
+- `math.txt` is not ported. WP21 and WP25 should read `plan/jsmath.json` for fdlibm.rs.
+- TODO (WP18/integrator, `app/package.json`): append `&& node --no-warnings scripts/export-fixtures.ts --check` to the `check` script. Until then CI does not catch stale fixtures or a broken owns guard.
