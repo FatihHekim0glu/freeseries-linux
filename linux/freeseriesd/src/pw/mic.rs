@@ -32,7 +32,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use freeseries::engine::{DeviceInfo, DeviceRole};
@@ -50,7 +50,7 @@ use super::metadata::{Change, Which};
 use super::props;
 use super::registry::{Entry, ID_PREFIX, Kind, Node, Shared, Snapshot, lock};
 use super::{Event, Pw};
-use crate::daemon::{Daemon, ExitReason, ExitStage};
+use crate::daemon::{Daemon, ExitReason, ExitStage, Waker};
 use crate::paths::Instance;
 
 /// RNNoise's state type, named through `Denoiser`: the daemon does not depend on nnnoiseless itself.
@@ -67,6 +67,9 @@ pub const RETRY: Duration = Duration::from_secs(2);
 pub const METER_LEASE: Duration = Duration::from_secs(3);
 /// After a node or port appears while the mic waits for its source, the open is tried this soon.
 const POKE: Duration = Duration::from_millis(50);
+
+/// What the UI shows when RNNoise is asked for but the graph does not run at 48 kHz (§6.6).
+pub const NEEDS_48K: &str = "Noise reduction needs 48 kHz";
 
 /// The text the UI shows for a source that is not there. The Windows HRESULT matching at lib.rs:362
 /// is replaced by `MicError::NotPresent`.
@@ -102,6 +105,8 @@ pub struct Stats {
     pub rate: AtomicU32,
     /// MXCSR as seen inside `process` on the first cycle (FTZ and DAZ, plan §6.1).
     pub mxcsr: AtomicU32,
+    /// The data thread has asked the main loop to reopen at the rate it saw (once per session).
+    pub signalled: AtomicBool,
 }
 
 /// The voice filter's real-time state.
@@ -110,6 +115,8 @@ struct VoiceDsp {
     settings: Arc<Settings>,
     rate: u32,
     stats: Arc<Stats>,
+    /// One eventfd write to the main loop (no allocation, no lock).
+    waker: Arc<Waker>,
 }
 
 impl Dsp for VoiceDsp {
@@ -126,14 +133,15 @@ impl Dsp for VoiceDsp {
         }
         let out = ports.output(0);
         if pos.clock.rate.denom != self.rate {
-            // The graph rate changed under us: the main loop reopens at the new one. Until then the
-            // voice passes straight through.
+            // The graph rate changed under us: ask the main loop (once) to reopen at the new one. Until
+            // then the output is silent: the gain, EQ and limiter are built for the old rate, and a raw
+            // pass-through would leak the unprocessed voice.
             s.rate_mismatch.fetch_add(1, Relaxed);
+            if !s.signalled.swap(true, Relaxed) {
+                self.waker.wake();
+            }
             if let Some(out) = out {
-                match input {
-                    Some(i) => out.copy_from_slice(i),
-                    None => out.fill(0.0),
-                }
+                out.fill(0.0);
             }
             return;
         }
@@ -145,7 +153,11 @@ impl Dsp for VoiceDsp {
                 let mut at = 0;
                 while at < n as usize {
                     let c = (n as usize - at).min(scratch.len());
-                    self.voice.process(&self.settings, input.map(|i| &i[at..at + c]), &mut scratch[..c]);
+                    self.voice.process(
+                        &self.settings,
+                        input.map(|i| &i[at..at + c]),
+                        &mut scratch[..c],
+                    );
                     at += c;
                 }
             }
@@ -173,6 +185,8 @@ struct Session {
     passive: bool,
     warmed: bool,
     has_denoiser: bool,
+    /// The filter has been PAUSED or STREAMING: an UNCONNECTED after that is a loss.
+    up: bool,
     stats: Arc<Stats>,
     /// Bumped by every session: a sync from an older one does nothing.
     id: u64,
@@ -223,7 +237,9 @@ pub struct MicPath {
     /// While set and in the future, a meter user keeps the voice active.
     meter_until: Cell<Option<Instant>>,
     /// The voice filter reported an error (set from its state callback, handled on the timer).
-    failed: Cell<bool>,
+    /// `(session, why)` of a filter failure to handle on the next timer tick.
+    failed: RefCell<Option<(u64, String)>>,
+    waker: Arc<Waker>,
     timer: RefCell<Option<pw::loop_::TimerSource<'static>>>,
     /// Sync seqs waiting to remake a session's links: (seq, session id).
     syncs: RefCell<Vec<(pw::spa::utils::result::AsyncSeq, u64)>>,
@@ -266,7 +282,10 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
 /// The first output port of a node, by the node-local `port.id` (the global id breaks ties): the
 /// capture port of channel 0, which is Windows' `f[0]`. Monitor ports count (see the module doc).
 pub fn first_out_port(g: &Snapshot, node: u32) -> Option<String> {
-    g.ports_of(node).filter(|p| p.out).min_by_key(|p| (p.local_id.unwrap_or(u32::MAX), p.id)).map(|p| p.name.clone())
+    g.ports_of(node)
+        .filter(|p| p.out)
+        .min_by_key(|p| (p.local_id.unwrap_or(u32::MAX), p.id))
+        .map(|p| p.name.clone())
 }
 
 /// The first two playback ports of a sink, by `port.id`: where "hear yourself" plays (FL and FR, or
@@ -282,10 +301,22 @@ pub fn first_playback_ports(g: &Snapshot, node: u32) -> Vec<String> {
 pub fn mics_in(g: &Snapshot) -> Vec<DeviceInfo> {
     g.nodes
         .values()
-        .filter(|n| matches!(n.media_class.as_deref(), Some("Audio/Source" | "Audio/Source/Virtual")) && !n.name.is_empty() && !Snapshot::is_freeseries(n))
+        .filter(|n| {
+            matches!(
+                n.media_class.as_deref(),
+                Some("Audio/Source" | "Audio/Source/Virtual")
+            ) && !n.name.is_empty()
+                && !Snapshot::is_freeseries(n)
+        })
         .filter_map(|n| {
             let channels = g.ports_of(n.id).filter(|p| p.out).count();
-            (channels > 0).then(|| DeviceInfo { id: format!("{ID_PREFIX}{}", n.name), name: n.label().to_string(), channels: channels.min(u16::MAX as usize) as u16, sample_rate: g.rate(), ..Default::default() })
+            (channels > 0).then(|| DeviceInfo {
+                id: format!("{ID_PREFIX}{}", n.name),
+                name: n.label().to_string(),
+                channels: channels.min(u16::MAX as usize) as u16,
+                sample_rate: g.rate(),
+                ..Default::default()
+            })
         })
         .collect()
 }
@@ -293,7 +324,14 @@ pub fn mics_in(g: &Snapshot) -> Vec<DeviceInfo> {
 /// `freeseries.mic` as `list_mics` shows it (`role: "mic"`, which the UI's `isCable` hides), if it exists.
 pub fn own_mic_in(g: &Snapshot, instance: Instance) -> Option<DeviceInfo> {
     let n = g.node_by_name(&instance.node_name("mic"))?;
-    Some(DeviceInfo { id: format!("{ID_PREFIX}{}", n.name), name: n.label().to_string(), channels: 1, sample_rate: g.rate(), role: Some(DeviceRole::Mic), ..Default::default() })
+    Some(DeviceInfo {
+        id: format!("{ID_PREFIX}{}", n.name),
+        name: n.label().to_string(),
+        channels: 1,
+        sample_rate: g.rate(),
+        role: Some(DeviceRole::Mic),
+        ..Default::default()
+    })
 }
 
 /// Does this Props state need putting back to unity? Mute never does.
@@ -303,35 +341,60 @@ pub fn needs_unity(s: &props::State) -> bool {
 
 /// The Props pod that sets volume and channelVolumes of the mono mic to 1.0.
 fn unity_pod() -> Result<Vec<u8>, String> {
-    let list = vec![Property::new(libspa_sys::SPA_PROP_volume, Value::Float(1.0)), Property::new(libspa_sys::SPA_PROP_channelVolumes, Value::ValueArray(ValueArray::Float(vec![1.0])))];
-    let object = Value::Object(Object { type_: libspa_sys::SPA_TYPE_OBJECT_Props, id: libspa_sys::SPA_PARAM_Props, properties: list });
-    PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &object).map(|(c, _)| c.into_inner()).map_err(|e| format!("{e:?}"))
+    let list = vec![
+        Property::new(libspa_sys::SPA_PROP_volume, Value::Float(1.0)),
+        Property::new(
+            libspa_sys::SPA_PROP_channelVolumes,
+            Value::ValueArray(ValueArray::Float(vec![1.0])),
+        ),
+    ];
+    let object = Value::Object(Object {
+        type_: libspa_sys::SPA_TYPE_OBJECT_Props,
+        id: libspa_sys::SPA_PARAM_Props,
+        properties: list,
+    });
+    PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &object)
+        .map(|(c, _)| c.into_inner())
+        .map_err(|e| format!("{e:?}"))
 }
 
 impl MicPath {
     /// Creates the mic path and subscribes it to the graph. It opens nothing.
     pub fn new(pw: &Pw, links: Rc<Links>, instance: Instance) -> Rc<MicPath> {
-        let mic = Rc::new_cyclic(|me| MicPath {
-            me: me.clone(),
-            instance,
-            core: pw.core.clone(),
-            registry: pw.registry.clone(),
-            graph: pw.graph.clone(),
-            links,
-            lp: pw.lp,
-            settings: Arc::new(Settings::default()),
-            inner: RefCell::default(),
-            retry_at: Cell::new(None),
-            meter_until: Cell::new(None),
-            failed: Cell::new(false),
-            timer: RefCell::new(None),
-            syncs: RefCell::default(),
-            props_state: Cell::new(props::State::default()),
-            said_hold: Cell::new(false),
-            attempts: Cell::new(0),
-            rate_hint: Cell::new(None),
-            _core_listener: RefCell::new(None),
+        let mic = Rc::new_cyclic(|me: &Weak<MicPath>| {
+            let signal_weak = me.clone();
+            MicPath {
+                me: me.clone(),
+                instance,
+                core: pw.core.clone(),
+                registry: pw.registry.clone(),
+                graph: pw.graph.clone(),
+                links,
+                lp: pw.lp,
+                settings: Arc::new(Settings::default()),
+                inner: RefCell::default(),
+                retry_at: Cell::new(None),
+                meter_until: Cell::new(None),
+                failed: RefCell::new(None),
+                waker: Arc::new(Waker::new(
+                    pw.lp,
+                    Box::new(move || {
+                        if let Some(mic) = signal_weak.upgrade() {
+                            mic.check_rate();
+                        }
+                    }),
+                )),
+                timer: RefCell::new(None),
+                syncs: RefCell::default(),
+                props_state: Cell::new(props::State::default()),
+                said_hold: Cell::new(false),
+                attempts: Cell::new(0),
+                rate_hint: Cell::new(None),
+                _core_listener: RefCell::new(None),
+            }
         });
+        // The daemon starts the mic at strength 0: no RNNoise state or warm-up until the UI says so.
+        mic.settings.set_strength(0.0);
         let weak = mic.me.clone();
         let listener = pw
             .core
@@ -369,7 +432,11 @@ impl MicPath {
 
     /// The data thread's counters of the live session.
     pub fn stats(&self) -> Option<Arc<Stats>> {
-        self.inner.borrow().session.as_ref().map(|s| s.stats.clone())
+        self.inner
+            .borrow()
+            .session
+            .as_ref()
+            .map(|s| s.stats.clone())
     }
 
     /// `(running, error)` for `mic_snapshot`: a live session, and what went wrong last.
@@ -387,21 +454,38 @@ impl MicPath {
 
     /// Does the voice filter run its own `node.passive=false` now?
     pub fn is_active(&self) -> bool {
-        self.inner.borrow().session.as_ref().is_some_and(|s| !s.passive)
+        self.inner
+            .borrow()
+            .session
+            .as_ref()
+            .is_some_and(|s| !s.passive)
     }
 
     /// The graph node id of the voice filter, once it has one.
     pub fn voice_node_id(&self) -> Option<u32> {
-        self.inner.borrow().session.as_ref().map(|s| s.filter.node_id()).filter(|id| *id != u32::MAX)
+        self.inner
+            .borrow()
+            .session
+            .as_ref()
+            .map(|s| s.filter.node_id())
+            .filter(|id| *id != u32::MAX)
     }
 
     /// `(links made, links negotiated, links wanted)`, if a session exists.
     pub fn link_summary(&self) -> Option<(usize, usize, usize)> {
-        self.inner.borrow().session.as_ref().and_then(|s| s.links.as_ref().map(|l| l.summary()))
+        self.inner
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(|s| s.links.as_ref().map(|l| l.summary()))
     }
 
     pub fn has_denoiser(&self) -> bool {
-        self.inner.borrow().session.as_ref().is_some_and(|s| s.has_denoiser)
+        self.inner
+            .borrow()
+            .session
+            .as_ref()
+            .is_some_and(|s| s.has_denoiser)
     }
 
     pub fn mics(&self) -> Vec<DeviceInfo> {
@@ -485,7 +569,9 @@ impl MicPath {
     /// Whether the voice must be scheduled without a consumer: "hear yourself", the analyser, a meter.
     fn wants_active(&self) -> bool {
         let i = self.inner.borrow();
-        i.analysing || i.route.as_ref().is_some_and(|r| r.monitor.is_some()) || self.meter_until.get().is_some_and(|t| t > Instant::now())
+        i.analysing
+            || i.route.as_ref().is_some_and(|r| r.monitor.is_some())
+            || self.meter_until.get().is_some_and(|t| t > Instant::now())
     }
 
     /// Makes the filter's passivity match `wants_active`, relinking when it changes (pre-work C2).
@@ -515,7 +601,9 @@ impl MicPath {
     fn synced(&self, seq: pw::spa::utils::result::AsyncSeq) {
         let id = {
             let mut s = self.syncs.borrow_mut();
-            let Some(i) = s.iter().position(|(q, _)| *q == seq) else { return };
+            let Some(i) = s.iter().position(|(q, _)| *q == seq) else {
+                return;
+            };
             s.remove(i).1
         };
         self.remake_links(id);
@@ -524,7 +612,9 @@ impl MicPath {
     /// Makes the session's links again, if it is still the session `id`.
     fn remake_links(&self, id: u64) {
         let mut i = self.inner.borrow_mut();
-        let Some(s) = i.session.as_mut().filter(|s| s.id == id) else { return };
+        let Some(s) = i.session.as_mut().filter(|s| s.id == id) else {
+            return;
+        };
         if s.links.is_none() {
             s.make_links(&self.links);
         }
@@ -566,7 +656,10 @@ impl MicPath {
                 let text = e.to_string();
                 let mut i = self.inner.borrow_mut();
                 if i.error.as_ref() != Some(&text) {
-                    log::warn!("mic: {text} (tried again every {} s, said once)", RETRY.as_secs());
+                    log::warn!(
+                        "mic: {text} (tried again every {} s, said once)",
+                        RETRY.as_secs()
+                    );
                 }
                 i.error = Some(text);
                 drop(i);
@@ -577,11 +670,17 @@ impl MicPath {
     }
 
     fn open(&self) -> Result<(), MicError> {
-        let Some(route) = self.inner.borrow().route.clone() else { return Ok(()) };
+        let Some(route) = self.inner.borrow().route.clone() else {
+            return Ok(());
+        };
         if self.inner.borrow().session.is_some() {
             return Ok(());
         }
-        let name = |id: &str| id.strip_prefix(ID_PREFIX).map(str::to_string).ok_or_else(|| MicError::Other(format!("not a device id: {id}")));
+        let name = |id: &str| {
+            id.strip_prefix(ID_PREFIX)
+                .map(str::to_string)
+                .ok_or_else(|| MicError::Other(format!("not a device id: {id}")))
+        };
         let source = name(&route.from)?;
         let (source_id, first, rate, mic_name, monitor_wants) = {
             let g = lock(&self.graph);
@@ -591,11 +690,21 @@ impl MicPath {
                 None => Vec::new(),
                 Some(m) => {
                     let m = name(m)?;
-                    let ports = g.node_by_name(&m).map(|n| first_playback_ports(&g, n.id)).filter(|p| !p.is_empty()).unwrap_or_else(|| vec!["playback_FL".into(), "playback_FR".into()]);
+                    let ports = g
+                        .node_by_name(&m)
+                        .map(|n| first_playback_ports(&g, n.id))
+                        .filter(|p| !p.is_empty())
+                        .unwrap_or_else(|| vec!["playback_FL".into(), "playback_FR".into()]);
                     ports.into_iter().map(|p| (m.clone(), p)).collect()
                 }
             };
-            (n.id, first, self.rate_hint.take().unwrap_or_else(|| g.rate()), self.instance.node_name("mic"), monitor_wants)
+            (
+                n.id,
+                first,
+                self.rate_hint.take().unwrap_or_else(|| g.rate()),
+                self.instance.node_name("mic"),
+                monitor_wants,
+            )
         };
         let voice_name = self.instance.node_name("voice");
         let want_denoiser = self.settings.strength() > 0.0 && rate == RNNOISE_RATE;
@@ -619,8 +728,25 @@ impl MicPath {
             "node.passive" => if passive { "true" } else { "false" },
             "freeseries.role" => "voice",
         };
-        let ports = [PortSpec { dir: Dir::In, name: "in_MONO", channel: "MONO" }, PortSpec { dir: Dir::Out, name: "out_MONO", channel: "MONO" }];
-        let dsp = VoiceDsp { voice, settings: self.settings.clone(), rate, stats: stats.clone() };
+        let ports = [
+            PortSpec {
+                dir: Dir::In,
+                name: "in_MONO",
+                channel: "MONO",
+            },
+            PortSpec {
+                dir: Dir::Out,
+                name: "out_MONO",
+                channel: "MONO",
+            },
+        ];
+        let dsp = VoiceDsp {
+            voice,
+            settings: self.settings.clone(),
+            rate,
+            stats: stats.clone(),
+            waker: self.waker.clone(),
+        };
         let filter = Filter::new(
             &self.core,
             &voice_name,
@@ -634,16 +760,46 @@ impl MicPath {
             })),
         )
         .map_err(MicError::Other)?;
-        let mut wants = vec![Want::on_nodes(End::Name(source), &first, End::Id(u32::MAX), "in_MONO"), Want::on_nodes(End::Id(u32::MAX), "out_MONO", End::Name(mic_name), "input_MONO")];
+        let mut wants = vec![
+            Want::on_nodes(End::Name(source), &first, End::Id(u32::MAX), "in_MONO"),
+            Want::on_nodes(
+                End::Id(u32::MAX),
+                "out_MONO",
+                End::Name(mic_name),
+                "input_MONO",
+            ),
+        ];
         for (sink, port) in monitor_wants {
-            wants.push(Want::on_nodes(End::Id(u32::MAX), "out_MONO", End::Name(sink), &port));
+            wants.push(Want::on_nodes(
+                End::Id(u32::MAX),
+                "out_MONO",
+                End::Name(sink),
+                &port,
+            ));
         }
         let warmed = false;
-        self.inner.borrow_mut().session = Some(Session { filter, links: None, wants, source_id, rate, passive, warmed, has_denoiser, stats, id: session_id });
+        self.inner.borrow_mut().session = Some(Session {
+            filter,
+            links: None,
+            wants,
+            source_id,
+            rate,
+            passive,
+            warmed,
+            has_denoiser,
+            up: false,
+            stats,
+            id: session_id,
+        });
         if has_denoiser {
             self.warm();
         }
-        log::info!("mic: voice open from {} ({} Hz, {})", route.from, rate, if passive { "passive" } else { "active" });
+        log::info!(
+            "mic: voice open from {} ({} Hz, {})",
+            route.from,
+            rate,
+            if passive { "passive" } else { "active" }
+        );
         Ok(())
     }
 
@@ -692,7 +848,9 @@ impl MicPath {
         let mut slot: Option<Denoiser> = None;
         {
             let mut i = self.inner.borrow_mut();
-            let Some(s) = i.session.as_mut().filter(|s| s.has_denoiser) else { return };
+            let Some(s) = i.session.as_mut().filter(|s| s.has_denoiser) else {
+                return;
+            };
             if s.filter.invoke(|d| d.voice.swap_denoiser(&mut slot)) {
                 s.has_denoiser = false;
             }
@@ -707,15 +865,25 @@ impl MicPath {
         match state {
             State::Error => {
                 log::warn!("mic: the voice filter failed: {err}");
-                self.failed.set(true);
-                self.retry_at.set(Some(Instant::now()));
-                self.rearm();
+                self.filter_lost(session, format!("the voice filter failed: {err}"));
+            }
+            State::Unconnected => {
+                let up = self
+                    .inner
+                    .try_borrow()
+                    .is_ok_and(|i| i.session.as_ref().is_some_and(|s| s.id == session && s.up));
+                if up {
+                    self.filter_lost(session, "the voice filter was disconnected".to_string());
+                }
             }
             State::Paused | State::Streaming => {
                 // The node id is known now: make the links (once).
                 if let Ok(mut i) = self.inner.try_borrow_mut()
                     && let Some(s) = i.session.as_mut().filter(|s| s.id == session)
-                    && s.links.is_none()
+                    && {
+                        s.up = true;
+                        s.links.is_none()
+                    }
                     && !self.syncs.borrow().iter().any(|(_, id)| *id == session)
                 {
                     s.make_links(&self.links);
@@ -725,8 +893,16 @@ impl MicPath {
         }
     }
 
+    /// The filter failed or was disconnected (inside its own callback: handled on the next tick).
+    fn filter_lost(&self, session: u64, why: String) {
+        *self.failed.borrow_mut() = Some((session, why));
+        self.retry_at.set(Some(Instant::now()));
+        self.rearm();
+    }
+
     /// The source went away, or the filter failed: the session ends and the open is tried again.
-    fn on_lost(&self, why: &str) {
+    /// `error` is what `mic_snapshot` tells the user.
+    fn on_lost(&self, why: &str, error: &str) {
         let had = self.inner.borrow().session.is_some();
         self.close();
         let mut i = self.inner.borrow_mut();
@@ -734,9 +910,12 @@ impl MicPath {
             return;
         }
         if had {
-            log::warn!("mic: {why}: the path is closed and tried again every {} s", RETRY.as_secs());
+            log::warn!(
+                "mic: {why}: the path is closed and tried again every {} s",
+                RETRY.as_secs()
+            );
         }
-        i.error = Some(NOT_PRESENT.to_string());
+        i.error = Some(error.to_string());
         drop(i);
         self.retry_at.set(Some(Instant::now() + RETRY));
         self.rearm();
@@ -749,17 +928,36 @@ impl MicPath {
                     let i = self.inner.borrow();
                     i.session.as_ref().is_some_and(|s| s.source_id == n.id)
                 };
+                let own = {
+                    let i = self.inner.borrow();
+                    i.session
+                        .as_ref()
+                        .is_some_and(|s| s.filter.node_id() == n.id)
+                };
                 if lost {
-                    self.on_lost(&format!("the source {} is gone", n.name));
+                    self.on_lost(&format!("the source {} is gone", n.name), NOT_PRESENT);
+                } else if own {
+                    self.on_lost(
+                        "the voice filter's node was destroyed",
+                        "the voice filter was removed",
+                    );
                 }
                 self.unwatch_own_node(n.id);
             }
-            Event::Added { kind: Kind::Node, id } => {
+            Event::Added {
+                kind: Kind::Node,
+                id,
+            } => {
                 self.watch_if_own(*id);
                 self.poke();
             }
-            Event::Added { kind: Kind::Port, .. } => self.poke(),
-            Event::Metadata { which: Which::Settings, change: Change::Rate } => self.check_rate(),
+            Event::Added {
+                kind: Kind::Port, ..
+            } => self.poke(),
+            Event::Metadata {
+                which: Which::Settings,
+                change: Change::Rate,
+            } => self.check_rate(),
             _ => {}
         }
     }
@@ -775,41 +973,71 @@ impl MicPath {
         }
     }
 
-    /// The graph rate may have changed (the settings metadata said so, or the data thread saw it): a
-    /// session at another rate reopens (RNNoise needs 48 kHz, §6.6). What the data thread actually
-    /// runs at counts more than what the metadata says: a forced rate the server cannot honour must not
-    /// leave the voice bypassed.
+    /// The data thread saw another graph rate than the session was opened at (it signals once through
+    /// the `Waker`; `mic_snapshot` checks too): the session reopens at that rate, because RNNoise needs
+    /// 48 kHz (§6.6). Only what the data thread actually runs at counts. The settings metadata is not
+    /// consulted: before the first cycle at the new rate it still holds the old one, and a forced rate
+    /// the server cannot honour must not leave the voice bypassed.
     fn check_rate(&self) {
         let (session_rate, observed) = {
             let i = self.inner.borrow();
             let Some(s) = i.session.as_ref() else { return };
             (s.rate, s.stats.rate.load(Relaxed))
         };
-        let rate = wanted_rate(observed, lock(&self.graph).rate());
-        if rate != session_rate {
-            log::info!("mic: the graph rate is {rate} Hz, the voice ran at {session_rate} Hz: reopening");
-            self.rate_hint.set(Some(rate));
-            self.close();
-            self.retry_at.set(Some(Instant::now()));
-            self.rearm();
-        }
+        let Some(rate) = rate_change(session_rate, observed) else {
+            return;
+        };
+        log::info!(
+            "mic: the graph rate is {rate} Hz, the voice ran at {session_rate} Hz: reopening"
+        );
+        self.rate_hint.set(Some(rate));
+        self.close();
+        self.retry_at.set(Some(Instant::now()));
+        self.rearm();
+    }
+
+    /// For `mic_snapshot`: a note when the voice runs but noise reduction cannot (not 48 kHz).
+    pub fn notice(&self) -> Option<&'static str> {
+        let i = self.inner.borrow();
+        let s = i.session.as_ref()?;
+        (s.rate != RNNOISE_RATE && self.settings.strength() > 0.0).then_some(NEEDS_48K)
     }
 
     // ---- hold at unity -------------------------------------------------------------------------------
 
     fn watch_own_node(&self) {
-        let id = lock(&self.graph).node_by_name(&self.instance.node_name("mic")).map(|n| n.id);
+        let id = lock(&self.graph)
+            .node_by_name(&self.instance.node_name("mic"))
+            .map(|n| n.id);
         if let Some(id) = id {
             self.watch_if_own(id);
         }
     }
 
     fn watch_if_own(&self, id: u32) {
-        let is_ours = lock(&self.graph).nodes.get(&id).is_some_and(|n: &Node| n.name == self.instance.node_name("mic"));
-        if !is_ours || self.inner.borrow().mic_node.as_ref().is_some_and(|m| m.id == id) {
+        let is_ours = lock(&self.graph)
+            .nodes
+            .get(&id)
+            .is_some_and(|n: &Node| n.name == self.instance.node_name("mic"));
+        if !is_ours
+            || self
+                .inner
+                .borrow()
+                .mic_node
+                .as_ref()
+                .is_some_and(|m| m.id == id)
+        {
             return;
         }
-        let global = pw::registry::GlobalObject { id, permissions: pw::permissions::PermissionFlags::R | pw::permissions::PermissionFlags::W | pw::permissions::PermissionFlags::X, type_: pw::types::ObjectType::Node, version: 3, props: None::<&pw::spa::utils::dict::DictRef> };
+        let global = pw::registry::GlobalObject {
+            id,
+            permissions: pw::permissions::PermissionFlags::R
+                | pw::permissions::PermissionFlags::W
+                | pw::permissions::PermissionFlags::X,
+            type_: pw::types::ObjectType::Node,
+            version: 3,
+            props: None::<&pw::spa::utils::dict::DictRef>,
+        };
         let proxy: pw::node::Node = match self.registry.bind(&global) {
             Ok(p) => p,
             Err(e) => return log::warn!("mic: cannot watch freeseries.mic: {e}"),
@@ -822,14 +1050,20 @@ impl MicPath {
                 if pid != ParamType::Props {
                     return;
                 }
-                let Some(update) = pod.and_then(|p| props::parse(p.as_bytes())) else { return };
+                let Some(update) = pod.and_then(|p| props::parse(p.as_bytes())) else {
+                    return;
+                };
                 if let Some(mic) = weak.upgrade() {
                     mic.on_mic_props(update);
                 }
             })
             .register();
         proxy.subscribe_params(&[ParamType::Props]);
-        self.inner.borrow_mut().mic_node = Some(MicNode { id, proxy, _listener: listener });
+        self.inner.borrow_mut().mic_node = Some(MicNode {
+            id,
+            proxy,
+            _listener: listener,
+        });
     }
 
     fn unwatch_own_node(&self, id: u32) {
@@ -849,12 +1083,19 @@ impl MicPath {
             return;
         }
         let Ok(bytes) = unity_pod() else { return };
-        let Some(pod) = libspa::pod::Pod::from_bytes(&bytes) else { return };
-        let Ok(i) = self.inner.try_borrow() else { return };
+        let Some(pod) = libspa::pod::Pod::from_bytes(&bytes) else {
+            return;
+        };
+        let Ok(i) = self.inner.try_borrow() else {
+            return;
+        };
         if let Some(m) = i.mic_node.as_ref() {
             m.proxy.set_param(ParamType::Props, 0, pod);
             if !self.said_hold.replace(true) {
-                log::info!("mic: something lowered FreeSeries Mic's volume to {:.2}: held at 100 % (mute is left alone)", s.volume * s.channel_volume);
+                log::info!(
+                    "mic: something lowered FreeSeries Mic's volume to {:.2}: held at 100 % (mute is left alone)",
+                    s.volume * s.channel_volume
+                );
             }
         }
     }
@@ -881,13 +1122,27 @@ impl MicPath {
                 }
             })
         });
-        let _ = t.update_timer(Some(due.saturating_duration_since(now).max(Duration::from_millis(1))), None);
+        let _ = t.update_timer(
+            Some(
+                due.saturating_duration_since(now)
+                    .max(Duration::from_millis(1)),
+            ),
+            None,
+        );
     }
 
     fn on_timer(&self) {
         let now = Instant::now();
-        if self.failed.replace(false) {
-            self.on_lost("the voice filter failed");
+        let failed = self.failed.borrow_mut().take();
+        if let Some((session, why)) = failed
+            && self
+                .inner
+                .borrow()
+                .session
+                .as_ref()
+                .is_some_and(|s| s.id == session)
+        {
+            self.on_lost(&why, &why);
         }
         if self.retry_at.get().is_some_and(|t| t <= now) {
             self.retry_at.set(None);
@@ -901,15 +1156,26 @@ impl MicPath {
     }
 }
 
-/// The rate a session should run at: the one the data thread saw, else the one the graph is said to run at.
-pub fn wanted_rate(observed: u32, said: u32) -> u32 {
-    if observed != 0 { observed } else { said }
+/// The rate to reopen at, when the data thread runs at another one than the session was opened at.
+pub fn rate_change(session: u32, observed: u32) -> Option<u32> {
+    (observed != 0 && observed != session).then_some(observed)
 }
 
 /// A want of the voice session with its filter's node id in place of the placeholder.
 fn bind_voice(w: &Want, id: u32) -> Want {
-    let fix = |e: &End| if *e == End::Id(u32::MAX) { End::Id(id) } else { e.clone() };
-    Want { out_node: fix(&w.out_node), out_port: w.out_port.clone(), in_node: fix(&w.in_node), in_port: w.in_port.clone() }
+    let fix = |e: &End| {
+        if *e == End::Id(u32::MAX) {
+            End::Id(id)
+        } else {
+            e.clone()
+        }
+    };
+    Want {
+        out_node: fix(&w.out_node),
+        out_port: w.out_port.clone(),
+        in_node: fix(&w.in_node),
+        in_port: w.in_port.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -922,12 +1188,27 @@ mod tests {
         g.add(Kind::Node, id, p.into_iter());
     }
 
-    fn port(g: &mut Snapshot, id: u32, node: u32, name: &str, out: bool, monitor: bool, local: u32) {
+    fn port(
+        g: &mut Snapshot,
+        id: u32,
+        node: u32,
+        name: &str,
+        out: bool,
+        monitor: bool,
+        local: u32,
+    ) {
         let (n, l) = (node.to_string(), local.to_string());
         g.add(
             Kind::Port,
             id,
-            [("node.id", n.as_str()), ("port.name", name), ("port.direction", if out { "out" } else { "in" }), ("port.monitor", if monitor { "true" } else { "false" }), ("port.id", l.as_str())].into_iter(),
+            [
+                ("node.id", n.as_str()),
+                ("port.name", name),
+                ("port.direction", if out { "out" } else { "in" }),
+                ("port.monitor", if monitor { "true" } else { "false" }),
+                ("port.id", l.as_str()),
+            ]
+            .into_iter(),
         );
     }
 
@@ -958,12 +1239,24 @@ mod tests {
     #[test]
     fn mics_lists_sources_but_not_ours_and_ids_follow_the_node_name() {
         let mut g = Snapshot::new("freeseries");
-        node(&mut g, 1, "alsa_input.usb-Arctis", "Audio/Source", &[("node.description", "Arctis Mic")]);
+        node(
+            &mut g,
+            1,
+            "alsa_input.usb-Arctis",
+            "Audio/Source",
+            &[("node.description", "Arctis Mic")],
+        );
         port(&mut g, 2, 1, "capture_FL", true, false, 0);
         port(&mut g, 3, 1, "capture_FR", true, false, 1);
         node(&mut g, 4, "test.mic", "Audio/Source/Virtual", &[]);
         port(&mut g, 5, 4, "capture_MONO", true, true, 1);
-        node(&mut g, 6, "freeseries.mic", "Audio/Source/Virtual", &[("freeseries.role", "mic")]);
+        node(
+            &mut g,
+            6,
+            "freeseries.mic",
+            "Audio/Source/Virtual",
+            &[("freeseries.role", "mic")],
+        );
         port(&mut g, 7, 6, "input_MONO", false, false, 0);
         port(&mut g, 8, 6, "capture_MONO", true, true, 1);
         node(&mut g, 9, "freeseries-dev.mic", "Audio/Source/Virtual", &[]);
@@ -972,12 +1265,27 @@ mod tests {
         port(&mut g, 11, 10, "monitor_FL", true, true, 2);
         node(&mut g, 12, "portless.mic", "Audio/Source", &[]);
         let list = mics_in(&g);
-        let ids: Vec<_> = list.iter().map(|d| (d.id.as_str(), d.name.as_str(), d.channels)).collect();
-        assert_eq!(ids, [("pw:alsa_input.usb-Arctis", "Arctis Mic", 2), ("pw:test.mic", "test.mic", 1)]);
+        let ids: Vec<_> = list
+            .iter()
+            .map(|d| (d.id.as_str(), d.name.as_str(), d.channels))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("pw:alsa_input.usb-Arctis", "Arctis Mic", 2),
+                ("pw:test.mic", "test.mic", 1)
+            ]
+        );
         assert!(list.iter().all(|d| d.role.is_none()));
         let own = own_mic_in(&g, Instance::Release).unwrap();
-        assert_eq!((own.id.as_str(), own.role, own.channels), ("pw:freeseries.mic", Some(DeviceRole::Mic), 1));
-        assert_eq!(own_mic_in(&g, Instance::Dev).unwrap().id, "pw:freeseries-dev.mic");
+        assert_eq!(
+            (own.id.as_str(), own.role, own.channels),
+            ("pw:freeseries.mic", Some(DeviceRole::Mic), 1)
+        );
+        assert_eq!(
+            own_mic_in(&g, Instance::Dev).unwrap().id,
+            "pw:freeseries-dev.mic"
+        );
         assert!(own_mic_in(&Snapshot::new("freeseries"), Instance::Release).is_none());
     }
 
@@ -985,36 +1293,66 @@ mod tests {
     fn only_a_changed_volume_is_held_and_mute_is_not_touched() {
         let mut s = props::State::default();
         assert!(!needs_unity(&s));
-        s.apply(props::Update { channel_volume: Some(0.3), ..Default::default() });
+        s.apply(props::Update {
+            channel_volume: Some(0.3),
+            ..Default::default()
+        });
         assert!(needs_unity(&s));
-        s.apply(props::Update { channel_volume: Some(1.0), ..Default::default() });
+        s.apply(props::Update {
+            channel_volume: Some(1.0),
+            ..Default::default()
+        });
         assert!(!needs_unity(&s));
-        s.apply(props::Update { mute: Some(true), ..Default::default() });
+        s.apply(props::Update {
+            mute: Some(true),
+            ..Default::default()
+        });
         assert!(!needs_unity(&s), "mute is the user's");
-        s.apply(props::Update { volume: Some(0.5), ..Default::default() });
+        s.apply(props::Update {
+            volume: Some(0.5),
+            ..Default::default()
+        });
         assert!(needs_unity(&s));
         let pod = unity_pod().unwrap();
         let u = props::parse(&pod).unwrap();
-        assert_eq!((u.volume, u.channel_volume, u.mute), (Some(1.0), Some(1.0), None));
+        assert_eq!(
+            (u.volume, u.channel_volume, u.mute),
+            (Some(1.0), Some(1.0), None)
+        );
     }
 
     #[test]
     fn the_voice_wants_get_their_node_id() {
-        let w = Want::on_nodes(End::Name("src".into()), "capture_FL", End::Id(u32::MAX), "in_MONO");
+        let w = Want::on_nodes(
+            End::Name("src".into()),
+            "capture_FL",
+            End::Id(u32::MAX),
+            "in_MONO",
+        );
         let b = bind_voice(&w, 77);
-        assert_eq!((b.out_node, b.in_node), (End::Name("src".into()), End::Id(77)));
+        assert_eq!(
+            (b.out_node, b.in_node),
+            (End::Name("src".into()), End::Id(77))
+        );
     }
 
     #[test]
-    fn what_the_data_thread_saw_beats_what_the_metadata_says() {
-        assert_eq!(wanted_rate(48_000, 44_100), 48_000, "a forced rate the server did not honour");
-        assert_eq!(wanted_rate(44_100, 48_000), 44_100);
-        assert_eq!(wanted_rate(0, 44_100), 44_100, "the voice has not run yet");
+    fn only_what_the_data_thread_saw_makes_the_voice_reopen() {
+        assert_eq!(
+            rate_change(48_000, 48_000),
+            None,
+            "a forced rate the server did not honour"
+        );
+        assert_eq!(rate_change(48_000, 44_100), Some(44_100));
+        assert_eq!(rate_change(48_000, 0), None, "the voice has not run yet");
     }
 
     #[test]
     fn errors_read_like_the_windows_ones() {
-        assert_eq!(MicError::NotPresent.to_string(), "the microphone isn't plugged in");
+        assert_eq!(
+            MicError::NotPresent.to_string(),
+            "the microphone isn't plugged in"
+        );
         assert_eq!(MicError::Other("x".into()).to_string(), "x");
     }
 }

@@ -28,11 +28,22 @@ pub fn handle(call: &Call) -> Handled {
     let r = match call.cmd {
         "list_mics" => list_mics(),
         "set_mic" => set_mic(call),
-        "set_mic_strength" => call.get::<f32>("strength").and_then(|s| mic().map(|m| m.set_strength(s))).map(|()| Value::Null),
-        "set_mic_volume" => call.get::<f32>("db").and_then(|db| mic().map(|m| m.set_volume_db(db))).map(|()| Value::Null),
+        "set_mic_strength" => call
+            .get::<f32>("strength")
+            .and_then(|s| mic().map(|m| m.set_strength(s)))
+            .map(|()| Value::Null),
+        "set_mic_volume" => call
+            .get::<f32>("db")
+            .and_then(|db| mic().map(|m| m.set_volume_db(db)))
+            .map(|()| Value::Null),
         "set_mic_eq" => set_mic_eq(call),
-        "set_mic_analysing" => call.get::<bool>("on").and_then(|on| mic().map(|m| m.set_analysing(on))).map(|()| Value::Null),
-        "mic_spectrum" => call.get::<usize>("bands").and_then(|bands| mic().map(|m| json!(m.spectrum(bands)))),
+        "set_mic_analysing" => call
+            .get::<bool>("on")
+            .and_then(|on| mic().map(|m| m.set_analysing(on)))
+            .map(|()| Value::Null),
+        "mic_spectrum" => call
+            .get::<usize>("bands")
+            .and_then(|bands| mic().map(|m| json!(m.spectrum(bands)))),
         "mic_snapshot" => mic().map(|m| snapshot(&m)),
         "mic_level" => mic().map(|m| json!(m.level())),
         "open_cable_site" => Ok(json!(DOCS_PAGE)),
@@ -59,7 +70,11 @@ fn set_mic_eq(call: &Call) -> Result<Value, String> {
     let mut preset: Preset = call.get("preset")?;
     if preset.bands.len() > eq::MAX_BANDS {
         // More bands than the audio thread has room for would allocate there.
-        log::warn!("mic EQ: {} bands, only the first {} are used", preset.bands.len(), eq::MAX_BANDS);
+        log::warn!(
+            "mic EQ: {} bands, only the first {} are used",
+            preset.bands.len(),
+            eq::MAX_BANDS
+        );
         preset.bands.truncate(eq::MAX_BANDS);
     }
     mic()?.settings().eq.set(preset);
@@ -68,7 +83,7 @@ fn set_mic_eq(call: &Call) -> Result<Value, String> {
 
 fn snapshot(m: &MicPath) -> Value {
     let (running, error) = m.snapshot();
-    json!({ "running": running, "error": error })
+    json!({ "running": running, "error": error, "notice": m.notice() })
 }
 
 #[cfg(test)]
@@ -89,10 +104,19 @@ mod tests {
 
     #[test]
     fn open_cable_site_returns_the_page_and_the_rest_needs_the_daemon() {
-        assert!(matches!(run("open_cable_site", Value::Null), Handled::Now(Ok(Value::String(s))) if s == DOCS_PAGE));
+        assert!(
+            matches!(run("open_cable_site", Value::Null), Handled::Now(Ok(Value::String(s))) if s == DOCS_PAGE)
+        );
         // Outside a running daemon there is no mic path: an error, not a panic.
-        assert!(matches!(run("mic_snapshot", Value::Null), Handled::Now(Err(e)) if e.contains("not running")));
-        assert!(matches!(run("set_mic_strength", json!({ "strength": 0.5 })), Handled::Now(Err(_))));
-        assert!(matches!(run("set_mic_strength", json!({})), Handled::Now(Err(e)) if e.contains("strength")));
+        assert!(
+            matches!(run("mic_snapshot", Value::Null), Handled::Now(Err(e)) if e.contains("not running"))
+        );
+        assert!(matches!(
+            run("set_mic_strength", json!({ "strength": 0.5 })),
+            Handled::Now(Err(_))
+        ));
+        assert!(
+            matches!(run("set_mic_strength", json!({})), Handled::Now(Err(e)) if e.contains("strength"))
+        );
     }
 }
