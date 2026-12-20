@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { About, HeadsetFeatures, HeadsetState, AppsApi, AudioApp, AutoEqApi, AutoEqEntry, Band, Device, InfoApi, Kind, LogEntry, MicSnapshot, Preset, SetupApi, StartupApi, Status } from "./api";
+import type { About, HeadsetAccess, HeadsetFeatures, HotkeyState, HeadsetState, AppsApi, AudioApp, AutoEqApi, AutoEqEntry, Band, Device, InfoApi, Kind, LogEntry, MicSnapshot, Preset, SetupApi, StartupApi, Status } from "./api";
 import EqGraph from "./EqGraph";
 import { DB_RANGE, F_MAX, F_MIN, clamp, combine, formatDb, formatHz, formatPreset, frequencies, totalGainDb } from "./eqmath";
 import { isCable, isCableInput, isVirtualDevice, shortName } from "./devices";
@@ -1130,6 +1130,8 @@ export function Settings(p: {
   problems: number;
   hotkeys: boolean;
   refusedHotkeys: string[];
+  /** Linux, daemon runs the hotkeys: the keys the desktop really bound (null until it says). Undefined: the UI binds them, Windows' keys. */
+  boundHotkeys?: HotkeyState | null;
   onHotkeys(enabled: boolean): void;
   agent: { on: boolean; url: string | null; token: string; error: string | undefined };
   onAgent(enabled: boolean): void;
@@ -1180,17 +1182,23 @@ export function Settings(p: {
           </label>
         </li>
         {[
-          ["Next sound preset", "Ctrl+Shift+F10"],
-          ["Previous sound preset", "Ctrl+Shift+F9"],
-          ["EQ on / bypass", "Ctrl+Shift+F11"],
-        ].map(([what, keys]) => (
-          <li key={keys} className={`row${p.hotkeys ? "" : " is-unused"}`}>
-            <span className="row-title">{what}</span>
-            {p.refusedHotkeys.includes(keys) && <span className="row-detail">Taken by another app</span>}
-            <kbd>{keys}</kbd>
-          </li>
-        ))}
+          ["Next sound preset", "Ctrl+Shift+F10", "next-sound"],
+          ["Previous sound preset", "Ctrl+Shift+F9", "previous-sound"],
+          ["EQ on / bypass", "Ctrl+Shift+F11", "bypass"],
+        ].map(([what, keys, id]) => {
+          // The daemon asks the desktop for these keys: show the ones it really got, not the ones it asked for.
+          const real = p.boundHotkeys === undefined ? keys : p.boundHotkeys?.bound.find((b) => b.id === id)?.trigger;
+          return (
+            <li key={keys} className={`row${p.hotkeys ? "" : " is-unused"}`}>
+              <span className="row-title">{what}</span>
+              {p.boundHotkeys === undefined ? p.refusedHotkeys.includes(keys) && <span className="row-detail">Taken by another app</span> : p.boundHotkeys && !real && <span className="row-detail">No key bound</span>}
+              {real && <kbd>{real}</kbd>}
+            </li>
+          );
+        })}
       </ul>
+
+      {p.hotkeys && p.boundHotkeys?.hint && <p className="hint hint-below">{p.boundHotkeys.hint}</p>}
 
       <h2>AI agents</h2>
       <ul className="group">
@@ -1725,11 +1733,46 @@ export function Plugins(p: {
   /** The user's choices, by "model:key". */
   headsetSettings: Record<string, number>;
   onHeadsetSetting(key: string, value: number): void;
+  /** Linux: who may drive the headset. Only `noPermission`, `readOnly` and `monitor` say anything. */
+  access?: HeadsetAccess | null;
+  /** Linux: stop Arctis Sound Manager so FreeSeries gets the headset. */
+  onTakeOver?(): Promise<void>;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [taking, setTaking] = useState(false);
+  const [takeError, setTakeError] = useState<string>();
+  const access = (
+    <>
+      {p.access === "noPermission" && (
+        <p className="notice">FreeSeries may not open the headset: the udev rule that grants access is missing. Reinstall the freeseries package, then unplug and plug the headset in again.</p>
+      )}
+      {(p.access === "readOnly" || p.access === "monitor") && (
+        <>
+          <p className="notice">Arctis Sound Manager holds the headset, so FreeSeries can only watch it: no dial, display or settings from here.</p>
+          {p.onTakeOver && (
+            <div className="actions">
+              <button
+                className="button"
+                disabled={taking}
+                onClick={() => {
+                  setTaking(true);
+                  setTakeError(undefined);
+                  p.onTakeOver!().catch((e) => setTakeError(String(e))).finally(() => setTaking(false));
+                }}
+              >
+                {taking ? "Taking over…" : "Take over"}
+              </button>
+            </div>
+          )}
+          {takeError && <p className="notice">{takeError}</p>}
+        </>
+      )}
+    </>
+  );
   if (!p.headset) {
     return (
       <div className="page">
+        {access}
         <p className="hint">Nothing FreeSeries has a plugin for is plugged in right now.</p>
       </div>
     );
@@ -1743,6 +1786,7 @@ export function Plugins(p: {
   if (open !== p.headset.model) {
     return (
       <div className="page">
+        {access}
         <p className="hint">Extras for the hardware you have plugged in. A plugin appears by itself when its device does.</p>
         <ul className="group">
           <li>
@@ -1763,6 +1807,7 @@ export function Plugins(p: {
 
   return (
     <div className="page">
+      {access}
       <div className="actions actions-tight">
         <button className="link" onClick={() => setOpen(null)}>
           All plugins
@@ -1951,6 +1996,7 @@ export function Mic(p: {
               <span className="row-title">
                 Remove background noise
                 <small>{broadcast ? "NVIDIA Broadcast already does this" : "Fans, keys and room hum, gone between words"}</small>
+                {p.status.notice && <small role="status">{p.status.notice}</small>}
               </span>
               <input
                 type="range"

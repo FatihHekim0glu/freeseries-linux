@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { transport } from "./api";
-import type { AgentApi, HeadsetApi, HeadsetFeatures, HeadsetState, AppsApi, AutoEqApi, Device, EngineApi, HotkeyApi, InfoApi, LogApi, LogEntry, MicApi, MicSnapshot, Preset, SetupApi, StartupApi, Status, TrayApi, WindowApi } from "./api";
+import type { AgentApi, HeadsetAccess, HeadsetApi, HeadsetFeatures, HeadsetState, AppsApi, AutoEqApi, Device, EngineApi, HotkeyApi, HotkeyState, InfoApi, LogApi, LogEntry, MicApi, MicSnapshot, Preset, SetupApi, StartupApi, Status, TrayApi, WindowApi } from "./api";
 import { trayMenu, trayPick } from "./tray";
 import { findVirtualDevice, isCable, isCableInput, isCableUnnamed, shortName } from "./devices";
 import { BUILTIN } from "./builtin";
@@ -8,7 +8,7 @@ import { createAgent } from "./agent";
 import { useScreen } from "./screen";
 import type { AgentHost } from "./agent";
 import { DEFAULT_CHANNEL, FLAT } from "./store";
-import type { NamedPreset, SavedMic, SavedOutput, SettingsStore } from "./store";
+import type { DaemonSettingsStore, NamedPreset, SavedMic, SavedOutput, SettingsStore } from "./store";
 import { platform } from "./platform";
 import { NO_AREAS, activeOutput, adoptOutputs, assignApp, channelsOf, chooseSetting, comparisonResult, dialBalance, editingChannelOf, editingOutput, findSound, followActive, followMic, followsNow, headsetReport, idleCorrections, isSearching, listeningOutput, matchDbOf, matchHeadphones, mergeBackups, micRoute, monitorOutput, orderedOutputs, ownedAreas, ownsAtStart, placeRound, planOf, planShape, plannedChannels as planChannels, plannedOutputs, replaceSound as replaced, resendSettings, saveCurve, savePreset, soundOf, startedComparison, stepSound, stillComparing, trayState, uiRuns, virtualId, withAdopted, withCorrection, withPreset, withRule, withSound } from "./policy";
 import type { Comparison, PolicyArea } from "./policy";
@@ -57,12 +57,21 @@ export default function App(p: {
   const [balance, setBalance] = useState(saved.balance);
   const [editingKey, setEditingKey] = useState("main");
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Linux, when the daemon runs hotkeys / the headset: what the desktop bound, and who may drive the headset.
+  const [hotkeyState, setHotkeyState] = useState<HotkeyState | null>(null);
+  const [access, setAccess] = useState<HeadsetAccess | null>(null);
   // A blind A/B on one channel: two presets in a random order, the louder one turned down to match.
   // The channel's own sound is untouched underneath, so ending the test without keeping one puts it back.
   const [comparison, setComparison] = useState<Comparison | null>(null);
   useEffect(() => void (view !== "channel" && setPickerOpen(false)), [view]);
   // Leaving the channel ends its test: a way in has a way out, and nothing keeps playing a preset nobody sees.
   useEffect(() => setComparison((c) => stillComparing(c, view, editingKey)), [view, editingKey]);
+  // In the daemon (Linux, it owns the plan) the test lives there: leaving the page ends it there too.
+  const comparisonRef = useRef(comparison);
+  comparisonRef.current = comparison;
+  useEffect(() => {
+    if (owns?.includes("plan") && comparison && !stillComparing(comparison, view, editingKey)) engine.finishComparison?.(null).catch(() => {});
+  }, [view, editingKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Which output's correction the Devices page should open with, when another page sends people there.
   const [openCorrection, setOpenCorrection] = useState<string>();
   const [refused, setRefused] = useState<string[]>([]);
@@ -93,6 +102,94 @@ export default function App(p: {
       .then((invoke) => invoke("hello", { client: "ui" }))
       .then((reply) => setOwns(ownedAreas(reply)), () => setOwns(NO_AREAS));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const daemon = (area: PolicyArea) => owns?.includes(area) ?? false;
+
+  // The daemon changed settings (the tray, an agent, ctl): they reach the state here, whole, as the daemon holds
+  // them. Until they do, the next change of such a key would send its stale value back (the patch is a shallow merge).
+  useEffect(() => {
+    const store = settings as Partial<DaemonSettingsStore>;
+    return store.onChange?.((c) => {
+      if ("source" in c) setSource(c.source ?? null);
+      if ("outputs" in c) setOutputs(c.outputs ?? []);
+      if ("running" in c) setRunning(!!c.running);
+      if ("autoSwitch" in c) setAutoSwitch(!!c.autoSwitch);
+      if ("chosen" in c) setChosenOutput(c.chosen ?? null);
+      if ("hotkeys" in c) setHotkeysOn(!!c.hotkeys);
+      if ("channels" in c && c.channels) setMixer(c.channels);
+      if ("balance" in c && c.balance !== undefined) setBalance(c.balance);
+      if ("bypass" in c) setBypass(!!c.bypass);
+      if ("loud" in c) setLoud(!!c.loud);
+      if ("library" in c && c.library) setLibrary(c.library);
+      if ("assignments" in c && c.assignments) setAssignments(c.assignments);
+      if ("dial" in c) setDialOn(!!c.dial);
+      if ("display" in c) setDisplayOn(!!c.display);
+      if ("screen" in c && c.screen) setScreen(c.screen);
+      if ("headsetSettings" in c && c.headsetSettings) setHeadsetSettings(c.headsetSettings);
+      if ("agent" in c) setAgentOn(!!c.agent);
+      if ("agentToken" in c) setAgentToken(c.agentToken ?? "");
+      if ("mic" in c && c.mic) setMicSettings(c.mic);
+    });
+  }, [settings]);
+
+  // A blind A/B the daemon holds (an agent started it, or this window did): follow it, and go to its channel when it is new.
+  const applyComparison = (c: Comparison | null) => {
+    if (c && comparisonRef.current?.channel !== c.channel) {
+      setPickerOpen(false);
+      setEditingKey(c.channel);
+      setView("channel");
+    }
+    setComparison(c);
+  };
+  useEffect(() => {
+    if (!daemon("plan") || !engine.comparison) return;
+    engine.comparison().then((c) => c && applyComparison(c), () => {});
+    const stop = engine.onComparison?.(applyComparison);
+    return () => void stop?.then((unsubscribe) => unsubscribe?.());
+  }, [engine, owns]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The window the daemon opened for `--page ear|compare`, or raised with a page.
+  useEffect(() => {
+    if (!p.info.launchPage) return;
+    const go = (page: string | null) => {
+      if (page === "ear") setView("ear");
+      else if (page === "compare") engine.comparison?.().then((c) => c && applyComparison(c), () => {});
+    };
+    p.info.launchPage().then(go, () => {});
+    const stop = p.info.onPage?.(go);
+    return () => void stop?.then((unsubscribe) => unsubscribe?.());
+  }, [p.info, engine]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The daemon runs the hotkeys / the agent endpoint: what the desktop bound, what the endpoint did.
+  useEffect(() => {
+    if (!daemon("hotkeys") || !p.hotkeys.state) return;
+    const apply = (state: HotkeyState | null) => state && (setHotkeyState(state), setRefused(state.refused ?? []));
+    p.hotkeys.state().then(apply, () => {});
+    const stop = p.hotkeys.onState?.(apply);
+    return () => void stop?.then((unsubscribe) => unsubscribe?.());
+  }, [p.hotkeys, owns]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!daemon("agent") || !p.agent.status) return;
+    const apply = (state: { url: string | null; error: string | null } | null) => state && (setAgentUrl(state.url ?? null), setAgentError(state.error ?? undefined));
+    p.agent.status().then(apply, () => {});
+    const stop = p.agent.onStatus?.(apply);
+    return () => void stop?.then((unsubscribe) => unsubscribe?.());
+  }, [p.agent, owns]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Who may drive the headset (the udev rule, Arctis Sound Manager).
+  useEffect(() => {
+    if (!p.headset.access) return;
+    p.headset.access().then(setAccess, () => {});
+    const stop = p.headset.onAccess?.(setAccess);
+    return () => void stop?.then((unsubscribe) => unsubscribe?.());
+  }, [p.headset]);
+  // The daemon says the devices changed: list again. In Stage 2 the 5 s search below is the daemon's.
+  useEffect(() => {
+    if (!daemon("plan") || !engine.onDevices) return;
+    const stop = engine.onDevices(() => {
+      engine.listOutputs().then(setDevices, () => {});
+      p.mic.listMics().then(setMics, () => {});
+    });
+    return () => void stop.then((unsubscribe) => unsubscribe?.());
+  }, [engine, p.mic, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Subscribed for the whole life of the app, so the Log page has history whenever it is opened.
   useEffect(() => {
@@ -383,6 +480,25 @@ export default function App(p: {
     return () => void stop.then((unsubscribe) => unsubscribe());
   }, [p.tray, owns]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The blind A/B when the daemon holds it: the same pages, but the test, and the sound it keeps, are the daemon's.
+  // The window shows what it first thinks (the daemon draws its own order) until the daemon's answer replaces it.
+  const startTest = (channel: string, a: NamedPreset, b: NamedPreset) => {
+    startComparison(channel, a, b);
+    if (daemon("plan")) engine.beginComparison?.({ channel, a, b }).then(setComparison, () => setComparison(null));
+  };
+  const changeTest = (change: { playing?: 0 | 1; revealed?: boolean }) => {
+    if (!comparison) return;
+    setComparison({ ...comparison, ...change });
+    if (daemon("plan")) engine.updateComparison?.(change).catch(() => {});
+  };
+  const endTest = (keep: 0 | 1 | null) => {
+    if (!daemon("plan")) return endComparison(keep);
+    // The daemon loads the kept sound into the channel; it reaches `mixer` as a settings change.
+    engine.finishComparison?.(keep).catch(() => {});
+    setComparison(null);
+    return null;
+  };
+
   // An agent's tools act on whatever the state is when they are called, through the same setters as the UI.
   const agentHost = useRef<AgentHost>(null!);
   agentHost.current = {
@@ -504,7 +620,7 @@ export default function App(p: {
           {navButton("mic", "Mic", { detail: cable ? micState : undefined, color: channelColor("mic") })}
           <span className="nav-rule" aria-hidden="true" />
           {navButton("devices", "Devices", { current: view === "devices" || view === "ear" })}
-          {features && navButton("plugins", "Plugins")}
+          {(features || access === "noPermission" || access === "readOnly" || access === "monitor") && navButton("plugins", "Plugins")}
         </nav>
         <nav className="nav-secondary" aria-label="App">
           {navButton("settings", "Settings", { current: view === "settings" || UNDER_SETTINGS.has(view) })}
@@ -560,7 +676,7 @@ export default function App(p: {
                 onDevices={toDevices}
                 device={activeId ? { name: nameOf(activeId), rule: outputs.find((o) => o.id === activeId)?.presets?.[editingChannel.key] ?? null } : null}
                 onRule={(name) => activeId && setRule(activeId, editingChannel.key, name)}
-                onCompare={(a, b) => startComparison(editingChannel.key, a, b)}
+                onCompare={(a, b) => startTest(editingChannel.key, a, b)}
               />}
               <div className="segmented" role="radiogroup" aria-label="Compare">
                 {[false, true].map((off) => (
@@ -626,9 +742,9 @@ export default function App(p: {
               revealed={comparison.revealed}
               playingAudio={audioOn}
               accent={channelColor(editingChannel.key)}
-              onPlay={(playing) => setComparison({ ...comparison, playing })}
-              onReveal={() => setComparison({ ...comparison, revealed: true })}
-              onEnd={endComparison}
+              onPlay={(playing) => changeTest({ playing })}
+              onReveal={() => changeTest({ revealed: true })}
+              onEnd={endTest}
             />
           ) : editing && editingChannel ? (
             <Equalizer
@@ -685,6 +801,8 @@ export default function App(p: {
             screen={screen}
             onScreen={setScreen}
             headsetSettings={headsetSettings}
+            access={access}
+            onTakeOver={p.headset.takeOver}
             onHeadsetSetting={(key, value) => {
               const next = chooseSetting(headsetSettings, features, key, value);
               if (!next) return;
@@ -700,6 +818,7 @@ export default function App(p: {
             problems={entries.filter((e) => e.level !== "info").length}
             hotkeys={hotkeysOn}
             refusedHotkeys={refused}
+            boundHotkeys={daemon("hotkeys") ? hotkeyState : undefined}
             onHotkeys={setHotkeysOn}
             agent={{ on: agentOn, url: agentUrl, token: agentToken, error: agentError }}
             onAgent={(on) => {
