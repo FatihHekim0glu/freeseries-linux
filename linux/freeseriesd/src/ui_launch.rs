@@ -1,4 +1,4 @@
-//! owned by WP14: Starting the UI: `systemd-run --user` as app-dev.freeseries.app@<pid>x<n>.service, the setsid fallback, the activation token. Stage 1 launches it hidden at start-up.
+//! owned by WP14 (the start-up switch, `launch_hidden_at_start`, by WP26): Starting the UI: `systemd-run --user` as app-dev.freeseries.app@<pid>x<n>.service, the setsid fallback, the activation token. Stage 1 launches it hidden at start-up; Stage 2 never does.
 //!
 //! Plan §11.4. The UI is a separate program, `/usr/bin/freeseries [--page ear|compare] [--minimized]`,
 //! started on demand: by a tray click, the "Open" entry, the `open_ui` command, an agent tool that needs a
@@ -29,11 +29,14 @@ use crate::dbus::conn::{conn, err_text};
 use crate::dbus::systemd;
 use crate::paths::Instance;
 
-/// Stage 1: the UI runs the policy, so it starts with the daemon, hidden. WP26 turns this off when the
-/// daemon owns every area (Stage 2: the UI starts on demand only). It gates ONLY the hidden launch: with
-/// no session bus or no StatusNotifierWatcher the window still opens at start (plan §11.3, the app is
-/// never invisible), whatever this says.
-pub const LAUNCH_AT_START: bool = true;
+/// Stage 1: the UI runs the policy, so it starts with the daemon, hidden. Once the daemon owns every area
+/// (`hello.owns` has all nine, plan §15: Stage 2) the UI starts on demand only, and its close button exits.
+/// This gates ONLY the hidden launch: with no session bus or no StatusNotifierWatcher the window still opens
+/// at start (plan §11.3, the app is never invisible), whatever it says. It follows `rpc::owns_all`, so
+/// flipping the last `OWNED` flag is the whole switch.
+pub fn launch_hidden_at_start() -> bool {
+    !crate::rpc::owns_all()
+}
 
 /// How long start-up waits for the tray's answer (is there a StatusNotifierWatcher?) before it launches
 /// the UI hidden anyway.
@@ -209,7 +212,7 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         launch_at_start(host);
         return Ok(());
     }
-    if !LAUNCH_AT_START {
+    if !launch_hidden_at_start() {
         // Stage 2: nothing starts hidden; only a "no watcher" verdict (tray_verdict) opens the window.
         return Ok(());
     }
@@ -244,7 +247,7 @@ fn launch_at_start(hidden: bool) {
     if with(|s| std::mem::replace(&mut s.startup_done, true)) {
         return;
     }
-    if hidden && !LAUNCH_AT_START {
+    if hidden && !launch_hidden_at_start() {
         return;
     }
     with(|s| s.startup_deadline = None);
