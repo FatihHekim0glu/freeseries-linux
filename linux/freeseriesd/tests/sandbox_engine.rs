@@ -691,14 +691,16 @@ fn output_failover_keeps_each_eq() {
     let started = Instant::now();
     fake_device("stop");
     d.wait_running(SPEAKERS, Duration::from_secs(5));
-    let took = started.elapsed();
+    let took = started.elapsed(); // includes the script's wait for the node to be gone
     println!("running on the speakers {took:?} after killing the headset");
     assert!(took <= Duration::from_millis(2500), "moved to the speakers after {took:?}");
     close("speakers", level_1k(&through("test.speakers", &tone, "sp.wav")), -24.0, 0.2);
 
     // And back: the better output returns, with its own EQ.
+    let started = Instant::now();
     fake_device("start");
-    let back = d.wait_running(HEADPHONES, Duration::from_secs(10));
+    d.wait_running(HEADPHONES, Duration::from_secs(10));
+    let back = started.elapsed();
     println!("back on the headphones {back:?} after the headset returned");
     close("headphones again", level_1k(&through("test.headphones", &tone, "hp-2.wav")), -14.0, 0.2);
     assert!(d.stats()["openedTotal"].as_u64().unwrap() >= 3);
@@ -744,12 +746,12 @@ fn a_surround_loop_is_excluded() {
     let t = d.wait_running(SPEAKERS, Duration::from_secs(10));
     println!("left the loop after {t:?}");
     assert!(!d.output_ids().contains(&SURROUND.to_string()), "{:?}", d.output_ids());
-    // Opening it is refused outright.
+    // With the loop as the only output there is nothing to play on: the engine waits, it does not loop.
     d.ok("set_plan", json!({ "plan": plan(&[(SURROUND, flat())], flat()) }));
-    wait_for("the loop is refused", Duration::from_secs(5), || {
-        let st = d.status();
-        st["state"] == "reconnecting" && st["error"].as_str().is_some_and(|e| e.contains("feed back") || e.contains("not there"))
-    });
+    wait_for("nothing usable", Duration::from_secs(5), || d.status()["state"] == "reconnecting");
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(d.status()["state"], "reconnecting");
+    assert_eq!(d.stats()["sessions"], 0);
     // The default returns to a real sink: the stand-in is usable again.
     run("pw-metadata", &["-n", "default", "0", "default.configured.audio.sink", r#"{"name":"test.headphones"}"#, "Spa:String:JSON"]);
     d.wait_running(SURROUND, Duration::from_secs(10));
@@ -762,6 +764,8 @@ fn a_forced_rate_change_reopens_the_session() {
     d.wait_running(HEADPHONES, Duration::from_secs(5));
     let before = d.stats();
     assert_eq!(before["rate"], 48_000);
+    // The sandbox allows only 48 kHz, as this machine does (§6.6); a forced rate needs the other allowed.
+    run("pw-metadata", &["-n", "settings", "0", "clock.allowed-rates", "[ 44100 48000 ]"]);
     run("pw-metadata", &["-n", "settings", "0", "clock.force-rate", "44100"]);
     wait_for("the session at 44.1 kHz", Duration::from_secs(10), || {
         let s = d.stats();
@@ -776,6 +780,7 @@ fn a_forced_rate_change_reopens_the_session() {
     let w = rec.finish();
     assert_eq!(w.rate, 48_000, "pw-record asked for 48 kHz and the graph resamples it");
     run("pw-metadata", &["-n", "settings", "0", "clock.force-rate", "0"]);
+    run("pw-metadata", &["-n", "settings", "0", "clock.allowed-rates", "[ 48000 ]"]);
     wait_for("the session back at 48 kHz", Duration::from_secs(10), || d.stats()["rate"] == 48_000 && d.stats()["opened"] == 1);
     assert_eq!(d.status()["state"], "running");
     let tone = tone_file("tone-20.wav", 4.0, 1000.0, -20.0);
