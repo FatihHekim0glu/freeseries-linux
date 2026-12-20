@@ -1205,6 +1205,7 @@ name = "freeseries-app"
 version = "0.3.0"
 dependencies = [
  "freeseries",
+ "gtk",
  "log",
  "serde",
  "serde_json",
@@ -1215,6 +1216,8 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tokio",
+ "webkit2gtk",
 ]
 
 [[package]]
