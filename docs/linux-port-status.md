@@ -958,3 +958,13 @@ Later packages must know:
 - `ui-budget.sh` needs a built `freeseries-app`; `tools/pw-sandbox/run.sh` can leave a `/tmp/fsw.*` dir after an interrupt (kwin writes config after the rm -rf).
 - `docs/linux-measurements.md` has no ui-budget section yet.
 - `shared::agent::tests::answers_the_token_holder_and_nobody_else` failed once in a full `--lib` run and passed in 3 reruns (flaky, not WP26).
+
+## WP28 merge (2026-12-20): Arch packaging, scripts/upgrade.sh, THIRD-PARTY Linux section
+
+**Gate: green** on merge 3fd0f15. Landed: `packaging/arch/{PKGBUILD,freeseries.install}` (split packages `freeseries` and `freeseries-ui`), `packaging/desktop/dev.freeseries.app.desktop` (StartupWMClass=freeseries, verified under headless KWin), `scripts/upgrade.sh`, THIRD-PARTY.md Linux section (Noto Sans OFL 1.1 text, RNNoise/nnnoiseless credit). No Rust or shared code touched.
+
+- Checks: root `--lib --bins --tests` and freeseriesd all suites ok; freeseriesd clippy `--all-targets -D warnings -A clippy::collapsible_if` clean; Windows `cargo check --release --lib --target x86_64-pc-windows-gnu` ok and the section 5.3 diff empty; `tools/ci-linux.sh lint pkg` (MAKEPKG_FLAGS=-d) rc 0, both packages built, namcap 0 E lines.
+- Open: root crate clippy (`--tests`, and `--lib -D warnings` without `-A collapsible_if`) reports collapsible_if / chunks_exact lints in pre-existing code; `--all-targets` also fails in the Windows-only examples. Not WP28.
+- BLOCKED: `makepkg -s` (rust, nodejs, npm live in the home directory, no sudo; CI uses -d). `scripts/upgrade.sh` not run end to end (install needs sudo).
+- No daemon change, so no new budget measurement; the WP26 numbers stand.
+- Later packages must know: add `packaging/arch/src/`, `packaging/arch/pkg/`, `packaging/arch/*.pkg.tar.*` to .gitignore (a bare `makepkg` leaves about 1.4 GB there). Only package `freeseries` ships THIRD-PARTY.md; `freeseries-ui` ships LICENSE only. upgrade.sh builds into `target/makepkg` and relaunches the UI with `freeseriesd ctl open_ui`.
