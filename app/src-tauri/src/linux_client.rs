@@ -71,6 +71,13 @@ fn link() -> &'static Link {
 }
 /// True once the daemon's `hello` says it owns every area: close = exit instead of hide (plan 11.2).
 static STAGE2: AtomicBool = AtomicBool::new(false);
+/// The page of the command line (`--page ear|compare`), until the window has taken it (`launch_page`).
+static LAUNCH_PAGE: Mutex<Option<String>> = Mutex::new(None);
+
+/// The page a `raise` event asks for (the second launch's `--page`), if any.
+fn raise_page(data: &Value) -> Option<String> {
+    data.get("page").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string)
+}
 
 fn instance_dir() -> &'static str {
     if std::env::var("FREESERIES_INSTANCE").as_deref() == Ok("dev") {
@@ -291,7 +298,13 @@ fn reader(app: tauri::AppHandle, mut first: Option<BufReader<UnixStream>>, mut s
             if let Some(ev) = v.get("event").and_then(|e| e.as_str()) {
                 let data = v.get("data").cloned().unwrap_or(Value::Null);
                 match ev {
-                    "raise" => raise(&app, data.get("token").and_then(Value::as_str).map(str::to_string)),
+                    "raise" => {
+                        raise(&app, data.get("token").and_then(Value::as_str).map(str::to_string));
+                        // The page of the launch that found this window open: the page goes there (event `page`).
+                        if let Some(page) = raise_page(&data) {
+                            let _ = app.emit("page", page);
+                        }
+                    }
                     "quit" => {
                         let _ = app.emit(ev, data);
                         app.exit(0);
@@ -321,6 +334,12 @@ fn reader(app: tauri::AppHandle, mut first: Option<BufReader<UnixStream>>, mut s
         std::thread::sleep(backoff);
         backoff = (backoff * 2).min(BACKOFF_MAX);
     }
+}
+
+/// The page of the command line, once: the window asks when it starts, and a reload does not go there again.
+#[tauri::command]
+fn launch_page() -> Option<String> {
+    LAUNCH_PAGE.lock().unwrap().take()
 }
 
 #[tauri::command]
@@ -375,6 +394,7 @@ pub fn run() {
     let minimized = args.iter().any(|a| a == "--minimized");
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok().filter(|t| !t.is_empty());
     let page = args.iter().position(|a| a == "--page").and_then(|i| args.get(i + 1)).cloned();
+    *LAUNCH_PAGE.lock().unwrap() = page.clone();
     // One worker and one blocking thread are plenty: `rpc` is a hand-made future and never blocks.
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().expect("runtime");
     tauri::async_runtime::set(rt.handle().clone());
@@ -397,7 +417,7 @@ pub fn run() {
         }
     }
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![rpc])
+        .invoke_handler(tauri::generate_handler![rpc, launch_page])
         .setup(move |app| {
             // The first window is activated with the launcher's token (plan 11.4); neither variable may reach
             // the WebKit children.
@@ -442,4 +462,24 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("build");
     app.run(|_app, _ev| {});
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_raise_names_its_page_only_when_it_has_one() {
+        assert_eq!(raise_page(&json!({ "token": null, "page": "ear" })).as_deref(), Some("ear"));
+        assert_eq!(raise_page(&json!({ "token": "t", "page": null })), None);
+        assert_eq!(raise_page(&json!({ "token": "t", "page": "" })), None);
+        assert_eq!(raise_page(&Value::Null), None);
+    }
+
+    #[test]
+    fn the_launch_page_is_taken_once() {
+        *LAUNCH_PAGE.lock().unwrap() = Some("compare".into());
+        assert_eq!(launch_page().as_deref(), Some("compare"));
+        assert_eq!(launch_page(), None);
+    }
 }
