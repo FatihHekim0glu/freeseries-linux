@@ -68,7 +68,24 @@ The acceptance limit is 1 quantum. The engine adds none: the real output drives 
 
 ### Soak
 
-SOAK_PLACEHOLDER
+`tools/pw-sandbox/soak.sh --minutes 120 --interval 60` with `FS_DAEMON` set (one sample a minute, 119 samples; a 1130 Hz tone through the ten-band plan, tapped on `test.headphones`):
+
+| Check | Result | Limit |
+|---|---|---|
+| Tone: 719902 blocks of 10 ms | 0 dropouts, 0 phase jumps | 0 |
+| Engine xruns (`ctl engine_stats`), whole run | 0 | 0 |
+| Private_Dirty + VmSwap of the daemon (anonymous memory) | 2336 to 2344 kB for the whole run: +8 kB at most | drift under 100 kB |
+| Threads, wakeups of `data-loop.0` per 60 s | 4; 2815 to 2834 (47 per second) | |
+| PipeWire and WirePlumber Private_Dirty + swap | flat after start-up | |
+| In the last 10 s window: RSS / PSS / Private_Dirty | 5.8 / 2.7 / 0.7 MB (after the kernel reclaimed pages, see below); 11.0 / 5.8 / 2.3 MB at the start | 14 / 6 / 4 MB |
+| In the last 10 s window: wakeups main / engine / headset / data-loop.0 | 0 / 0 / 0 / 470 | 1 / 1 / 0 / 516 |
+| In the last 10 s window: CPU | **0.675 %** | 0.5 % (FAILS) |
+
+Notes:
+
+- **RSS fell from 11.0 to about 5.8 MB after 7 minutes.** The host was short of memory (other jobs), and the kernel swapped 1.6 MB of the daemon's anonymous pages out and dropped clean file pages. RSS then moved between 4.6 and 6.0 MB as pages came back and went. This is not drift (nothing grew: Private_Dirty plus swap is constant), but it makes a plain RSS comparison meaningless, so `soak.sh` now judges RSS + VmSwap and also prints Private_Dirty + VmSwap. An earlier 2 h run saw the same reclaim.
+- **The S1 CPU limit fails**, 0.56 to 0.71 % in the 10 s windows of three runs against 0.5 %. It is the item WP26 already reports: all of it is in `data-loop.0` (47 wakeups a second at quantum 1024, no real-time scheduling in the sandbox). `FS_S1_CPU_MILLI=750` re-baselines it for one run; the decision is the integrator's.
+- **A first 2 h run** (with the tone producer and recorder sharing the machine with other builds and sandbox tests) had 0 engine xruns but 8 dropped 10 ms blocks of the tone in three clusters of 20 to 30 ms, 96 minutes in, which were not repeated in the second run. The engine counted no xruns at that time, so the stall was in the sandbox's non-real-time tone player or recorder, not in the daemon; this cannot be proven from the logs. A deliberate 64 ms freeze of the daemon (`stall.sh`) does show as 4 dropped blocks and 1 xrun, so the tools do see a stall.
 
 ### Not measured
 

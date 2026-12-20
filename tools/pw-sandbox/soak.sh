@@ -55,9 +55,9 @@ drift() { # $1 = column, or A+B for the sum of two (RSS + VmSwap: the kernel swa
     for(i=0;i<5;i++){a[i]=v[2+i]; b[i]=v[n-4+i]}
     for(i=0;i<5;i++)for(j=i+1;j<5;j++){if(a[j]<a[i]){t=a[i];a[i]=a[j];a[j]=t} if(b[j]<b[i]){t=b[i];b[i]=b[j];b[j]=t}}
     print b[2]-a[2]}' "$csv"; }
-dr=$(drift 2+10); drss=$(drift 2); dp=$(drift 3); dd=$(drift 4); dpw=$(drift 7); dwp=$(drift 8)
+dr=$(drift 2+10); drss=$(drift 2); dps=$(drift 4+10); dp=$(drift 3); dd=$(drift 4); dpw=$(drift 7); dwp=$(drift 8)
 xr=$(awk -F, -v e="$xr_end" 'BEGIN{m=e+0} NR>1 && $9>m{m=$9} END{print m+0}' "$csv")
-echo "SOAK_DRIFT samples=$n rss_kb=$drss rss_plus_swap_kb=$dr pss_kb=$dp private_dirty_kb=$dd pipewire_private_dirty_kb=$dpw wireplumber_private_dirty_kb=$dwp xruns=$xr"
+echo "SOAK_DRIFT samples=$n rss_kb=$drss rss_plus_swap_kb=$dr private_dirty_plus_swap_kb=$dps pss_kb=$dp private_dirty_kb=$dd pipewire_private_dirty_kb=$dpw wireplumber_private_dirty_kb=$dwp xruns=$xr"
 rc=0
 [ "$dr" -le "${DRIFT_KB:-100}" ] && echo "ok   rss+swap drift ${dr} kB <= ${DRIFT_KB:-100}" || { echo "FAIL rss+swap drift ${dr} kB > ${DRIFT_KB:-100}"; rc=1; }
 [ "$xr" -le "${XRUNS:-0}" ] && echo "ok   xruns $xr <= ${XRUNS:-0}" || { echo "FAIL xruns $xr > ${XRUNS:-0}"; rc=1; }
