@@ -1,12 +1,156 @@
-// Package page "eartest": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/eartest.rs fills in (app.global::<EarTestState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Package page "eartest" (S7): the ear test. Source: views.tsx EarTest + styles.css .ear*. The staircase runs in the
+// daemon (`ui_ear_*` rpc, src/rpc/ui_s7.rs); this page shows its state and sends the three answers.
+import { Theme, Hint, Cap, Notice, FsButton, Group, Row, PageScroll } from "../theme.slint";
+
+export struct EarRow {
+    freq: string,
+    words: string,
+    strong: bool,
+}
 
 export global EarTestState {
-    // in property <...> and callback ... for this page
+    in property <bool> running: false;
+    in property <bool> playing: true;      // audio plays on the output being tested
+    in property <string> device;
+    in property <string> correction;       // "" for none
+    in property <int> band: 0;             // 0-based
+    in property <int> bands: 8;
+    in property <string> freq;             // "63 Hz" of the band now
+    in property <[EarRow]> rows;           // results (last run or the one just done)
+    in property <string> found-title;      // "What it found" | "Last run, 2026-12-20"
+    in property <bool> saved: false;
+    in property <string> saved-name;
+    in property <string> error;
+    callback start();
+    callback stop();
+    callback answer(string);               // quieter | same | louder
+    callback save();
+    callback back();
+}
+
+component Answer inherits Rectangle {
+    in property <string> text;
+    in property <string> key;
+    in property <bool> primary: false;
+    callback clicked();
+    height: 40px;
+    width: lab.preferred-width + kb.width + 32px + 10px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: root.primary ? (ta.has-hover ? #ffffff : Theme.ink) : (ta.has-hover ? Theme.line-3 : Theme.line-2);
+    background: root.primary ? (ta.has-hover ? #ffffff : Theme.ink) : (ta.has-hover ? Theme.raise-hover : Theme.raise);
+    accessible-role: button;
+    accessible-label: root.text;
+    lab := Text {
+        x: 16px;
+        height: parent.height;
+        text: root.text;
+        font-size: Theme.fs-body;
+        font-weight: 500;
+        color: root.primary ? Theme.ground : Theme.ink;
+        vertical-alignment: center;
+    }
+    kb := Rectangle {
+        x: 16px + lab.preferred-width + 10px;
+        y: (parent.height - self.height) / 2;
+        width: kt.preferred-width + 12px;
+        height: 20px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.primary ? #11121499 : #ededee99;
+        kt := Text { text: root.key; font-size: Theme.fs-note; color: root.primary ? #111214aa : #ededee99; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 export component EarTestPage inherits Rectangle {
-    PageStub { title: "Ear test"; }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (!EarTestState.running) { return reject; }
+            if (e.text == "1") { EarTestState.answer("quieter"); return accept; }
+            if (e.text == "2") { EarTestState.answer("same"); return accept; }
+            if (e.text == "3") { EarTestState.answer("louder"); return accept; }
+            reject
+        }
+    }
+    if EarTestState.running: VerticalLayout {
+        padding-top: 48px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: Math.min(640px, root.width - 2 * Theme.sp-xxl);
+                spacing: 18px;
+                HorizontalLayout { alignment: center; Cap { text: "Band " + (EarTestState.band + 1) + " of " + EarTestState.bands + " · " + EarTestState.freq; } }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    for i in EarTestState.bands: Rectangle {
+                        width: 28px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: i < EarTestState.band ? Theme.dim : i == EarTestState.band ? Theme.ink : Theme.line-2;
+                    }
+                }
+                Text {
+                    text: "Was the second sound quieter, the same, or louder than the first?";
+                    font-size: 18px;
+                    font-weight: 500;
+                    color: Theme.ink;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Answer { text: "Second was quieter"; key: "1"; clicked => { EarTestState.answer("quieter"); } }
+                    Answer { text: "About the same"; key: "2"; primary: true; clicked => { EarTestState.answer("same"); } }
+                    Answer { text: "Second was louder"; key: "3"; clicked => { EarTestState.answer("louder"); } }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Hint { max-width: 460px; horizontal-alignment: center; text: "The pair repeats every two seconds, so take your time. It plays again from the first sound after each answer."; }
+                }
+                HorizontalLayout { alignment: center; FsButton { text: "Stop"; clicked => { EarTestState.stop(); } } }
+            }
+        }
+    }
+    if !EarTestState.running: PageScroll {
+        Hint { text: "The headset plays two bursts of noise: a reference, then a higher or lower band. You say whether the second was quieter, the same or louder, until they match. Eight bands, two or three minutes. It measures your headset on your ears, pads and all, against how a typical ear hears. Rough by nature: two runs differ by a few dB."; }
+        if !EarTestState.playing: Notice { text: "Audio isn't playing on " + EarTestState.device + ". Start it in Devices, then come back."; }
+        if EarTestState.playing: Hint {
+            text: "Everything else goes quiet while it runs. Set the volume where you usually listen; the reference is soft, so turn it up if you can barely hear it. " + (EarTestState.correction != "" ? EarTestState.correction + " stays on, so this measures what is left after it." : "No headphone correction is on.");
+        }
+        if EarTestState.error != "": Notice { text: EarTestState.error; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            FsButton { kind: "primary"; text: EarTestState.rows.length > 0 ? "Run again" : "Start the test"; enabled: EarTestState.playing; clicked => { EarTestState.start(); } }
+            FsButton { text: "Back to Devices"; clicked => { EarTestState.back(); } }
+        }
+        if EarTestState.rows.length > 0: Text { text: EarTestState.found-title; font-size: Theme.fs-body; font-weight: 600; color: Theme.ink; }
+        if EarTestState.rows.length > 0: Group {
+            VerticalLayout {
+                for r[i] in EarTestState.rows: Row {
+                    first: i == 0;
+                    title: r.freq;
+                    Text {
+                        text: r.words;
+                        font-size: Theme.fs-body;
+                        font-weight: r.strong ? 500 : 400;
+                        color: r.strong ? Theme.ink : Theme.dim;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        if EarTestState.rows.length > 0: Hint { text: "Weak: you needed more of that band than a typical ear does. A preset made from this fills the dips and tames the peaks, at most 6 dB each."; }
+        if EarTestState.rows.length > 0: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            FsButton { text: EarTestState.saved ? "Saved" : "Save as a preset"; enabled: !EarTestState.saved; clicked => { EarTestState.save(); } }
+            if EarTestState.saved: Hint { vertical-alignment: center; text: "Saved as \"" + EarTestState.saved-name + "\". Load it into a channel from its preset menu."; }
+        }
+    }
 }
-
