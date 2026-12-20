@@ -2,6 +2,17 @@
 //! station's OLED (128x64, 1 bit) through HIDIOCSFEATURE, holds it, then gives the display back.
 //! Plan §10/§21.9: this is the check that the OLED works through the hidraw feature ioctl.
 //! cargo run --example oled_probe -- [seconds]
+#[cfg(target_os = "linux")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    linux::main()
+}
+
+/// Compiles to nothing on other systems (plan §5.1).
+#[cfg(not(target_os = "linux"))]
+fn main() {}
+
+#[cfg(target_os = "linux")]
+mod linux {
 use freeseries::headset::frames;
 use freeseries::headsets::ALL;
 use freeseriesd::hid::{self, DevNode, Node};
@@ -9,7 +20,7 @@ use std::os::fd::{AsFd, AsRawFd};
 use std::path::Path;
 use std::time::Duration;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seconds: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(4);
     let found = hid::scan(Path::new("/sys"));
     let (model, at) = hid::pick(&found, &ALL).ok_or("no Nova Pro Wireless base station found")?;
@@ -35,4 +46,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("display handed back");
     Ok(())
+}
 }

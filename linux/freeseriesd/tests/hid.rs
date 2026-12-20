@@ -285,9 +285,14 @@ fn monitor_mode_writes_nothing_and_never_owns() {
     let (changed, changes) = mpsc::channel();
     let (access_tx, access) = mpsc::channel();
     let transport = Hidraw::with_node(node.clone(), f.roots.clone(), Some(Box::new(move |a: Access| { let _ = access_tx.send(a); }))).unwrap().monitor_only();
-    let headset = Headset::start(transport, &ALL, move |s| drop(changed.send(s.clone())));
-    assert_eq!(access.recv_timeout(Duration::from_secs(3)), Ok(Access::ReadOnly));
+    let (headset, _) = with_new_thread("headset", move || Headset::start(transport, &ALL, move |s| drop(changed.send(s.clone()))));
+    assert_eq!(access.recv_timeout(Duration::from_secs(3)), Ok(Access::Monitor));
+    // Nothing asks for the status, so the model is unknown until the station says something by itself.
+    sim.ctl.send(Ctl::Say(vec![0x07, 0x25, 0x1C])).unwrap();
+    let s = wait_for(&changes, "volume", Duration::from_secs(2), |s| s.volume == Some(0.5));
+    assert_eq!(s.dial, None);
     headset.set_dial(true);
+    // Whether the commands are accepted depends on the model being known; either way nothing is written.
     let _ = headset.set("sidetone", 1);
     let _ = headset.draw(&vec![true; 128 * 64]);
     std::thread::sleep(Duration::from_millis(600));
@@ -295,6 +300,33 @@ fn monitor_mode_writes_nothing_and_never_owns() {
     assert!(!f.roots.owner_file.as_ref().unwrap().exists());
     drop(changes);
     headset.stop();
+}
+
+/// The dev instance holds the node `O_RDONLY` (`DevNodeRo`), in another process: an owner next to it
+/// stays the owner, and an owner next to a read-write holder (Arctis Sound Manager) is read-only.
+#[test]
+fn an_owner_next_to_a_read_only_listener_stays_owner() {
+    let f = Fixture::new("owner-next-to-listener");
+    let node = MockNode::default();
+    f.add("hidraw3", 3, NOVA, Some(4));
+    let path = f.node("hidraw3", 0o600);
+    let mut listener = std::process::Command::new("sleep").arg("60").stdin(std::fs::File::open(&path).unwrap()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let _sim = Sim::start(node.plug(&path, NOVA), ON);
+    let mut owner = Hidraw::with_node(node.clone(), f.roots.clone(), None).unwrap();
+    let (_, link) = owner.open(&ALL).expect("opens");
+    assert_eq!(link.access(), Access::Owner, "holders: {:?}", hid::holders(&f.roots.proc, &path));
+    drop(link);
+    let mut writer = std::process::Command::new("sleep").arg("60").stdin(std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let _sim = Sim::start(node.plug(&path, NOVA), ON);
+    std::thread::sleep(Duration::from_secs(2)); // REOPEN
+    let (_, link) = owner.open(&ALL).expect("opens");
+    assert_eq!(link.access(), Access::ReadOnly);
+    listener.kill().unwrap();
+    writer.kill().unwrap();
+    listener.wait().unwrap();
+    writer.wait().unwrap();
 }
 
 #[test]

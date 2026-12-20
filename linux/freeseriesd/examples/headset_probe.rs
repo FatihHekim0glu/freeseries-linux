@@ -6,6 +6,17 @@
 //! Then, unless another program holds the station (Arctis Sound Manager) or `--list` is given:
 //! the status question, software ChatMix on, and every report for a while.
 //! cargo run --example headset_probe -- [seconds] [--list] [--force]
+#[cfg(target_os = "linux")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    linux::main()
+}
+
+/// Compiles to nothing on other systems (plan §5.1).
+#[cfg(not(target_os = "linux"))]
+fn main() {}
+
+#[cfg(target_os = "linux")]
+mod linux {
 use freeseriesd::hid::{self, DevNode, Node, HIDIOCGRDESC, HIDIOCGRDESCSIZE};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::Path;
@@ -79,7 +90,7 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let seconds: u64 = args.iter().find_map(|a| a.parse().ok()).unwrap_or(15);
     let (list, force) = (args.iter().any(|a| a == "--list"), args.iter().any(|a| a == "--force"));
@@ -178,4 +189,5 @@ fn reads_report_ids_from_a_descriptor() {
     // Two top-level collections, vendor page ff00, report 6 (63 B in and out) and report 7 (63 B in), like col01/col02.
     let d = [0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x06, 0x75, 0x08, 0x95, 0x3F, 0x09, 0x01, 0x81, 0x02, 0x09, 0x01, 0x91, 0x02, 0xC0, 0x06, 0xC0, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x07, 0x95, 0x3F, 0x09, 0x01, 0x81, 0x02, 0xC0];
     assert_eq!(reports(&d), [(6, 0xFF00, [64, 64, 0]), (7, 0xFFC0, [64, 0, 0])]);
+}
 }

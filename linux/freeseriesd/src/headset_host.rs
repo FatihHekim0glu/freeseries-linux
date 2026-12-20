@@ -11,7 +11,7 @@
 //! The development instance never writes (`hid::DevNodeRo`, `monitor_only`).
 
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use freeseries::headset::{Headset, State};
 use freeseries::headsets::ALL;
@@ -44,6 +44,26 @@ pub fn state() -> State {
     masked(host.headset.state(), host.status.get())
 }
 
+/// `state()` as JSON for the UI (the `headset_state` reply).
+pub fn state_json() -> Result<Value, String> {
+    to_json(&state())
+}
+
+/// The state as the Windows shell sends it. `serde_json::to_value` would widen every `f32` to `f64`
+/// (`0.91` becomes `0.9100000262260437`), and the UI's dead zone on the dial (`|chat - game| < 0.03`)
+/// then decides differently. Through text, the shortest `f32` form survives, as in Tauri.
+fn to_json(state: &State) -> Result<Value, String> {
+    let text = serde_json::to_string(state).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// Whether the exit hook gives the dial and the display back. After a PipeWire disconnect (exit 75)
+/// systemd restarts us within a second and `headset-release` skips the release too, so the OLED does
+/// not flicker to the stock screen and back.
+fn releases_on(reason: ExitReason) -> bool {
+    reason != ExitReason::PipeWireGone
+}
+
 fn masked(mut state: State, access: Access) -> State {
     if access != Access::Owner {
         state.dial = None;
@@ -58,6 +78,7 @@ pub fn access_name(access: Access) -> &'static str {
         Access::NoPermission => "noPermission",
         Access::Owner => "owner",
         Access::ReadOnly => "readOnly",
+        Access::Monitor => "monitor",
     }
 }
 
@@ -73,17 +94,21 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     let roots = Roots::system(Some(cx.paths.headset_owner()));
     let ui = cx.ui.clone();
     let tell = ui.clone();
+    // The last `headset` event sent: while Arctis Sound Manager owns the dial every ChatMix event of
+    // it changes the raw state, but not the masked one, and the UI need not hear of it.
+    let last: Arc<Mutex<Option<Value>>> = Arc::default();
+    let seen = last.clone();
     let on_access: Box<dyn Fn(Access) + Send + Sync> = Box::new(move |access| {
         tell.emit("headset-access", access_json(access));
         // The dial's mask follows the access: say so, as a state.
         if let Some(host) = HOST.get() {
-            tell.emit("headset", serde_json::to_value(masked(host.headset.state(), access)).unwrap_or(Value::Null));
+            emit_state(&*tell, &seen, masked(host.headset.state(), access));
         }
     });
     let events = ui.clone();
     let on_change = move |state: &State| {
         let access = HOST.get().map_or(Access::Absent, |h| h.status.get());
-        events.emit("headset", serde_json::to_value(masked(state.clone(), access)).unwrap_or(Value::Null));
+        emit_state(&*events, &last, masked(state.clone(), access));
     };
     let io = |e: std::io::Error| format!("headset: {e}");
     let (headset, status) = if cx.instance.is_dev() {
@@ -101,11 +126,21 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     // systemd restarts us within a second and `headset-release` skips the release, so the OLED does
     // not flicker to the stock screen and back.
     cx.on_exit(ExitStage::Headset, move |reason| {
-        if reason != ExitReason::PipeWireGone {
+        if releases_on(reason) {
             stopper.stop();
         }
     });
     Ok(())
+}
+
+/// Sends the `headset` event unless the UI already has exactly this.
+fn emit_state(ui: &dyn UiBus, last: &Mutex<Option<Value>>, state: State) {
+    let Ok(value) = to_json(&state) else { return };
+    let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_ref() != Some(&value) {
+        *last = Some(value.clone());
+        ui.emit("headset", value);
+    }
 }
 
 /// `freeseriesd headset-release` (ExecStopPost): clears a frozen OLED and the dial, but only if this
@@ -127,4 +162,43 @@ pub fn release_cli() -> i32 {
         Err(e) => eprintln!("freeseriesd: headset-release: {e}"),
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_dial() -> State {
+        State { model: Some("Arctis Nova Pro Wireless"), volume: Some(0.27), dial: Some((0.91, 0.83)), ..State::default() }
+    }
+
+    #[test]
+    fn f32_numbers_keep_their_short_form_on_the_wire() {
+        let line = to_json(&with_dial()).unwrap().to_string();
+        assert!(line.contains("\"dial\":[0.91,0.83]"), "{line}");
+        assert!(line.contains("\"volume\":0.27,") || line.contains("\"volume\":0.27}"), "{line}");
+    }
+
+    #[test]
+    fn the_dial_is_ours_only_as_the_owner() {
+        for access in [Access::Absent, Access::NoPermission, Access::ReadOnly, Access::Monitor] {
+            assert_eq!(masked(with_dial(), access).dial, None, "{access:?}");
+        }
+        assert_eq!(masked(with_dial(), Access::Owner).dial, Some((0.91, 0.83)));
+        assert_eq!(masked(with_dial(), Access::ReadOnly).volume, Some(0.27), "the rest stays");
+    }
+
+    #[test]
+    fn access_words_for_the_ui() {
+        let words: Vec<_> = [Access::Absent, Access::NoPermission, Access::Owner, Access::ReadOnly, Access::Monitor].map(|a| access_json(a)["access"].as_str().unwrap().to_string()).into();
+        assert_eq!(words, ["absent", "noPermission", "owner", "readOnly", "monitor"]);
+    }
+
+    #[test]
+    fn the_exit_hook_releases_except_after_a_pipewire_disconnect() {
+        assert!(releases_on(ExitReason::Quit));
+        assert!(releases_on(ExitReason::SessionEnd));
+        assert!(releases_on(ExitReason::Failed(1)));
+        assert!(!releases_on(ExitReason::PipeWireGone));
+    }
 }

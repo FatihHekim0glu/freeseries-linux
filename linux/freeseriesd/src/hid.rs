@@ -225,6 +225,8 @@ pub enum Access {
     Owner = 2,
     /// Another program has it open: only the status question is written.
     ReadOnly = 3,
+    /// The development instance: it listens and never writes, whoever else has the node open.
+    Monitor = 4,
 }
 
 pub struct Status {
@@ -238,6 +240,7 @@ impl Status {
             1 => Access::NoPermission,
             2 => Access::Owner,
             3 => Access::ReadOnly,
+            4 => Access::Monitor,
             _ => Access::Absent,
         }
     }
@@ -303,8 +306,12 @@ fn pollfd(fd: RawFd) -> libc::pollfd {
 pub struct Hidraw<N: Node = DevNode> {
     node: N,
     roots: Roots,
-    /// `None` when inotify is unavailable: `idle` then looks every 2 s.
+    /// The watch on `/dev`: held only while no link is open (a link's lifetime would let the kernel
+    /// queue every `/dev` event unread, up to 16384 of them). `open` creates it, before its scan so
+    /// nothing slips between, and drops it once a link is open.
     dev_watch: Option<OwnedFd>,
+    /// False when inotify is unavailable: `idle` then looks every 2 s.
+    dev_watch_usable: bool,
     wake: Arc<EventFd>,
     status: Arc<Status>,
     /// When the last link was opened: the next open waits until `REOPEN` after it.
@@ -325,7 +332,8 @@ impl<N: Node> Hidraw<N> {
             .inspect_err(|e| log::warn!("headset: can't watch {} ({e}); looking every 2 s", roots.dev.display()))
             .ok();
         let status = Arc::new(Status { access: AtomicU8::new(Access::Absent as u8), on_change: on_access });
-        Ok(Hidraw { node, roots, dev_watch, wake: Arc::new(EventFd::new()?), status, opened: None, monitor: false })
+        let dev_watch_usable = dev_watch.is_some();
+        Ok(Hidraw { node, roots, dev_watch, dev_watch_usable, wake: Arc::new(EventFd::new()?), status, opened: None, monitor: false })
     }
 
     /// A link that never writes and never counts as the owner (use with `DevNodeRo`).
@@ -348,6 +356,9 @@ impl<N: Node> HidTransport for Hidraw<N> {
     type Link = HidrawLink<N>;
 
     fn open(&mut self, models: &'static [&'static Model]) -> Option<(&'static Model, HidrawLink<N>)> {
+        if self.dev_watch.is_none() && self.dev_watch_usable {
+            self.dev_watch = inotify(&self.roots.dev, libc::IN_CREATE | libc::IN_ATTRIB | libc::IN_DELETE).ok();
+        }
         if self.reopen_at().is_some() {
             return None; // `idle` waits out the rest
         }
@@ -394,6 +405,7 @@ impl<N: Node> HidTransport for Hidraw<N> {
             dropped: 0,
         };
         self.opened = Some(Instant::now());
+        self.dev_watch = None; // nothing to wait for while a link is open (see the field)
         link.recheck().ok()?;
         Some((model, link))
     }
@@ -406,6 +418,7 @@ impl<N: Node> HidTransport for Hidraw<N> {
     fn idle(&mut self, stop: &AtomicBool) {
         let wake = self.wake.0.as_raw_fd();
         let Some(watch) = &self.dev_watch else {
+            // Without inotify, or with the watch not made yet (a link just ended and `open` did not run).
             let mut fds = [pollfd(wake)];
             unsafe { libc::poll(fds.as_mut_ptr(), 1, FALLBACK_IDLE_MS) };
             self.wake.drain();
@@ -471,21 +484,34 @@ const HELD: usize = 8;
 
 impl<N: Node> HidrawLink<N> {
     pub fn access(&self) -> Access {
-        if self.read_only { Access::ReadOnly } else { Access::Owner }
+        if self.monitor {
+            Access::Monitor
+        } else if self.read_only {
+            Access::ReadOnly
+        } else {
+            Access::Owner
+        }
     }
 
     /// Who else has the node open decides what we may write. Becoming the owner sends what was held back.
     fn recheck(&mut self) -> Result<(), String> {
-        let others = if self.monitor { vec![0] } else { holders(&self.proc, &self.path) };
-        let access = if others.is_empty() { Access::Owner } else { Access::ReadOnly };
+        let others = if self.monitor { Vec::new() } else { holders(&self.proc, &self.path) };
+        let access = if self.monitor {
+            Access::Monitor
+        } else if others.is_empty() {
+            Access::Owner
+        } else {
+            Access::ReadOnly
+        };
         if access != self.status.get() {
             match access {
+                Access::Monitor => log::info!("headset: {} is only listened to (monitor mode: nothing is written)", self.path.display()),
                 Access::ReadOnly => log::info!("headset: {} is also open in pid {others:?}: read-only (battery, mute and presence only)", self.path.display()),
                 _ => log::info!("headset: {} is ours", self.path.display()),
             }
         }
         let was_read_only = self.read_only;
-        self.read_only = access == Access::ReadOnly;
+        self.read_only = access != Access::Owner;
         if self.read_only && !was_read_only {
             self.held.clear();
         }
