@@ -3,8 +3,9 @@
 //! (`Handled::Now`), later from any thread (`Call::later`, then `Handled::Later`), or says the command
 //! is not its own (`Handled::NotMine`), and the next file is asked.
 //!
-//! Arguments: the UI sends Tauri's camelCase names (`afterEq`); handlers ask with the Rust name
-//! (`after_eq`) and `Call::arg` tries both.
+//! Arguments: the UI sends Tauri's camelCase names (`afterEq`) and only those count (the contract WP18
+//! recorded: no snake_case alias). Handlers ask with the Rust name (`after_eq`); `Call::arg` looks up its
+//! camelCase form. Typed structs use `#[serde(rename_all = "camelCase")]` with no alias.
 
 pub mod agent;
 pub mod apps;
@@ -75,10 +76,11 @@ impl<'a> Call<'a> {
         Call { cmd, args, client, id }
     }
 
-    /// An argument by its Rust name, or by Tauri's camelCase form of it. `null` counts as absent.
+    /// An argument by its Rust name, looked up as Tauri's camelCase form of it (`after_eq` finds
+    /// `afterEq`; a snake_case key sent by a client is not an alias). `null` counts as absent.
     pub fn arg(&self, name: &str) -> Option<&'a Value> {
-        let get = |k: &str| self.args.get(k).filter(|v| !v.is_null());
-        get(name).or_else(|| if name.contains('_') { get(&camel(name)) } else { None })
+        let v = if name.contains('_') { self.args.get(camel(name)) } else { self.args.get(name) };
+        v.filter(|v| !v.is_null())
     }
 
     /// An argument converted to `T`; a missing one is an error unless `T` accepts `null` (`Option`).
@@ -253,17 +255,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arguments_are_found_by_rust_or_tauri_name() {
+    fn arguments_are_found_by_their_tauri_name_only() {
         assert_eq!(camel("after_eq"), "afterEq");
         assert_eq!(camel("sample_rate_hz"), "sampleRateHz");
         assert_eq!(camel("id"), "id");
-        let args = json!({ "afterEq": true, "id": "x", "gone": null, "both_ways": 1, "bothWays": 2 });
+        let args = json!({ "afterEq": true, "id": "x", "gone": null, "both_ways": 1, "bothWays": 2, "snake_only": 3 });
         let id = json!(1);
         let call = Call::new("channel_spectrum", &args, 1, &id);
         assert_eq!(call.arg("after_eq"), Some(&json!(true)));
         assert_eq!(call.arg("id"), Some(&json!("x")));
         assert_eq!(call.arg("gone"), None);
-        assert_eq!(call.arg("both_ways"), Some(&json!(1)), "the exact name wins");
+        assert_eq!(call.arg("both_ways"), Some(&json!(2)), "the camelCase key is the argument");
+        assert_eq!(call.arg("snake_only"), None, "a snake_case key is refused (WP18 contract)");
         assert_eq!(call.get::<bool>("after_eq"), Ok(true));
         assert_eq!(call.get::<Option<u32>>("missing"), Ok(None));
         assert!(call.get::<u32>("missing").unwrap_err().contains("argument missing"));
