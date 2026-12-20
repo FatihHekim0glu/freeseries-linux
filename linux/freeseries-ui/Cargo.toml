@@ -1,0 +1,54 @@
+[package]
+name = "freeseries-ui"
+version = "0.3.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "FreeSeries on Linux: the native Slint window (software renderer, no GPU, no WebKit, no GTK, no async runtime)"
+repository = "https://github.com/noxire-dev/freeseries"
+publish = false
+rust-version = "1.88"
+
+# Its own workspace and lock file (like app/src-tauri): the UI closure (winit, zbus, a font engine) must not
+# touch the daemon's Cargo.lock, and the daemon must not build it. `cargo build --profile dist` here.
+[workspace]
+
+[dependencies]
+# Software renderer + winit (Wayland and X11 at run time, both dlopen'ed). No femtovg/GL, no system tray
+# (the daemon owns the tray), no accessibility stack, no Qt. System fonts through fontconfig: the React UI
+# ships no font file either.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "software-renderer-systemfonts", "compat-1-18", "unstable-winit-030"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+# libdbus for the xdg-desktop-portal FileChooser, as in the daemon (no zbus of our own, no GTK).
+dbus = { version = "=0.9.12", default-features = false }
+libc = "0.2"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.dist]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+debug = false
+
+[features]
+# Test rigs only: FREESERIES_UI_SHOT=<png> writes a screenshot of the window and quits (tools/linux/slint-sandbox.sh).
+shot = []
+
+[profile.dev]
+opt-level = 1
+
+# zbus (pulled by winit's portal settings) uses `blocking`, whose pool thread wakes every 500 ms for ever.
+# vendor/blocking is 1.7.0 with one change (wait without timeout, see the comment in src/lib.rs): 0 idle wakeups.
+[patch.crates-io]
+blocking = { path = "vendor/blocking" }
