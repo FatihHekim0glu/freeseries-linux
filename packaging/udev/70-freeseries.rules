@@ -1,0 +1,4 @@
+# FreeSeries: lets the user at the seat open the SteelSeries Arctis Nova Pro Wireless base station's
+# hidraw nodes (battery, mic mute, ChatMix dial, OLED). uaccess only: no MODE, no GROUP. The file
+# must sort before 73-seat-late.rules, which turns the uaccess tag into an ACL.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="12e0|12e5|225d", TAG+="uaccess"
