@@ -79,14 +79,24 @@ impl Placer {
     /// the TS (it reads `placing.current`, which only the next render updates). Every adopted app is
     /// already on its channel's device, so this only delays another process of the same app that sits
     /// elsewhere by one round.
-    pub fn round<'a>(&mut self, found: &[AudioApp], channels: &'a [VirtualChannel], assignments: &OrdMap<String>) -> Round<'a> {
+    pub fn round<'a>(
+        &mut self,
+        found: &[AudioApp],
+        channels: &'a [VirtualChannel],
+        assignments: &OrdMap<String>,
+    ) -> Round<'a> {
         let extra = channels.get(1..).unwrap_or(&[]);
         let mut adopted = OrdMap::new();
         if !self.adopted && !found.is_empty() {
             self.adopted = true;
             for a in found {
                 // `extra.find((c) => c.device.id === a.device) && !now.assignments[a.name]`
-                let Some(c) = extra.iter().find(|c| a.device.as_deref() == Some(c.device.id.as_str())) else { continue };
+                let Some(c) = extra
+                    .iter()
+                    .find(|c| a.device.as_deref() == Some(c.device.id.as_str()))
+                else {
+                    continue;
+                };
                 if assignments.get(&a.name).is_some_and(|k| !k.is_empty()) {
                     continue;
                 }
@@ -102,14 +112,21 @@ impl Placer {
         let mut moves = Vec::new();
         for app in found {
             // `extra.find((c) => c.key === now.assignments[app.name])?.device.id`
-            let Some(key) = assignments.get(&app.name) else { continue };
-            let Some(c) = extra.iter().find(|c| c.key == *key) else { continue };
+            let Some(key) = assignments.get(&app.name) else {
+                continue;
+            };
+            let Some(c) = extra.iter().find(|c| c.key == *key) else {
+                continue;
+            };
             let target = c.device.id.as_str();
             if !target.is_empty() && app.device.as_deref() != Some(target) {
                 moves.push((app.pid, target));
             }
         }
-        Round { assignments: assignments_after, moves }
+        Round {
+            assignments: assignments_after,
+            moves,
+        }
     }
 }
 
@@ -158,11 +175,21 @@ pub fn strip_apps<'a>(apps: &'a [AudioApp], channels: &[VirtualChannel]) -> Vec<
 
 /// The Mixer's `move(name, to)` pins (after [`assign`] with `channels[to].key`): every process of
 /// the app goes to that channel's device; the main channel means "follow the default" (`None`).
-pub fn move_pins<'a>(apps: &'a [AudioApp], channels: &'a [VirtualChannel], name: &'a str, to: usize) -> impl Iterator<Item = (u32, Option<&'a str>)> + 'a {
-    let device = if to == 0 { None } else { channels.get(to).map(|c| c.device.id.as_str()) };
-    apps.iter().filter(move |a| a.name == name).map(move |a| (a.pid, device))
+pub fn move_pins<'a>(
+    apps: &'a [AudioApp],
+    channels: &'a [VirtualChannel],
+    name: &'a str,
+    to: usize,
+) -> impl Iterator<Item = (u32, Option<&'a str>)> + 'a {
+    let device = if to == 0 {
+        None
+    } else {
+        channels.get(to).map(|c| c.device.id.as_str())
+    };
+    apps.iter()
+        .filter(move |a| a.name == name)
+        .map(move |a| (a.pid, device))
 }
-
 
 /// When the daemon runs a [`Placer::round`] (Stage 2, not in the TS): instead of App's 5 s poll, a round
 /// runs at once when audio starts, `SETTLE_MS` after the first of a burst of app events (new stream, a
@@ -313,8 +340,8 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     if !enabled() {
         return Ok(());
     }
-    let (assignments, source) = settings::with(|s| (s.assignments.clone(), s.source.clone()))
-        .unwrap_or_default();
+    let (assignments, source) =
+        settings::with(|s| (s.assignments.clone(), s.source.clone())).unwrap_or_default();
     RT.with(|r| {
         *r.borrow_mut() = Some(Runtime {
             base: Instant::now(),
@@ -424,8 +451,8 @@ fn round(cx: &Rc<Daemon>) {
             .collect();
         (devices, serials)
     };
-    let (assignments, source) = settings::with(|s| (s.assignments.clone(), s.source.clone()))
-        .unwrap_or_default();
+    let (assignments, source) =
+        settings::with(|s| (s.assignments.clone(), s.source.clone())).unwrap_or_default();
     let channels = super::plan::channels(&devices, source.as_deref());
     let Some((adopted, moves, retry)) = with_rt(|rt| {
         let now = rt.now();
@@ -467,7 +494,10 @@ fn round(cx: &Rc<Daemon>) {
         }
     }
     if !pinned.is_empty() {
-        log::info!("placement: pinned {} app(s) to their channels", pinned.len());
+        log::info!(
+            "placement: pinned {} app(s) to their channels",
+            pinned.len()
+        );
     }
     with_rt(|rt| {
         let now = rt.now();
@@ -502,9 +532,9 @@ pub(crate) fn patch_and_announce(patch: &Json) -> Result<bool, String> {
                 out.insert(k.to_owned(), v);
             }
         }
-        if let Ok(raw) = serde_json::value::RawValue::from_string(super::jsnum::to_js_string(
-            &Json::Obj(out),
-        )) {
+        if let Ok(raw) =
+            serde_json::value::RawValue::from_string(super::jsnum::to_js_string(&Json::Obj(out)))
+        {
             crate::ipc::send_event_raw(ui, "settings-changed", &raw);
         }
     }
@@ -617,7 +647,11 @@ mod tests {
     #[test]
     fn a_stream_is_repinned_at_most_once_a_minute_and_a_new_one_never_waits() {
         let mut g = RepinGuard::default();
-        assert_eq!(g.check(&[7], 1000), Ok(()), "the first pin is never delayed");
+        assert_eq!(
+            g.check(&[7], 1000),
+            Ok(()),
+            "the first pin is never delayed"
+        );
         g.pinned(&[7], 1000);
         assert_eq!(
             g.check(&[7], 2000),
@@ -648,7 +682,11 @@ mod tests {
         ];
         assert_eq!(app_names(&apps), ["Firefox", "Game", "Mpv"]);
         assert_eq!(strip_of(&apps, &channels, "Firefox"), 1);
-        assert_eq!(strip_of(&apps, &channels, "Mpv"), 0, "not on a channel: main");
+        assert_eq!(
+            strip_of(&apps, &channels, "Mpv"),
+            0,
+            "not on a channel: main"
+        );
         assert_eq!(
             strip_apps(&apps, &channels),
             vec![vec!["Game", "Mpv"], vec!["Firefox"]]

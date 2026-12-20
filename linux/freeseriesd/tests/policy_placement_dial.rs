@@ -23,28 +23,46 @@ mod support {
     pub fn fixtures() -> PathBuf {
         std::env::var_os("FIXTURES")
             .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/policy/placement")))
+            .unwrap_or_else(|| {
+                PathBuf::from(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/policy/placement"
+                ))
+            })
     }
 
     pub fn text(name: &str) -> String {
         let path = fixtures().join(format!("{name}.json"));
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e} (run ../run.sh or node/export-fixtures.mjs first)", path.display()))
+        std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "{}: {e} (run ../run.sh or node/export-fixtures.mjs first)",
+                path.display()
+            )
+        })
     }
 
     /// A fixture array. Empty, or not the length the manifest says, is a failure: a test that compares
     /// nothing must not pass.
     pub fn cases(name: &str) -> Vec<Value> {
         let v: Value = serde_json::from_str(&text(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let list = v.as_array().unwrap_or_else(|| panic!("{name}: not an array")).clone();
+        let list = v
+            .as_array()
+            .unwrap_or_else(|| panic!("{name}: not an array"))
+            .clone();
         assert!(!list.is_empty(), "{name}.json has no cases");
         let manifest: Value = serde_json::from_str(
-            &std::fs::read_to_string(fixtures().join("../manifest.json")).expect("tests/fixtures/policy/manifest.json"),
+            &std::fs::read_to_string(fixtures().join("../manifest.json"))
+                .expect("tests/fixtures/policy/manifest.json"),
         )
         .unwrap();
         let want = manifest["files"][format!("placement/{name}.json")]["cases"]
             .as_u64()
             .unwrap_or_else(|| panic!("manifest has no count for {name}"));
-        assert_eq!(list.len() as u64, want, "{name}.json is not the length the manifest says");
+        assert_eq!(
+            list.len() as u64,
+            want,
+            "{name}.json is not the length the manifest says"
+        );
         list
     }
 
@@ -70,7 +88,12 @@ mod support {
             .unwrap()
             .iter()
             .map(|x| {
-                let names: Vec<&'static str> = x["names"].as_array().unwrap().iter().map(|n| leak(s(n))).collect();
+                let names: Vec<&'static str> = x["names"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|n| leak(s(n)))
+                    .collect();
                 SettingInfo {
                     key: leak(s(&x["key"])),
                     label: leak(s(&x["label"])),
@@ -80,8 +103,18 @@ mod support {
                 }
             })
             .collect();
-        let display = v["display"].as_array().map(|d| (d[0].as_u64().unwrap() as usize, d[1].as_u64().unwrap() as usize));
-        Some(Features { model: leak(s(&v["model"])), dial: v["dial"].as_bool().unwrap(), settings, display })
+        let display = v["display"].as_array().map(|d| {
+            (
+                d[0].as_u64().unwrap() as usize,
+                d[1].as_u64().unwrap() as usize,
+            )
+        });
+        Some(Features {
+            model: leak(s(&v["model"])),
+            dial: v["dial"].as_bool().unwrap(),
+            settings,
+            display,
+        })
     }
 
     pub fn apps(v: &Value) -> Vec<AudioApp> {
@@ -130,8 +163,13 @@ mod support {
     /// the same `String()` text from Rust.
     #[track_caller]
     pub fn same_number(rust: f64, js: &Value, what: &str) {
-        let v = js["v"].as_f64().unwrap_or_else(|| panic!("{what}: not a number: {js}"));
-        assert!(rust.to_bits() == v.to_bits() || (rust == 0.0 && v == 0.0), "{what}: Rust {rust:?} vs TS {v:?}");
+        let v = js["v"]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{what}: not a number: {js}"));
+        assert!(
+            rust.to_bits() == v.to_bits() || (rust == 0.0 && v == 0.0),
+            "{what}: Rust {rust:?} vs TS {v:?}"
+        );
         assert_eq!(number_string(rust), s(&js["s"]), "{what}: String()");
     }
 }
@@ -149,7 +187,9 @@ fn headset_of(text: &str, dial_bits: &Value) -> Headset {
     Headset {
         model: v["model"].as_str().map(leak),
         online: v["online"].as_bool(),
-        dial: dial_bits.as_array().map(|d| (f32_bits(&d[0]), f32_bits(&d[1]))),
+        dial: dial_bits
+            .as_array()
+            .map(|d| (f32_bits(&d[0]), f32_bits(&d[1]))),
     }
 }
 
@@ -229,12 +269,20 @@ impl Sim {
     }
 
     fn devices_changed(&mut self) {
-        if let Some(on) = self.switch.update(self.dial_on, dial::has_balance(self.channels.len())) {
+        if let Some(on) = self
+            .switch
+            .update(self.dial_on, dial::has_balance(self.channels.len()))
+        {
             self.set_dial.push(on);
         }
     }
 
-    fn headset_changed(&mut self, now: Headset, answers: &mut dyn Iterator<Item = Option<Features>>, seen: &mut Seen) {
+    fn headset_changed(
+        &mut self,
+        now: Headset,
+        answers: &mut dyn Iterator<Item = Option<Features>>,
+        seen: &mut Seen,
+    ) {
         self.headset = now;
         match self.resend.update(now.model) {
             Some(ModelChange::Gone) => {
@@ -243,8 +291,12 @@ impl Sim {
             }
             Some(ModelChange::Appeared(_)) => {
                 self.features_asked += 1;
-                self.features = answers.next().expect("App asked for features: the fixture has the answer");
-                let sets: Vec<(String, f64)> = dial::resend(self.features.as_ref(), &self.chosen).map(|(k, v)| (k.to_owned(), v)).collect();
+                self.features = answers
+                    .next()
+                    .expect("App asked for features: the fixture has the answer");
+                let sets: Vec<(String, f64)> = dial::resend(self.features.as_ref(), &self.chosen)
+                    .map(|(k, v)| (k.to_owned(), v))
+                    .collect();
                 seen.resends += sets.len();
                 self.sets.extend(sets);
             }
@@ -264,10 +316,15 @@ impl Sim {
     fn round(&mut self, found: &Value, seen: &mut Seen) {
         self.lists += 1;
         seen.rounds += 1;
-        let found = if found.is_null() { Vec::new() } else { apps(found) };
+        let found = if found.is_null() {
+            Vec::new()
+        } else {
+            apps(found)
+        };
         let round = self.placer.round(&found, &self.channels, &self.assignments);
         seen.moves += round.moves.len();
-        self.assigns.extend(round.moves.iter().map(|&(pid, d)| (pid, d.to_owned())));
+        self.assigns
+            .extend(round.moves.iter().map(|&(pid, d)| (pid, d.to_owned())));
         if let Some(next) = round.assignments {
             seen.adoptions += 1;
             self.assignments = next;
@@ -292,13 +349,21 @@ fn scenarios_match_ts() {
             let what = format!("scenario {n} step {i} {}", step["event"]["t"]);
             let ev = &step["event"];
             let mut lists = step["answers"]["lists"].as_array().unwrap().iter();
-            let mut answers = step["answers"]["features"].as_array().unwrap().iter().map(features);
+            let mut answers = step["answers"]["features"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(features);
             // App's channels after this step: an input here (WP21 derives them; proven there).
             sim.channels = channels(&step["channels"]);
             match ev["t"].as_str().unwrap() {
                 "mount" | "restart" => {
                     // The new App asks the headset for its state: what it last reported.
-                    let now = if ev["t"] == "mount" { headset_of(s(&ev["headset"]), &ev["dial"]) } else { sim.headset };
+                    let now = if ev["t"] == "mount" {
+                        headset_of(s(&ev["headset"]), &ev["dial"])
+                    } else {
+                        sim.headset
+                    };
                     seen.restarts += usize::from(ev["t"] == "restart");
                     sim.mount(&mut seen);
                     sim.headset_changed(now, &mut answers, &mut seen);
@@ -318,7 +383,9 @@ fn scenarios_match_ts() {
                     }
                 }
                 "apps" | "listFail" => {}
-                "assignUI" => placement::assign(&mut sim.assignments, s(&ev["name"]), s(&ev["key"])),
+                "assignUI" => {
+                    placement::assign(&mut sim.assignments, s(&ev["name"]), s(&ev["key"]))
+                }
                 "headset" => {
                     let now = headset_of(s(&ev["text"]), &ev["dial"]);
                     sim.headset_changed(now, &mut answers, &mut seen);
@@ -340,35 +407,105 @@ fn scenarios_match_ts() {
                 }
                 other => panic!("{what}: unknown event {other}"),
             }
-            assert!(lists.next().is_none(), "{what}: TS listed apps more often than Rust ran rounds");
-            assert!(answers.next().is_none(), "{what}: TS asked for features more often than Rust");
+            assert!(
+                lists.next().is_none(),
+                "{what}: TS listed apps more often than Rust ran rounds"
+            );
+            assert!(
+                answers.next().is_none(),
+                "{what}: TS asked for features more often than Rust"
+            );
 
             let calls = &step["calls"];
-            assert_eq!(sim.lists as u64, calls["list"].as_u64().unwrap(), "{what}: rounds");
-            let assign: Vec<(u32, String)> = calls["assign"].as_array().unwrap().iter().map(|c| (c[0].as_u64().unwrap() as u32, s(&c[1]).to_owned())).collect();
+            assert_eq!(
+                sim.lists as u64,
+                calls["list"].as_u64().unwrap(),
+                "{what}: rounds"
+            );
+            let assign: Vec<(u32, String)> = calls["assign"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| (c[0].as_u64().unwrap() as u32, s(&c[1]).to_owned()))
+                .collect();
             assert_eq!(sim.assigns, assign, "{what}: apps.assign calls");
-            assert_eq!(sim.features_asked as u64, calls["features"].as_u64().unwrap(), "{what}: features() calls");
+            assert_eq!(
+                sim.features_asked as u64,
+                calls["features"].as_u64().unwrap(),
+                "{what}: features() calls"
+            );
             let set = calls["set"].as_array().unwrap();
-            assert_eq!(sim.sets.len(), set.len(), "{what}: headset.set calls {:?} vs {set:?}", sim.sets);
+            assert_eq!(
+                sim.sets.len(),
+                set.len(),
+                "{what}: headset.set calls {:?} vs {set:?}",
+                sim.sets
+            );
             for ((k, v), want) in sim.sets.iter().zip(set) {
                 assert_eq!(k, s(&want[0]), "{what}: set key");
                 same_number(*v, &want[1], &format!("{what}: set {k}"));
             }
-            let set_dial: Vec<bool> = calls["setDial"].as_array().unwrap().iter().map(|b| b.as_bool().unwrap()).collect();
+            let set_dial: Vec<bool> = calls["setDial"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| b.as_bool().unwrap())
+                .collect();
             assert_eq!(sim.set_dial, set_dial, "{what}: setDial calls");
             same_number(sim.balance, &step["balance"], &format!("{what}: balance"));
-            assert_eq!(to_js_string(&sim.assignments), s(&step["assignments"]), "{what}: assignments");
-            assert_eq!(to_js_string(&sim.chosen), s(&step["headsetSettings"]), "{what}: headsetSettings");
-            assert_eq!(to_js_string(&sim.features), s(&step["featuresState"]), "{what}: features");
-            assert_eq!(sim.audio, step["audioOn"].as_bool().unwrap(), "{what}: audioOn");
-            assert_eq!(dial::has_balance(sim.channels.len()), step["hasBalance"].as_bool().unwrap(), "{what}: hasBalance");
-            assert_eq!(sim.placer.adopted(), step["adopted"].as_bool().unwrap(), "{what}: adopted");
-            assert_eq!(sim.dial_on, step["dialOn"].as_bool().unwrap(), "{what}: dialOn");
-            assert_eq!(sim.display_on, step["displayOn"].as_bool().unwrap(), "{what}: displayOn");
+            assert_eq!(
+                to_js_string(&sim.assignments),
+                s(&step["assignments"]),
+                "{what}: assignments"
+            );
+            assert_eq!(
+                to_js_string(&sim.chosen),
+                s(&step["headsetSettings"]),
+                "{what}: headsetSettings"
+            );
+            assert_eq!(
+                to_js_string(&sim.features),
+                s(&step["featuresState"]),
+                "{what}: features"
+            );
+            assert_eq!(
+                sim.audio,
+                step["audioOn"].as_bool().unwrap(),
+                "{what}: audioOn"
+            );
+            assert_eq!(
+                dial::has_balance(sim.channels.len()),
+                step["hasBalance"].as_bool().unwrap(),
+                "{what}: hasBalance"
+            );
+            assert_eq!(
+                sim.placer.adopted(),
+                step["adopted"].as_bool().unwrap(),
+                "{what}: adopted"
+            );
+            assert_eq!(
+                sim.dial_on,
+                step["dialOn"].as_bool().unwrap(),
+                "{what}: dialOn"
+            );
+            assert_eq!(
+                sim.display_on,
+                step["displayOn"].as_bool().unwrap(),
+                "{what}: displayOn"
+            );
             let overlay = dial::overlay(sim.dial_on, sim.display_on, &sim.channels, sim.balance);
-            assert_eq!(to_js_string(&overlay), s(&step["overlay"]), "{what}: OLED overlay");
-            let report = dial::headset_report(sim.features.as_ref(), sim.headset.online, &sim.chosen);
-            assert_eq!(to_js_string(&report), s(&step["report"]), "{what}: agent headset report");
+            assert_eq!(
+                to_js_string(&overlay),
+                s(&step["overlay"]),
+                "{what}: OLED overlay"
+            );
+            let report =
+                dial::headset_report(sim.features.as_ref(), sim.headset.online, &sim.chosen);
+            assert_eq!(
+                to_js_string(&report),
+                s(&step["report"]),
+                "{what}: agent headset report"
+            );
             sim.lists = 0;
             sim.assigns.clear();
             sim.features_asked = 0;
@@ -384,8 +521,17 @@ fn scenarios_match_ts() {
     eprintln!(
         "scenarios: {steps} steps; rounds {}, adoptions {}, moves {}, dial->balance {} (dead zone {}), resent settings {}, \
          settings refused (no features) {}, restarts {}, headset gone {}; Linux UI scenarios {} with {} moves",
-        seen.rounds, seen.adoptions, seen.moves, seen.dial_balances, seen.dial_zero, seen.resends, seen.record_refused, seen.restarts, seen.gone,
-        seen.linux, seen.linux_moves
+        seen.rounds,
+        seen.adoptions,
+        seen.moves,
+        seen.dial_balances,
+        seen.dial_zero,
+        seen.resends,
+        seen.record_refused,
+        seen.restarts,
+        seen.gone,
+        seen.linux,
+        seen.linux_moves
     );
     // Coverage floor: a fixture that never exercised a path must not pass as if it had.
     for (what, count) in [
@@ -415,11 +561,25 @@ fn place_rounds_match_ts() {
         let assignments: OrdMap<String> = ordmap(s(&c["assignments"]));
         let mut placer = Placer::default();
         if c["adopted"].as_bool().unwrap() {
-            placer.round(&[AudioApp { pid: 0, name: String::new(), path: String::new(), device: None }], &[], &OrdMap::new());
+            placer.round(
+                &[AudioApp {
+                    pid: 0,
+                    name: String::new(),
+                    path: String::new(),
+                    device: None,
+                }],
+                &[],
+                &OrdMap::new(),
+            );
         }
         let round = placer.round(&found, &channels, &assignments);
         let out = &c["out"];
-        let want: Vec<(u32, &str)> = out["assign"].as_array().unwrap().iter().map(|m| (m[0].as_u64().unwrap() as u32, s(&m[1]))).collect();
+        let want: Vec<(u32, &str)> = out["assign"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| (m[0].as_u64().unwrap() as u32, s(&m[1])))
+            .collect();
         assert_eq!(round.moves, want, "case {n}: moves");
         let set: Vec<&str> = out["set"].as_array().unwrap().iter().map(s).collect();
         match (&round.assignments, set.as_slice()) {
@@ -430,13 +590,26 @@ fn place_rounds_match_ts() {
             }
             (got, want) => panic!("case {n}: assignments {got:?} vs TS {want:?}"),
         }
-        assert_eq!(placer.adopted(), out["adopted"].as_bool().unwrap(), "case {n}: adopted flag");
+        assert_eq!(
+            placer.adopted(),
+            out["adopted"].as_bool().unwrap(),
+            "case {n}: adopted flag"
+        );
         moves += round.moves.len();
         prototype += usize::from(found.iter().any(|a| a.name == "constructor"));
     }
-    eprintln!("place: {} rounds, {adopted} adoptions, {moves} moves", list.len());
-    assert!(adopted > 0 && moves > 0, "the place fixture never adopted or moved");
-    assert_eq!(prototype, 0, "prototype-named apps are a documented divergence; the generator must not make them");
+    eprintln!(
+        "place: {} rounds, {adopted} adoptions, {moves} moves",
+        list.len()
+    );
+    assert!(
+        adopted > 0 && moves > 0,
+        "the place fixture never adopted or moved"
+    );
+    assert_eq!(
+        prototype, 0,
+        "prototype-named apps are a documented divergence; the generator must not make them"
+    );
 }
 
 #[test]
@@ -451,13 +624,20 @@ fn js_number_f32_is_what_the_webview_parses() {
             js => {
                 let want = f64_bits(&js["bits"]);
                 let got = got.unwrap_or_else(|| panic!("{v:?}: None"));
-                assert_eq!(got.to_bits(), want.to_bits(), "{v:?}: {got:?} vs JSON.parse {want:?}");
+                assert_eq!(
+                    got.to_bits(),
+                    want.to_bits(),
+                    "{v:?}: {got:?} vs JSON.parse {want:?}"
+                );
                 assert_eq!(number_string(got), s(&js["s"]));
                 differs_as_f64 += usize::from(f64::from(v).to_bits() != want.to_bits());
             }
         }
     }
-    eprintln!("f32 -> JS number: {} values equal; `as f64` would differ on {differs_as_f64}", list.len());
+    eprintln!(
+        "f32 -> JS number: {} values equal; `as f64` would differ on {differs_as_f64}",
+        list.len()
+    );
     assert!(differs_as_f64 > 0);
 }
 
@@ -466,7 +646,9 @@ fn dial_matches_ts() {
     let list = cases("dial");
     let (mut fired, mut zero, mut naive_wrong) = (0, 0, 0);
     for (n, c) in list.iter().enumerate() {
-        let d = c["dial"].as_array().map(|d| (f32_bits(&d[0]), f32_bits(&d[1])));
+        let d = c["dial"]
+            .as_array()
+            .map(|d| (f32_bits(&d[0]), f32_bits(&d[1])));
         let on = c["on"].as_bool().unwrap();
         let got = DialFollower::default().update(d, on);
         match (&c["balance"], got) {
@@ -476,12 +658,17 @@ fn dial_matches_ts() {
                 fired += 1;
                 zero += usize::from(b == 0.0);
                 let (g, ch) = d.unwrap();
-                naive_wrong += usize::from(dial::balance_from_dial(f64::from(g), f64::from(ch)).to_bits() != b.to_bits());
+                naive_wrong += usize::from(
+                    dial::balance_from_dial(f64::from(g), f64::from(ch)).to_bits() != b.to_bits(),
+                );
             }
             (want, got) => panic!("case {n}: {d:?} on {on}: Rust {got:?} vs TS {want}"),
         }
     }
-    eprintln!("dial: {} cases, {fired} set a balance ({zero} in the dead zone); with `as f64` {naive_wrong} would differ", list.len());
+    eprintln!(
+        "dial: {} cases, {fired} set a balance ({zero} in the dead zone); with `as f64` {naive_wrong} would differ",
+        list.len()
+    );
     assert!(fired > 10_000 && zero > 0 && naive_wrong > 0);
 }
 
@@ -499,7 +686,11 @@ fn resend_matches_ts() {
             assert_eq!(*k, s(&w[0]), "case {n}");
             same_number(*v, &w[1], &format!("case {n} {k}"));
         }
-        assert_eq!(to_js_string(&f), s(&c["featuresSet"]), "case {n}: setFeatures");
+        assert_eq!(
+            to_js_string(&f),
+            s(&c["featuresSet"]),
+            "case {n}: setFeatures"
+        );
         sent += got.len();
     }
     eprintln!("resend: {} cases, {sent} values sent", list.len());
@@ -550,7 +741,10 @@ fn on_headset_setting_matches_ts() {
         }
         refused += usize::from(!sent);
     }
-    eprintln!("onHeadsetSetting: {} cases, {refused} without features", list.len());
+    eprintln!(
+        "onHeadsetSetting: {} cases, {refused} without features",
+        list.len()
+    );
     assert!(refused > 0 && refused < list.len());
 }
 
@@ -580,14 +774,29 @@ fn prototype_names_differ_only_in_adoption() {
         let found = apps(&c["found"]);
         let channels = channels(&c["channels"]);
         let round = Placer::default().round(&found, &channels, &OrdMap::new());
-        let want: Vec<(u32, &str)> = c["out"]["assign"].as_array().unwrap().iter().map(|m| (m[0].as_u64().unwrap() as u32, s(&m[1]))).collect();
+        let want: Vec<(u32, &str)> = c["out"]["assign"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| (m[0].as_u64().unwrap() as u32, s(&m[1])))
+            .collect();
         assert_eq!(round.moves, want, "{name}: moves");
         let ts = s(&c["out"]["set"][0]);
-        assert_eq!(ts, r#"{"Discord":"chat"}"#, "{name}: the TS adopts only Discord");
+        assert_eq!(
+            ts, r#"{"Discord":"chat"}"#,
+            "{name}: the TS adopts only Discord"
+        );
         let rust = to_js_string(&round.assignments.unwrap());
-        assert_eq!(rust, format!(r#"{{"{name}":"chat","Discord":"chat"}}"#), "{name}: Rust adopts both");
+        assert_eq!(
+            rust,
+            format!(r#"{{"{name}":"chat","Discord":"chat"}}"#),
+            "{name}: Rust adopts both"
+        );
     }
-    eprintln!("prototype names: {} cases, divergence confined to adoption", list.len());
+    eprintln!(
+        "prototype names: {} cases, divergence confined to adoption",
+        list.len()
+    );
 }
 
 /// For WP13/WP06: the `JsFormatter` of jsnum.rs writes an f32 through `as f64`, so a headset
@@ -599,4 +808,180 @@ fn js_formatter_writes_f32_unlike_tauri() {
     assert_eq!(serde_json::to_string(&0.91f32).unwrap(), "0.91");
     assert_eq!(to_js_string(&0.91f32), "0.9100000262260437");
     assert_eq!(dial::js_number_f32(0.91), Some(0.91));
+}
+
+// ---- WP22 acceptance: the daemon's policy object driven by fake headset events ----------------------
+
+use freeseries::headset::State;
+use freeseriesd::policy::dial::{DialPolicy, HeadsetIo, Input};
+use std::cell::RefCell;
+
+/// A headset that records what the policy asked of it.
+#[derive(Default)]
+struct FakeHeadset {
+    features: Option<Features>,
+    calls: RefCell<Vec<String>>,
+}
+
+impl HeadsetIo for FakeHeadset {
+    fn set_dial(&self, wanted: bool) {
+        self.calls.borrow_mut().push(format!("dial {wanted}"));
+    }
+    fn features(&self) -> Option<Features> {
+        self.features.clone()
+    }
+    fn set(&self, key: &str, value: u8) -> Result<(), String> {
+        self.calls.borrow_mut().push(format!("set {key} {value}"));
+        Ok(())
+    }
+}
+
+/// Fake dial events give the fixture balance: every dial position the TS saw gives the balance it
+/// computed (dead zone and the f32 -> JS number route included).
+#[test]
+fn fake_dial_events_give_the_fixture_balance() {
+    let none = OrdMap::new();
+    let (mut set, mut zero) = (0, 0);
+    for (n, c) in cases("dial").iter().enumerate() {
+        let dial = c["dial"]
+            .as_array()
+            .map(|d| (f32_bits(&d[0]), f32_bits(&d[1])));
+        let on = c["on"].as_bool().unwrap();
+        let state = State {
+            model: Some("Fake headset"),
+            online: Some(true),
+            dial,
+            ..State::default()
+        };
+        let headset = FakeHeadset::default();
+        let input = Input {
+            state: &state,
+            dial_on: on,
+            channels: 2,
+            chosen: &none,
+        };
+        let got = DialPolicy::default().settle(&input, Some(&headset));
+        match (&c["balance"], got) {
+            (Value::Null, None) => {}
+            (want @ Value::Object(_), Some(b)) => {
+                same_number(b, want, &format!("case {n}: {dial:?}"));
+                set += 1;
+                zero += usize::from(b == 0.0);
+            }
+            (want, got) => panic!("case {n}: {dial:?} on {on}: Rust {got:?} vs TS {want}"),
+        }
+        assert_eq!(
+            headset.calls.borrow()[0],
+            format!("dial {on}"),
+            "case {n}: claims the dial iff it is on"
+        );
+    }
+    assert!(
+        set > 1000 && zero > 0,
+        "{set} balances, {zero} in the dead zone"
+    );
+}
+
+/// Settings are resent when the headset appears (and again when it comes back), in the order of the
+/// model's settings, only the values the headset accepts.
+#[test]
+fn settings_are_resent_when_the_headset_appears() {
+    let mut resent = 0;
+    for (n, c) in cases("resend").iter().enumerate() {
+        let Some(f) = features(&c["features"]) else {
+            continue;
+        };
+        let chosen: OrdMap<f64> = ordmap(s(&c["chosen"]));
+        let want: Vec<String> = c["set"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|w| {
+                dial::to_u8(w[1]["v"].as_f64().unwrap()).map(|v| format!("set {} {v}", s(&w[0])))
+            })
+            .collect();
+        let headset = FakeHeadset {
+            features: Some(f.clone()),
+            ..FakeHeadset::default()
+        };
+        let mut policy = DialPolicy::default();
+        fn input<'a>(state: &'a State, chosen: &'a OrdMap<f64>) -> Input<'a> {
+            Input {
+                state,
+                dial_on: true,
+                channels: 1,
+                chosen,
+            }
+        }
+        let mut state = State::default();
+        policy.settle(&input(&state, &chosen), Some(&headset));
+        assert!(
+            headset.calls.borrow().iter().all(|c| c.starts_with("dial")),
+            "case {n}: nothing to send without a headset"
+        );
+        headset.calls.borrow_mut().clear();
+
+        state.model = Some(f.model);
+        policy.settle(&input(&state, &chosen), Some(&headset));
+        let sets: Vec<String> = headset
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| c.starts_with("set"))
+            .cloned()
+            .collect();
+        assert_eq!(sets, want, "case {n}: resent on appearing");
+        assert_eq!(policy.features(), Some(&f));
+        headset.calls.borrow_mut().clear();
+
+        state.online = Some(false); // the base station stays plugged in: no resend
+        state.model = Some(f.model);
+        policy.settle(&input(&state, &chosen), Some(&headset));
+        assert!(
+            headset.calls.borrow().is_empty(),
+            "case {n}: no resend when only `online` changes"
+        );
+
+        state.model = None; // unplugged
+        policy.settle(&input(&state, &chosen), Some(&headset));
+        assert_eq!(policy.features(), None);
+        state.model = Some(f.model); // plugged in again
+        policy.settle(&input(&state, &chosen), Some(&headset));
+        let again = headset
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| c.starts_with("set"))
+            .count();
+        assert_eq!(again, want.len(), "case {n}: resent when it comes back");
+        resent += want.len();
+    }
+    assert!(resent > 0, "the fixture sent nothing");
+}
+
+/// The dial is claimed only while there is a second channel to balance against, and a repeat costs
+/// the headset nothing.
+#[test]
+fn the_dial_is_claimed_only_with_a_second_channel() {
+    let none = OrdMap::new();
+    let state = State::default();
+    let headset = FakeHeadset::default();
+    let mut p = DialPolicy::default();
+    let mut run = |dial_on, channels| {
+        p.settle(
+            &Input {
+                state: &state,
+                dial_on,
+                channels,
+                chosen: &none,
+            },
+            Some(&headset),
+        );
+        headset.calls.borrow_mut().drain(..).collect::<Vec<_>>()
+    };
+    assert_eq!(run(true, 1), ["dial false"]);
+    assert_eq!(run(true, 1), Vec::<String>::new());
+    assert_eq!(run(true, 2), ["dial true"]);
+    assert_eq!(run(false, 2), ["dial false"]);
+    assert_eq!(run(false, 2), Vec::<String>::new());
 }

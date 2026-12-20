@@ -160,8 +160,15 @@ pub fn overlay(
     channels: &[VirtualChannel],
     balance: f64,
 ) -> Option<Overlay<'_>> {
-    let second = channels.get(1).map(|c| c.label.as_str()).filter(|l| !l.is_empty())?;
-    (dial_on && display_on).then_some(Overlay { value: balance, left: "Game", right: second })
+    let second = channels
+        .get(1)
+        .map(|c| c.label.as_str())
+        .filter(|l| !l.is_empty())?;
+    (dial_on && display_on).then_some(Overlay {
+        value: balance,
+        left: "Game",
+        right: second,
+    })
 }
 
 /// What changed about the headset, for App's `useEffect(…, [p.headset, model])`.
@@ -197,17 +204,27 @@ impl Resend {
 /// The `p.headset.set(key, value)` calls App makes once the features arrived, in the order of the
 /// model's settings: every setting with a stored choice under `"<features.model>:<key>"`.
 /// Pass each value through [`to_u8`] before `Headset::set` (which clamps to min..=max).
-pub fn resend<'a>(features: Option<&'a Features>, chosen: &'a OrdMap<f64>) -> impl Iterator<Item = (&'static str, f64)> + 'a {
-    features
-        .into_iter()
-        .flat_map(move |f| f.settings.iter().filter_map(move |s| choice(chosen, f.model, s.key).map(|v| (s.key, v))))
+pub fn resend<'a>(
+    features: Option<&'a Features>,
+    chosen: &'a OrdMap<f64>,
+) -> impl Iterator<Item = (&'static str, f64)> + 'a {
+    features.into_iter().flat_map(move |f| {
+        f.settings
+            .iter()
+            .filter_map(move |s| choice(chosen, f.model, s.key).map(|v| (s.key, v)))
+    })
 }
 
 /// `chosen[`${model}:${key}`]` without building the key string.
 fn choice(chosen: &OrdMap<f64>, model: &str, key: &str) -> Option<f64> {
     chosen
         .iter()
-        .find(|(k, _)| k.len() == model.len() + 1 + key.len() && k.starts_with(model) && k.as_bytes()[model.len()] == b':' && k.ends_with(key))
+        .find(|(k, _)| {
+            k.len() == model.len() + 1 + key.len()
+                && k.starts_with(model)
+                && k.as_bytes()[model.len()] == b':'
+                && k.ends_with(key)
+        })
         .map(|(_, v)| *v)
 }
 
@@ -221,7 +238,12 @@ pub fn to_u8(v: f64) -> Option<u8> {
 /// The Plugins page's `onHeadsetSetting(key, value)`:
 /// `if (!features) return; setHeadsetSettings({ ...headsetSettings, [`${features.model}:${key}`]: value }); p.headset.set(key, value)`.
 /// `true`: remembered, now send it.
-pub fn record_setting(features: Option<&Features>, chosen: &mut OrdMap<f64>, key: &str, value: f64) -> bool {
+pub fn record_setting(
+    features: Option<&Features>,
+    chosen: &mut OrdMap<f64>,
+    key: &str,
+    value: f64,
+) -> bool {
     let Some(f) = features else { return false };
     chosen.insert(format!("{}:{key}", f.model), value);
     true
@@ -241,7 +263,11 @@ pub struct HeadsetReport<'a> {
 ///   return value === undefined ? [] : [[s.label, s.names[value - s.min] ?? String(value)]];
 /// })) } : null
 /// ```
-pub fn headset_report<'a>(features: Option<&'a Features>, online: Option<bool>, chosen: &OrdMap<f64>) -> Option<HeadsetReport<'a>> {
+pub fn headset_report<'a>(
+    features: Option<&'a Features>,
+    online: Option<bool>,
+    chosen: &OrdMap<f64>,
+) -> Option<HeadsetReport<'a>> {
     let f = features.filter(|_| online == Some(true))?;
     let mut settings = OrdMap::new();
     for s in &f.settings {
@@ -250,7 +276,10 @@ pub fn headset_report<'a>(features: Option<&'a Features>, online: Option<bool>, 
             settings.insert(s.label.to_owned(), name);
         }
     }
-    Some(HeadsetReport { model: f.model, settings })
+    Some(HeadsetReport {
+        model: f.model,
+        settings,
+    })
 }
 
 /// `s.names[value - s.min]`: JS looks the number up by its string, so only a whole number in
@@ -266,14 +295,85 @@ fn setting_name(s: &SettingInfo, value: f64) -> Option<&'static str> {
 // ---------------------------------------------------------------------------------------------------
 // The daemon side.
 
-#[derive(Default)]
-struct Runtime {
+/// The headset as the dial policy drives it (`freeseries::headset::Headset`; tests use a fake).
+pub trait HeadsetIo {
+    fn set_dial(&self, wanted: bool);
+    fn features(&self) -> Option<Features>;
+    fn set(&self, key: &str, value: u8) -> Result<(), String>;
+}
+
+impl HeadsetIo for freeseries::headset::Headset {
+    fn set_dial(&self, wanted: bool) {
+        freeseries::headset::Headset::set_dial(self, wanted)
+    }
+    fn features(&self) -> Option<Features> {
+        freeseries::headset::Headset::features(self)
+    }
+    fn set(&self, key: &str, value: u8) -> Result<(), String> {
+        freeseries::headset::Headset::set(self, key, value)
+    }
+}
+
+/// What the effects read: the settings and the world as they are now.
+pub struct Input<'a> {
+    /// The headset's state (the dial in it is masked unless we own the dial).
+    pub state: &'a State,
+    /// The `dial` setting.
+    pub dial_on: bool,
+    /// `channels.length`.
+    pub channels: usize,
+    /// The `headsetSettings` setting.
+    pub chosen: &'a OrdMap<f64>,
+}
+
+/// App's three dial effects in one place (the daemon's and the tests' entry point). Call [`settle`]
+/// whenever any input changed; changes that arrive together count as one, as React batches them.
+///
+/// [`settle`]: DialPolicy::settle
+#[derive(Debug, Default, Clone)]
+pub struct DialPolicy {
     switch: DialSwitch,
     follower: DialFollower,
     resend: Resend,
+    features: Option<Features>,
+}
+
+impl DialPolicy {
+    /// Claims or releases the dial, sends the stored settings when a headset appeared, and returns the
+    /// new balance when the dial moved (or was switched on): store it as the `balance` setting.
+    pub fn settle(&mut self, i: &Input, headset: Option<&dyn HeadsetIo>) -> Option<f64> {
+        if let Some(on) = self.switch.update(i.dial_on, has_balance(i.channels))
+            && let Some(h) = headset
+        {
+            h.set_dial(on);
+        }
+        match self.resend.update(i.state.model) {
+            Some(ModelChange::Gone) => self.features = None,
+            Some(ModelChange::Appeared(_)) => {
+                self.features = headset.and_then(|h| h.features());
+                if let Some(h) = headset {
+                    for (key, value) in resend(self.features.as_ref(), i.chosen) {
+                        if let Some(v) = to_u8(value) {
+                            let _ = h.set(key, v);
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+        self.follower.update(i.state.dial, i.dial_on)
+    }
+
+    /// What the headset can do, once it appeared.
+    pub fn features(&self) -> Option<&Features> {
+        self.features.as_ref()
+    }
+}
+
+struct Runtime {
+    policy: DialPolicy,
     /// The last headset state (the dial in it is masked unless we own the dial).
     state: State,
-    features: Option<Features>,
     /// What the settings said when last looked at.
     dial_on: bool,
     source: Option<String>,
@@ -294,14 +394,13 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     if !enabled() {
         return Ok(());
     }
-    let (dial_on, source) =
-        settings::with(|s| (s.dial, s.source.clone())).unwrap_or((true, None));
+    let (dial_on, source) = settings::with(|s| (s.dial, s.source.clone())).unwrap_or((true, None));
     RT.with(|r| {
         *r.borrow_mut() = Some(Runtime {
+            policy: DialPolicy::default(),
+            state: crate::headset_host::state(),
             dial_on,
             source,
-            state: crate::headset_host::state(),
-            ..Runtime::default()
         })
     });
     // The headset thread only posts: the state is looked at on the main loop.
@@ -390,26 +489,15 @@ fn settle(cx: &Rc<Daemon>) {
         let Some(rt) = r.as_mut() else { return };
         rt.dial_on = dial_on;
         rt.source = source;
-        if let Some(on) = rt.switch.update(dial_on, has_balance(count))
-            && let Some(h) = &headset
-        {
-            h.set_dial(on);
-        }
-        match rt.resend.update(rt.state.model) {
-            Some(ModelChange::Gone) => rt.features = None,
-            Some(ModelChange::Appeared(_)) => {
-                rt.features = headset.as_ref().and_then(|h| h.features());
-                if let Some(h) = &headset {
-                    for (key, value) in resend(rt.features.as_ref(), &chosen) {
-                        if let Some(v) = to_u8(value) {
-                            let _ = h.set(key, v);
-                        }
-                    }
-                }
-            }
-            None => {}
-        }
-        balance = rt.follower.update(rt.state.dial, dial_on);
+        let input = Input {
+            state: &rt.state,
+            dial_on,
+            channels: count,
+            chosen: &chosen,
+        };
+        balance = rt
+            .policy
+            .settle(&input, headset.as_ref().map(|h| h as &dyn HeadsetIo));
     });
     if let Some(b) = balance {
         let mut patch = OrdMap::new();
@@ -423,7 +511,11 @@ fn settle(cx: &Rc<Daemon>) {
 /// The Plugins page's `onHeadsetSetting(key, value)` for the daemon: remembers the choice under
 /// `"<model>:<key>"` and sends it. Nothing happens without a headset's features. Main loop.
 pub fn on_headset_setting(key: &str, value: f64) -> Result<(), String> {
-    let features = RT.with(|r| r.borrow().as_ref().and_then(|rt| rt.features.clone()));
+    let features = RT.with(|r| {
+        r.borrow()
+            .as_ref()
+            .and_then(|rt| rt.policy.features().cloned())
+    });
     let Some(mut chosen) = settings::with(|s| s.headset_settings.clone()) else {
         return Err("settings are not loaded yet".into());
     };
@@ -449,7 +541,7 @@ pub fn report_json() -> serde_json::Value {
     RT.with(|r| {
         let r = r.borrow();
         let rt = r.as_ref()?;
-        let report = headset_report(rt.features.as_ref(), rt.state.online, &chosen)?;
+        let report = headset_report(rt.policy.features(), rt.state.online, &chosen)?;
         serde_json::to_value(report).ok()
     })
     .unwrap_or(serde_json::Value::Null)
