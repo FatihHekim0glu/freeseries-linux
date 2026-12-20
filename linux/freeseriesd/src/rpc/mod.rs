@@ -9,6 +9,7 @@
 
 pub mod agent;
 pub mod apps;
+pub mod compare;
 pub mod defaults;
 pub mod desktop;
 pub mod engine;
@@ -269,9 +270,10 @@ pub fn dispatch_line(client: ClientId, line: &[u8]) -> Option<(Value, Result<Val
 /// Asks the core, then every handler file in turn.
 pub fn dispatch(call: &Call) -> Handled {
     type Handler = fn(&Call) -> Handled;
-    const HANDLERS: [Handler; 13] = [
+    const HANDLERS: [Handler; 14] = [
         core,
         engine::handle,
+        compare::handle,
         defaults::handle,
         setup::handle,
         apps::handle,
@@ -370,11 +372,25 @@ mod tests {
 
     #[test]
     fn the_daemon_owns_the_areas_that_have_moved() {
-        // Stage 2 so far: settings (WP20). Each later work package adds its own area here.
-        assert_eq!(owns(), ["settings"]);
-        // Stage 2 proper is all nine: only then does the UI stop launching hidden (WP26).
-        assert_eq!(owns_all(), owns().len() == AREAS);
-        assert!(!owns_all(), "the other areas are not flipped yet");
+        use crate::policy;
+        // Const-driven, so flipping an area's `OWNED` (the Stage 2 flip) does not edit this test:
+        // `owns()` is exactly the areas whose flag is true (no test env sets `FREESERIES_OWNS_ALL`).
+        let flags = [
+            ("settings", policy::settings::OWNED),
+            ("plan", policy::plan::OWNED),
+            ("placement", policy::placement::OWNED),
+            ("dial", policy::dial::OWNED),
+            ("tray", policy::tray::OWNED),
+            ("hotkeys", policy::actions::OWNED),
+            ("screen", policy::screen::OWNED),
+            ("agent", policy::agent::OWNED),
+            ("autoeq", policy::autoeq::OWNED),
+        ];
+        assert_eq!(flags.len(), AREAS);
+        let owned: Vec<&str> = flags.iter().filter(|f| f.1).map(|f| f.0).collect();
+        assert_eq!(owns(), owned);
+        // Stage 2 proper is all nine: only then does the UI stop launching hidden.
+        assert_eq!(owns_all(), owned.len() == AREAS);
     }
 
     #[test]
