@@ -54,25 +54,14 @@ pub fn name_json(name: &str) -> String {
 }
 
 /// One property event (`subject`, `key`, `value`), applied to the snapshot.
-pub fn apply(
-    snap: &mut Snapshot,
-    which: Which,
-    subject: u32,
-    key: Option<&str>,
-    value: Option<&str>,
-) -> Change {
+pub fn apply(snap: &mut Snapshot, which: Which, subject: u32, key: Option<&str>, value: Option<&str>) -> Change {
     match which {
         Which::Default => apply_default(snap, subject, key, value),
         Which::Settings => apply_settings(snap, subject, key, value),
     }
 }
 
-fn apply_default(
-    snap: &mut Snapshot,
-    subject: u32,
-    key: Option<&str>,
-    value: Option<&str>,
-) -> Change {
+fn apply_default(snap: &mut Snapshot, subject: u32, key: Option<&str>, value: Option<&str>) -> Change {
     let d = &mut snap.defaults;
     match key {
         None if subject == 0 => {
@@ -117,12 +106,7 @@ fn apply_default(
     }
 }
 
-fn apply_settings(
-    snap: &mut Snapshot,
-    subject: u32,
-    key: Option<&str>,
-    value: Option<&str>,
-) -> Change {
+fn apply_settings(snap: &mut Snapshot, subject: u32, key: Option<&str>, value: Option<&str>) -> Change {
     if subject != 0 {
         return Change::Nothing;
     }
@@ -165,77 +149,26 @@ mod tests {
     fn defaults_targets_and_clearing() {
         let mut s = Snapshot::new("freeseries");
         s.defaults.bound = true;
-        assert_eq!(
-            apply(
-                &mut s,
-                Which::Default,
-                0,
-                Some("default.audio.sink"),
-                Some(r#"{ "name": "alsa_output.x" }"#)
-            ),
-            Change::Defaults
-        );
+        assert_eq!(apply(&mut s, Which::Default, 0, Some("default.audio.sink"), Some(r#"{ "name": "alsa_output.x" }"#)), Change::Defaults);
         s.defaults.pending_sink = Some("freeseries.main".into());
-        apply(
-            &mut s,
-            Which::Default,
-            0,
-            Some("default.configured.audio.sink"),
-            Some(&name_json("freeseries.main")),
-        );
+        apply(&mut s, Which::Default, 0, Some("default.configured.audio.sink"), Some(&name_json("freeseries.main")));
         assert_eq!(s.defaults.sink.as_deref(), Some("alsa_output.x"));
-        assert_eq!(
-            s.defaults.configured_sink.as_deref(),
-            Some("freeseries.main")
-        );
-        assert_eq!(
-            s.defaults.pending_sink, None,
-            "the echo clears the pending write"
-        );
+        assert_eq!(s.defaults.configured_sink.as_deref(), Some("freeseries.main"));
+        assert_eq!(s.defaults.pending_sink, None, "the echo clears the pending write");
 
-        assert_eq!(
-            apply(
-                &mut s,
-                Which::Default,
-                77,
-                Some("target.object"),
-                Some("1234")
-            ),
-            Change::Target(77)
-        );
+        assert_eq!(apply(&mut s, Which::Default, 77, Some("target.object"), Some("1234")), Change::Target(77));
         apply(&mut s, Which::Default, 77, Some("target.node"), Some("-1"));
-        assert_eq!(
-            s.defaults.targets[&77],
-            StreamTargets {
-                object: Some(Target::Serial(1234)),
-                node: Some(Target::FollowDefault)
-            }
-        );
-        apply(
-            &mut s,
-            Which::Default,
-            78,
-            Some("target.object"),
-            Some("alsa_output.x"),
-        );
-        assert_eq!(
-            s.defaults.targets[&78].object,
-            Some(Target::Name("alsa_output.x".into()))
-        );
+        assert_eq!(s.defaults.targets[&77], StreamTargets { object: Some(Target::Serial(1234)), node: Some(Target::FollowDefault) });
+        apply(&mut s, Which::Default, 78, Some("target.object"), Some("alsa_output.x"));
+        assert_eq!(s.defaults.targets[&78].object, Some(Target::Name("alsa_output.x".into())));
         // Clearing one key keeps the other; clearing the subject drops it.
         apply(&mut s, Which::Default, 77, Some("target.object"), None);
         assert_eq!(s.defaults.targets[&77].object, None);
-        assert_eq!(
-            apply(&mut s, Which::Default, 77, None, None),
-            Change::Target(77)
-        );
+        assert_eq!(apply(&mut s, Which::Default, 77, None, None), Change::Target(77));
         assert!(!s.defaults.targets.contains_key(&77));
         // A None key on subject 0 clears both defaults, not the targets.
         apply(&mut s, Which::Default, 0, None, None);
-        assert_eq!(
-            (s.defaults.sink.clone(), s.defaults.configured_sink.clone()),
-            (None, None)
-        );
+        assert_eq!((s.defaults.sink.clone(), s.defaults.configured_sink.clone()), (None, None));
         assert!(s.defaults.targets.contains_key(&78));
         // WirePlumber restarting forgets everything.
         removed(&mut s, Which::Default);
@@ -246,43 +179,13 @@ mod tests {
     fn the_graph_rate_honours_a_forced_rate() {
         let mut s = Snapshot::new("freeseries");
         assert_eq!(s.rate(), 48_000);
-        assert_eq!(
-            apply(
-                &mut s,
-                Which::Settings,
-                0,
-                Some("clock.rate"),
-                Some("44100")
-            ),
-            Change::Rate
-        );
+        assert_eq!(apply(&mut s, Which::Settings, 0, Some("clock.rate"), Some("44100")), Change::Rate);
         assert_eq!(s.rate(), 44_100);
-        apply(
-            &mut s,
-            Which::Settings,
-            0,
-            Some("clock.force-rate"),
-            Some("96000"),
-        );
+        apply(&mut s, Which::Settings, 0, Some("clock.force-rate"), Some("96000"));
         assert_eq!(s.rate(), 96_000);
-        apply(
-            &mut s,
-            Which::Settings,
-            0,
-            Some("clock.force-rate"),
-            Some("0"),
-        );
+        apply(&mut s, Which::Settings, 0, Some("clock.force-rate"), Some("0"));
         assert_eq!(s.rate(), 44_100, "0 means not forced");
-        assert_eq!(
-            apply(
-                &mut s,
-                Which::Settings,
-                0,
-                Some("clock.quantum"),
-                Some("1024")
-            ),
-            Change::Nothing
-        );
+        assert_eq!(apply(&mut s, Which::Settings, 0, Some("clock.quantum"), Some("1024")), Change::Nothing);
         removed(&mut s, Which::Settings);
         assert_eq!(s.rate(), 48_000);
     }

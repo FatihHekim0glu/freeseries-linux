@@ -17,11 +17,7 @@ pub struct Failing {
 impl Failing {
     /// Takes what is wrong now, if anything. Returns it once it has lasted `HICCUP`, and whether this
     /// is the moment to tell the user (once per failure).
-    pub fn update(
-        &mut self,
-        problem: Option<String>,
-        now: std::time::Instant,
-    ) -> (Option<String>, bool) {
+    pub fn update(&mut self, problem: Option<String>, now: std::time::Instant) -> (Option<String>, bool) {
         let Some(problem) = problem else {
             *self = Failing::default();
             return (None, false);
@@ -45,21 +41,9 @@ mod tests {
         let (mut f, t) = (Failing::default(), Instant::now());
         let gone = || Some("gone".to_string());
         assert_eq!(f.update(gone(), t), (None, false), "a hiccup says nothing");
-        assert_eq!(
-            f.update(gone(), t + HICCUP),
-            (gone(), true),
-            "lasting: shown and told"
-        );
-        assert_eq!(
-            f.update(gone(), t + HICCUP * 2),
-            (gone(), false),
-            "told once"
-        );
+        assert_eq!(f.update(gone(), t + HICCUP), (gone(), true), "lasting: shown and told");
+        assert_eq!(f.update(gone(), t + HICCUP * 2), (gone(), false), "told once");
         assert_eq!(f.update(None, t + HICCUP * 3), (None, false));
-        assert_eq!(
-            f.update(gone(), t + HICCUP * 3 + Duration::from_secs(1)),
-            (None, false),
-            "a new failure starts over"
-        );
+        assert_eq!(f.update(gone(), t + HICCUP * 3 + Duration::from_secs(1)), (None, false), "a new failure starts over");
     }
 }

@@ -34,9 +34,7 @@ impl Instance {
         match value.unwrap_or("") {
             "" => Ok(Instance::Release),
             "dev" => Ok(Instance::Dev),
-            other => Err(format!(
-                "FREESERIES_INSTANCE={other}: only \"dev\" (or nothing) is known"
-            )),
+            other => Err(format!("FREESERIES_INSTANCE={other}: only \"dev\" (or nothing) is known")),
         }
     }
 
@@ -78,9 +76,7 @@ impl Instance {
 fn xdg(env: &dyn Fn(&str) -> Option<String>, var: &str, fallback: &str) -> Option<PathBuf> {
     match env(var) {
         Some(v) if Path::new(&v).is_absolute() => Some(PathBuf::from(v)),
-        _ => env("HOME")
-            .filter(|h| Path::new(h).is_absolute())
-            .map(|h| PathBuf::from(h).join(fallback)),
+        _ => env("HOME").filter(|h| Path::new(h).is_absolute()).map(|h| PathBuf::from(h).join(fallback)),
     }
 }
 
@@ -111,11 +107,7 @@ impl Paths {
             .filter(|v| Path::new(v).is_absolute())
             .map(|v| PathBuf::from(v).join(name))
             .ok_or("XDG_RUNTIME_DIR is not set: freeseriesd needs a user session")?;
-        let dir = |var, fallback| {
-            xdg(env, var, fallback)
-                .map(|d| d.join(name))
-                .ok_or(format!("neither {var} nor HOME is set"))
-        };
+        let dir = |var, fallback| xdg(env, var, fallback).map(|d| d.join(name)).ok_or(format!("neither {var} nor HOME is set"));
         Ok(Paths {
             runtime,
             config: dir("XDG_CONFIG_HOME", ".config")?,
@@ -156,28 +148,13 @@ impl Paths {
 }
 
 /// `$XDG_CONFIG_HOME/freeseries[-dev]/settings.json`, falling back to `$HOME/.config/...`.
-pub fn settings_path_with(
-    env: &dyn Fn(&str) -> Option<String>,
-    instance: Instance,
-) -> Option<PathBuf> {
-    Some(
-        xdg(env, "XDG_CONFIG_HOME", ".config")?
-            .join(instance.dir_name())
-            .join("settings.json"),
-    )
+pub fn settings_path_with(env: &dyn Fn(&str) -> Option<String>, instance: Instance) -> Option<PathBuf> {
+    Some(xdg(env, "XDG_CONFIG_HOME", ".config")?.join(instance.dir_name()).join("settings.json"))
 }
 
 /// `$XDG_CACHE_HOME/freeseries[-dev]/autoeq/INDEX.md`, falling back to `$HOME/.cache/...`.
-pub fn autoeq_index_path_with(
-    env: &dyn Fn(&str) -> Option<String>,
-    instance: Instance,
-) -> Option<PathBuf> {
-    Some(
-        xdg(env, "XDG_CACHE_HOME", ".cache")?
-            .join(instance.dir_name())
-            .join("autoeq")
-            .join("INDEX.md"),
-    )
+pub fn autoeq_index_path_with(env: &dyn Fn(&str) -> Option<String>, instance: Instance) -> Option<PathBuf> {
+    Some(xdg(env, "XDG_CACHE_HOME", ".cache")?.join(instance.dir_name()).join("autoeq").join("INDEX.md"))
 }
 
 pub fn settings_path(instance: Instance) -> Option<PathBuf> {
@@ -201,9 +178,7 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
 /// Creates `path`'s directories with mode 0700.
 pub fn ensure_parent(path: &Path) -> io::Result<()> {
     match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => {
-            DirBuilder::new().recursive(true).mode(0o700).create(dir)
-        }
+        Some(dir) if !dir.as_os_str().is_empty() => DirBuilder::new().recursive(true).mode(0o700).create(dir),
         _ => Ok(()),
     }
 }
@@ -212,22 +187,12 @@ pub fn ensure_parent(path: &Path) -> io::Result<()> {
 /// fsync the directory. A kill at any point leaves either the old or the new complete file.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     ensure_parent(path)?;
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::other("no file name"))?
-        .to_string_lossy();
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let name = path.file_name().ok_or_else(|| io::Error::other("no file name"))?.to_string_lossy();
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     let _ = fs::remove_file(&tmp); // a leftover of a killed earlier run of the same pid
     let result = (|| {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         fs::rename(&tmp, path)?;
@@ -243,23 +208,13 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// (`.settings.json.<pid>.tmp`, mode 0600; pre-work policy-settings-tray finding 10). Call once at start,
 /// before the first write: the daemon is the only writer of its instance's files.
 pub fn sweep_temps(path: &Path) {
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-        return;
-    };
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return };
     let prefix = format!(".{}.", name.to_string_lossy());
-    let Ok(entries) = fs::read_dir(if dir.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        dir
-    }) else {
-        return;
-    };
+    let Ok(entries) = fs::read_dir(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }) else { return };
     for e in entries.flatten() {
         let n = e.file_name();
         let n = n.to_string_lossy();
-        let pid = n
-            .strip_prefix(&prefix)
-            .and_then(|rest| rest.strip_suffix(".tmp"));
+        let pid = n.strip_prefix(&prefix).and_then(|rest| rest.strip_suffix(".tmp"));
         if pid.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
             let _ = fs::remove_file(e.path());
         }
@@ -276,10 +231,7 @@ pub struct WriteThrottle {
 
 impl WriteThrottle {
     pub fn new(interval: Duration) -> Self {
-        Self {
-            interval,
-            due: None,
-        }
+        Self { interval, due: None }
     }
     /// A change happened. The first one after a write schedules the next write `interval` later.
     pub fn touch(&mut self, now: Instant) {
@@ -310,63 +262,24 @@ mod tests {
     use super::*;
 
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-        move |k| {
-            pairs
-                .iter()
-                .find(|(key, _)| *key == k)
-                .map(|(_, v)| v.to_string())
-        }
+        move |k| pairs.iter().find(|(key, _)| *key == k).map(|(_, v)| v.to_string())
     }
 
     #[test]
     fn each_instance_has_its_own_names_everywhere() {
-        let e = env(&[
-            ("XDG_RUNTIME_DIR", "/run/user/1000"),
-            ("HOME", "/home/u"),
-            ("XDG_STATE_HOME", "relative/is/ignored"),
-        ]);
+        let e = env(&[("XDG_RUNTIME_DIR", "/run/user/1000"), ("HOME", "/home/u"), ("XDG_STATE_HOME", "relative/is/ignored")]);
         let release = Paths::with(&e, Instance::Release).unwrap();
-        assert_eq!(
-            release.socket(),
-            PathBuf::from("/run/user/1000/freeseries/daemon.sock")
-        );
-        assert_eq!(
-            release.settings(),
-            PathBuf::from("/home/u/.config/freeseries/settings.json")
-        );
-        assert_eq!(
-            release.logs(),
-            PathBuf::from("/home/u/.local/state/freeseries/logs")
-        );
-        assert_eq!(
-            release.autoeq_index(),
-            PathBuf::from("/home/u/.cache/freeseries/autoeq/INDEX.md")
-        );
+        assert_eq!(release.socket(), PathBuf::from("/run/user/1000/freeseries/daemon.sock"));
+        assert_eq!(release.settings(), PathBuf::from("/home/u/.config/freeseries/settings.json"));
+        assert_eq!(release.logs(), PathBuf::from("/home/u/.local/state/freeseries/logs"));
+        assert_eq!(release.autoeq_index(), PathBuf::from("/home/u/.cache/freeseries/autoeq/INDEX.md"));
         let dev = Paths::with(&e, Instance::Dev).unwrap();
-        assert_eq!(
-            dev.socket(),
-            PathBuf::from("/run/user/1000/freeseries-dev/daemon.sock")
-        );
-        assert_eq!(
-            dev.handback(),
-            PathBuf::from("/home/u/.local/state/freeseries-dev/handback.json")
-        );
-        assert_eq!(
-            (Instance::Release.agent_port(), Instance::Dev.agent_port()),
-            (47630, 47631)
-        );
-        assert_eq!(
-            (
-                Instance::Release.node_name("main"),
-                Instance::Dev.node_name("mic")
-            ),
-            ("freeseries.main".into(), "freeseries-dev.mic".into())
-        );
+        assert_eq!(dev.socket(), PathBuf::from("/run/user/1000/freeseries-dev/daemon.sock"));
+        assert_eq!(dev.handback(), PathBuf::from("/home/u/.local/state/freeseries-dev/handback.json"));
+        assert_eq!((Instance::Release.agent_port(), Instance::Dev.agent_port()), (47630, 47631));
+        assert_eq!((Instance::Release.node_name("main"), Instance::Dev.node_name("mic")), ("freeseries.main".into(), "freeseries-dev.mic".into()));
         assert_eq!(settings_path_with(&e, Instance::Dev), Some(dev.settings()));
-        assert_eq!(
-            autoeq_index_path_with(&e, Instance::Release),
-            Some(release.autoeq_index())
-        );
+        assert_eq!(autoeq_index_path_with(&e, Instance::Release), Some(release.autoeq_index()));
     }
 
     #[test]
@@ -377,33 +290,17 @@ mod tests {
         write_atomic(&file, b"{}").unwrap();
         write_atomic(&file, b"{\"a\":1}").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"{\"a\":1}");
-        assert_eq!(
-            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        assert_eq!(
-            fs::metadata(file.parent().unwrap())
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o700
-        );
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(file.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
         for leftover in [".settings.json.123.tmp", ".settings.json.9.tmp"] {
             fs::write(file.with_file_name(leftover), b"secret").unwrap();
         }
         fs::write(file.with_file_name(".settings.json.x.tmp"), b"not ours").unwrap();
         fs::write(file.with_file_name(".state.json.5.tmp"), b"another file's").unwrap();
         sweep_temps(&file);
-        let mut left: Vec<String> = fs::read_dir(file.parent().unwrap())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
+        let mut left: Vec<String> = fs::read_dir(file.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         left.sort();
-        assert_eq!(
-            left,
-            [".settings.json.x.tmp", ".state.json.5.tmp", "settings.json"]
-        );
+        assert_eq!(left, [".settings.json.x.tmp", ".state.json.5.tmp", "settings.json"]);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -415,11 +312,7 @@ mod tests {
         for i in 0..30 {
             w.touch(t0 + Duration::from_millis(i * 33));
         }
-        assert_eq!(
-            w.deadline(),
-            Some(t0 + Duration::from_millis(500)),
-            "the first change of a burst sets the time"
-        );
+        assert_eq!(w.deadline(), Some(t0 + Duration::from_millis(500)), "the first change of a burst sets the time");
         assert!(!w.take_due(t0 + Duration::from_millis(499)));
         assert!(w.take_due(t0 + Duration::from_millis(500)));
         assert!(!w.take_due(t0 + Duration::from_millis(501)), "once");
@@ -431,13 +324,7 @@ mod tests {
     #[test]
     fn no_runtime_dir_no_daemon() {
         assert!(Paths::with(&env(&[("HOME", "/home/u")]), Instance::Release).is_err());
-        assert!(
-            Paths::with(
-                &env(&[("XDG_RUNTIME_DIR", "run"), ("HOME", "/home/u")]),
-                Instance::Release
-            )
-            .is_err()
-        );
+        assert!(Paths::with(&env(&[("XDG_RUNTIME_DIR", "run"), ("HOME", "/home/u")]), Instance::Release).is_err());
     }
 
     #[test]

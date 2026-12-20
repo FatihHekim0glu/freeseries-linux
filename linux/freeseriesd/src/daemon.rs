@@ -132,12 +132,7 @@ impl Waker {
     pub fn wake(&self) {
         // SAFETY: see the Send impl.
         unsafe {
-            pw::spa::spa_interface_call_method!(
-                self.utils,
-                spa_sys::spa_loop_utils_methods,
-                signal_event,
-                self.source
-            );
+            pw::spa::spa_interface_call_method!(self.utils, spa_sys::spa_loop_utils_methods, signal_event, self.source);
         }
     }
 }
@@ -163,12 +158,9 @@ impl Main {
         let drain = {
             let cell = cell.clone();
             move || {
-                let Some(shared) = cell.borrow().as_ref().and_then(|w| w.upgrade()) else {
-                    return;
-                };
+                let Some(shared) = cell.borrow().as_ref().and_then(|w| w.upgrade()) else { return };
                 // Take the whole batch, then run it without the lock: a job may post again.
-                let jobs =
-                    std::mem::take(&mut *shared.queue.lock().unwrap_or_else(|e| e.into_inner()));
+                let jobs = std::mem::take(&mut *shared.queue.lock().unwrap_or_else(|e| e.into_inner()));
                 for job in jobs {
                     job();
                 }
@@ -208,11 +200,7 @@ impl Main {
     }
 
     /// Runs `f` on the main loop and waits up to `timeout` for its result. Never on the main thread.
-    pub fn call<R: Send + 'static>(
-        &self,
-        timeout: Duration,
-        f: impl FnOnce() -> R + Send + 'static,
-    ) -> Result<R, Gone> {
+    pub fn call<R: Send + 'static>(&self, timeout: Duration, f: impl FnOnce() -> R + Send + 'static) -> Result<R, Gone> {
         if self.is_main_thread() {
             return Err(Gone);
         }
@@ -239,13 +227,7 @@ pub fn update_io(lp: &Loop, src: &impl IsSource, mask: IoFlags) {
     // SAFETY: `src` is a live source of this loop; called on the loop's thread.
     unsafe {
         let utils = (*lp.as_raw_ptr()).utils;
-        pw::spa::spa_interface_call_method!(
-            utils,
-            spa_sys::spa_loop_utils_methods,
-            update_io,
-            src.as_ptr(),
-            mask.bits()
-        );
+        pw::spa::spa_interface_call_method!(utils, spa_sys::spa_loop_utils_methods, update_io, src.as_ptr(), mask.bits());
     }
 }
 
@@ -351,18 +333,14 @@ impl Daemon {
         let mut next: Option<Instant> = None;
         for h in hooks {
             // A hook that is already running (re-entered through a nested call) is skipped this round.
-            let Ok(mut f) = h.try_borrow_mut() else {
-                continue;
-            };
+            let Ok(mut f) = h.try_borrow_mut() else { continue };
             if let Some(t) = f() {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
         match next {
             // +1 ms: iterate takes whole milliseconds and must not wake just before the deadline.
-            Some(t) => Timeout::Finite(
-                t.saturating_duration_since(Instant::now()) + Duration::from_millis(1),
-            ),
+            Some(t) => Timeout::Finite(t.saturating_duration_since(Instant::now()) + Duration::from_millis(1)),
             None => Timeout::Infinite,
         }
     }
@@ -408,10 +386,7 @@ impl Daemon {
                 return false;
             }
             // SAFETY: as in `run_until`: between `enter` and `leave`, on the loop's thread.
-            unsafe {
-                self.lp
-                    .iterate_unguarded(Timeout::Finite(left + Duration::from_millis(1)))
-            };
+            unsafe { self.lp.iterate_unguarded(Timeout::Finite(left + Duration::from_millis(1))) };
         }
         done.get()
     }
@@ -434,10 +409,7 @@ pub fn block_signals() {
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
-        for s in STOP_SIGNALS
-            .into_iter()
-            .chain([libc::SIGUSR1, libc::SIGUSR2, libc::SIGCHLD])
-        {
+        for s in STOP_SIGNALS.into_iter().chain([libc::SIGUSR1, libc::SIGUSR2, libc::SIGCHLD]) {
             libc::sigaddset(&mut set, s);
         }
         libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
@@ -466,16 +438,13 @@ pub fn sd_notify(socket: Option<&std::ffi::OsStr>, msg: &str) {
     use std::os::linux::net::SocketAddrExt;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::net::{SocketAddr, UnixDatagram};
-    let Some(socket) = socket.filter(|s| !s.is_empty()) else {
-        return;
-    };
+    let Some(socket) = socket.filter(|s| !s.is_empty()) else { return };
     let bytes = socket.as_bytes();
     let addr = match bytes.strip_prefix(b"@") {
         Some(name) => SocketAddr::from_abstract_name(name),
         None => SocketAddr::from_pathname(std::path::Path::new(socket)),
     };
-    let sent =
-        UnixDatagram::unbound().and_then(|s| addr.and_then(|a| s.send_to_addr(msg.as_bytes(), &a)));
+    let sent = UnixDatagram::unbound().and_then(|s| addr.and_then(|a| s.send_to_addr(msg.as_bytes(), &a)));
     if let Err(e) = sent {
         log::warn!("sd_notify({msg}) failed: {e}");
     }
@@ -504,12 +473,7 @@ pub fn run_with(early: Early, extra: impl FnOnce(&Rc<Daemon>)) -> i32 {
         }
     };
     crate::log::init(Some(&paths.logs()));
-    log::info!(
-        "freeseriesd {} ({}) starting, instance {}",
-        crate::VERSION,
-        crate::COMMIT,
-        instance.as_str()
-    );
+    log::info!("freeseriesd {} ({}) starting, instance {}", crate::VERSION, crate::COMMIT, instance.as_str());
 
     // The socket first: a second daemon of the same instance must stop before touching PipeWire.
     let listener = match crate::ipc::bind(&paths) {
@@ -521,23 +485,19 @@ pub fn run_with(early: Early, extra: impl FnOnce(&Rc<Daemon>)) -> i32 {
     };
 
     pw::init();
-    let ml: &'static pw::main_loop::MainLoopRc =
-        Box::leak(Box::new(match pw::main_loop::MainLoopRc::new(None) {
-            Ok(ml) => ml,
-            Err(e) => {
-                log::error!("cannot create the PipeWire main loop: {e}");
-                return 1;
-            }
-        }));
+    let ml: &'static pw::main_loop::MainLoopRc = Box::leak(Box::new(match pw::main_loop::MainLoopRc::new(None) {
+        Ok(ml) => ml,
+        Err(e) => {
+            log::error!("cannot create the PipeWire main loop: {e}");
+            return 1;
+        }
+    }));
     let lp: &'static Loop = ml.loop_();
     let pw = match crate::pw::Pw::connect(ml, instance) {
         Ok(pw) => pw,
         Err(crate::pw::ConnectError::Stopped(sig)) => {
             // The signal sources do not exist yet; `connect` took the signal while it waited (§4: exit 0).
-            log::info!(
-                "{}: session end (PipeWire had not answered yet)",
-                signal_name(sig)
-            );
+            log::info!("{}: session end (PipeWire had not answered yet)", signal_name(sig));
             crate::ipc::unbind(&paths);
             crate::log::flush();
             return ExitReason::SessionEnd.code();
@@ -568,11 +528,7 @@ pub fn run_with(early: Early, extra: impl FnOnce(&Rc<Daemon>)) -> i32 {
     });
     CX.with(|c| *c.borrow_mut() = Some(cx.clone()));
 
-    for (sig, name) in [
-        (Signal::TERM, "SIGTERM"),
-        (Signal::INT, "SIGINT"),
-        (Signal::HUP, "SIGHUP"),
-    ] {
+    for (sig, name) in [(Signal::TERM, "SIGTERM"), (Signal::INT, "SIGINT"), (Signal::HUP, "SIGHUP")] {
         let src = lp.add_signal_local(sig, move || {
             log::info!("{name}: session end");
             cx_exit(ExitReason::SessionEnd);
@@ -618,17 +574,10 @@ fn signal_name(sig: libc::c_int) -> &'static str {
     }
 }
 
-fn start_and_run(
-    cx: &Rc<Daemon>,
-    listener: std::os::unix::net::UnixListener,
-    early: Early,
-    extra: impl FnOnce(&Rc<Daemon>),
-) -> i32 {
+fn start_and_run(cx: &Rc<Daemon>, listener: std::os::unix::net::UnixListener, early: Early, extra: impl FnOnce(&Rc<Daemon>)) -> i32 {
     // 2. The registry and metadata roundtrips.
     cx.pw.start();
-    let synced = cx.run_until(Some(Instant::now() + CONNECT_PATIENCE), |cx| {
-        crate::pw::registry::lock(&cx.pw.graph).synced
-    });
+    let synced = cx.run_until(Some(Instant::now() + CONNECT_PATIENCE), |cx| crate::pw::registry::lock(&cx.pw.graph).synced);
     if !synced {
         log::error!("PipeWire did not answer the registry roundtrip within {CONNECT_PATIENCE:?}");
         cx.exit(ExitReason::PipeWireGone);
@@ -658,10 +607,7 @@ fn start_and_run(
         hook(reason);
     }
     // The hooks' PipeWire writes are only queued: one roundtrip sends them (see `ExitStage`).
-    if reason != ExitReason::PipeWireGone
-        && !cx.pw.is_gone()
-        && cx.flush_pipewire(EXIT_FLUSH_PATIENCE)
-    {
+    if reason != ExitReason::PipeWireGone && !cx.pw.is_gone() && cx.flush_pipewire(EXIT_FLUSH_PATIENCE) {
         log::debug!("PipeWire confirmed the last writes");
     }
     log::info!("exit {}", reason.code());
@@ -715,11 +661,7 @@ mod tests {
         assert_eq!(ExitReason::SessionEnd.code(), 0);
         assert_eq!(ExitReason::PipeWireGone.code(), 75);
         assert_eq!(ExitReason::Failed(3).code(), 3);
-        assert!(
-            ExitStage::Apps < ExitStage::Defaults
-                && ExitStage::Defaults < ExitStage::Headset
-                && ExitStage::Headset < ExitStage::Flush
-        );
+        assert!(ExitStage::Apps < ExitStage::Defaults && ExitStage::Defaults < ExitStage::Headset && ExitStage::Headset < ExitStage::Flush);
     }
 
     #[test]

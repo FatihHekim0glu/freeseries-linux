@@ -9,8 +9,8 @@
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub enum Reply {
@@ -54,35 +54,29 @@ impl Server {
         let stopped = stop.clone();
         // A blocking `accept`: the thread sleeps in the kernel until a connection comes, with no
         // polling. `Drop` wakes it with one connection of its own after setting `stop`.
-        let listening = std::thread::Builder::new()
-            .name("agent-http".into())
-            .spawn(move || {
-                while !stopped.load(Ordering::Acquire) {
-                    match listener.accept() {
-                        Ok((stream, _)) => {
-                            if stopped.load(Ordering::Acquire) {
-                                break; // the wake-up connection from `Drop`
+        let listening = std::thread::Builder::new().name("agent-http".into()).spawn(move || {
+            while !stopped.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        if stopped.load(Ordering::Acquire) {
+                            break; // the wake-up connection from `Drop`
+                        }
+                        let (token, handler) = (token.clone(), handler.clone());
+                        std::thread::spawn(move || {
+                            if let Err(e) = serve(stream, port, &token, handler.as_ref()) {
+                                handler.warn(&format!("agent connection: {e}"));
                             }
-                            let (token, handler) = (token.clone(), handler.clone());
-                            std::thread::spawn(move || {
-                                if let Err(e) = serve(stream, port, &token, handler.as_ref()) {
-                                    handler.warn(&format!("agent connection: {e}"));
-                                }
-                            });
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                        Err(e) => {
-                            handler.warn(&format!("agent endpoint stopped listening: {e}"));
-                            break;
-                        }
+                        });
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => {
+                        handler.warn(&format!("agent endpoint stopped listening: {e}"));
+                        break;
                     }
                 }
-            })?;
-        Ok(Server {
-            stop,
-            listening: Some(listening),
-            port,
-        })
+            }
+        })?;
+        Ok(Server { stop, listening: Some(listening), port })
     }
 
     pub fn url(&self) -> String {
@@ -99,9 +93,7 @@ impl Drop for Server {
             // Not `shutdown()`: std has none for a listener, and on Windows it does not wake `accept`.
             let wake = SocketAddr::from(([127, 0, 0, 1], self.port));
             for _ in 0..3 {
-                if listening.is_finished()
-                    || TcpStream::connect_timeout(&wake, Duration::from_millis(50)).is_ok()
-                {
+                if listening.is_finished() || TcpStream::connect_timeout(&wake, Duration::from_millis(50)).is_ok() {
                     let _ = listening.join();
                     return;
                 }
@@ -121,10 +113,7 @@ struct Request {
 
 impl Request {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.as_str())
+        self.headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
     }
 }
 
@@ -150,28 +139,14 @@ fn read_request(stream: &mut TcpStream) -> io::Result<Request> {
     let head = String::from_utf8_lossy(&buffer[..head_end]).into_owned();
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or_default().split(' ');
-    let (method, path) = (
-        first.next().unwrap_or_default().to_string(),
-        first.next().unwrap_or_default().to_string(),
-    );
-    let headers: Vec<(String, String)> = lines
-        .filter_map(|l| l.split_once(':'))
-        .map(|(n, v)| (n.trim().to_lowercase(), v.trim().to_string()))
-        .collect();
-    let mut request = Request {
-        method,
-        path,
-        headers,
-        body: String::new(),
-    };
+    let (method, path) = (first.next().unwrap_or_default().to_string(), first.next().unwrap_or_default().to_string());
+    let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(n, v)| (n.trim().to_lowercase(), v.trim().to_string())).collect();
+    let mut request = Request { method, path, headers, body: String::new() };
 
     if request.header("transfer-encoding").is_some() {
         return Err(bad("chunked bodies are not supported"));
     }
-    let length: usize = request
-        .header("content-length")
-        .map_or(Ok(0), str::parse)
-        .map_err(|_| bad("bad content-length"))?;
+    let length: usize = request.header("content-length").map_or(Ok(0), str::parse).map_err(|_| bad("bad content-length"))?;
     if length > MAX_BODY {
         return Err(bad("body too long"));
     }
@@ -194,11 +169,7 @@ fn is_us(authority: &str, port: u16) -> bool {
 
 /// Equal without stopping at the first difference, so timing says nothing about the token.
 fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0, |diff, (x, y)| diff | (x ^ y))
-            == 0
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
 fn serve(mut stream: TcpStream, port: u16, token: &str, handler: &dyn Handler) -> io::Result<()> {
@@ -209,34 +180,18 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, handler: &dyn Handler) -
         Err(e) => return Err(e),
         Ok(request) => respond(request, port, token, handler),
     };
-    let kind = if body.starts_with('{') || body.starts_with('[') {
-        "application/json"
-    } else {
-        "text/plain; charset=utf-8"
-    };
-    write!(
-        stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}",
-        body.len()
-    )?;
+    let kind = if body.starts_with('{') || body.starts_with('[') { "application/json" } else { "text/plain; charset=utf-8" };
+    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n{body}", body.len())?;
     stream.flush()
 }
 
-fn respond(
-    request: Request,
-    port: u16,
-    token: &str,
-    handler: &dyn Handler,
-) -> (&'static str, &'static str, String) {
+fn respond(request: Request, port: u16, token: &str, handler: &dyn Handler) -> (&'static str, &'static str, String) {
     let refuse = |status, why: &str| (status, "", why.to_string());
     if !request.header("host").is_some_and(|host| is_us(host, port)) {
         return refuse("403 Forbidden", "this endpoint only answers to 127.0.0.1");
     }
     if let Some(origin) = request.header("origin") {
-        if !origin
-            .strip_prefix("http://")
-            .is_some_and(|authority| is_us(authority, port))
-        {
+        if !origin.strip_prefix("http://").is_some_and(|authority| is_us(authority, port)) {
             return refuse("403 Forbidden", "web pages may not talk to freeseries");
         }
     }
@@ -244,36 +199,18 @@ fn respond(
         return refuse("404 Not Found", "the MCP endpoint is /mcp");
     }
     if request.method != "POST" {
-        return (
-            "405 Method Not Allowed",
-            "Allow: POST\r\n",
-            "freeseries answers POST only: it has no event stream".into(),
-        );
+        return ("405 Method Not Allowed", "Allow: POST\r\n", "freeseries answers POST only: it has no event stream".into());
     }
-    if !request
-        .header("authorization")
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|given| same(given, token))
-    {
-        return (
-            "401 Unauthorized",
-            "WWW-Authenticate: Bearer\r\n",
-            "copy the connection command from freeseries Settings: it carries the token".into(),
-        );
+    if !request.header("authorization").and_then(|v| v.strip_prefix("Bearer ")).is_some_and(|given| same(given, token)) {
+        return ("401 Unauthorized", "WWW-Authenticate: Bearer\r\n", "copy the connection command from freeseries Settings: it carries the token".into());
     }
-    if request
-        .header("mcp-protocol-version")
-        .is_some_and(|v| !PROTOCOL_VERSIONS.contains(&v))
-    {
+    if request.header("mcp-protocol-version").is_some_and(|v| !PROTOCOL_VERSIONS.contains(&v)) {
         return refuse("400 Bad Request", "unsupported MCP-Protocol-Version");
     }
     match handler.handle(request.body) {
         Reply::Json(json) => ("200 OK", "", json),
         Reply::Accepted => ("202 Accepted", "", String::new()),
-        Reply::Unavailable => refuse(
-            "503 Service Unavailable",
-            "freeseries did not answer in time",
-        ),
+        Reply::Unavailable => refuse("503 Service Unavailable", "freeseries did not answer in time"),
     }
 }
 
@@ -284,11 +221,7 @@ mod tests {
     struct Echo;
     impl Handler for Echo {
         fn handle(&self, message: String) -> Reply {
-            if message.contains("\"id\"") {
-                Reply::Json(message)
-            } else {
-                Reply::Accepted
-            }
+            if message.contains("\"id\"") { Reply::Json(message) } else { Reply::Accepted }
         }
     }
 
@@ -301,13 +234,7 @@ mod tests {
     }
 
     fn post(port: u16, headers: &str, body: &str) -> String {
-        ask(
-            port,
-            format!(
-                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n{headers}\r\n{body}",
-                body.len()
-            ),
-        )
+        ask(port, format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n{headers}\r\n{body}", body.len()))
     }
 
     #[test]
@@ -318,86 +245,22 @@ mod tests {
         let request = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
 
         let ok = post(port, auth, request);
-        assert!(
-            ok.starts_with("HTTP/1.1 200") && ok.ends_with(request),
-            "{ok}"
-        );
-        assert!(
-            post(
-                port,
-                auth,
-                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
-            )
-            .starts_with("HTTP/1.1 202")
-        );
+        assert!(ok.starts_with("HTTP/1.1 200") && ok.ends_with(request), "{ok}");
+        assert!(post(port, auth, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).starts_with("HTTP/1.1 202"));
 
-        assert!(
-            post(port, "", request).starts_with("HTTP/1.1 401"),
-            "no token"
-        );
-        assert!(
-            post(port, "Authorization: Bearer secres\r\n", request).starts_with("HTTP/1.1 401"),
-            "wrong token"
-        );
-        assert!(
-            post(
-                port,
-                &format!("{auth}Origin: https://evil.example\r\n"),
-                request
-            )
-            .starts_with("HTTP/1.1 403"),
-            "a web page"
-        );
-        assert!(
-            post(
-                port,
-                &format!("{auth}Origin: http://localhost:{port}\r\n"),
-                request
-            )
-            .starts_with("HTTP/1.1 200"),
-            "our own origin"
-        );
-        assert!(
-            post(
-                port,
-                &format!("{auth}MCP-Protocol-Version: 1999-01-01\r\n"),
-                request
-            )
-            .starts_with("HTTP/1.1 400"),
-            "unknown protocol version"
-        );
-        let rebound = ask(
-            port,
-            format!(
-                "POST /mcp HTTP/1.1\r\nHost: evil.example:{port}\r\n{auth}Content-Length: 0\r\n\r\n"
-            ),
-        );
-        assert!(
-            rebound.starts_with("HTTP/1.1 403"),
-            "DNS rebinding: {rebound}"
-        );
-        assert!(
-            ask(
-                port,
-                format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")
-            )
-            .starts_with("HTTP/1.1 405")
-        );
-        assert!(
-            ask(
-                port,
-                format!("POST /other HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")
-            )
-            .starts_with("HTTP/1.1 404")
-        );
+        assert!(post(port, "", request).starts_with("HTTP/1.1 401"), "no token");
+        assert!(post(port, "Authorization: Bearer secres\r\n", request).starts_with("HTTP/1.1 401"), "wrong token");
+        assert!(post(port, &format!("{auth}Origin: https://evil.example\r\n"), request).starts_with("HTTP/1.1 403"), "a web page");
+        assert!(post(port, &format!("{auth}Origin: http://localhost:{port}\r\n"), request).starts_with("HTTP/1.1 200"), "our own origin");
+        assert!(post(port, &format!("{auth}MCP-Protocol-Version: 1999-01-01\r\n"), request).starts_with("HTTP/1.1 400"), "unknown protocol version");
+        let rebound = ask(port, format!("POST /mcp HTTP/1.1\r\nHost: evil.example:{port}\r\n{auth}Content-Length: 0\r\n\r\n"));
+        assert!(rebound.starts_with("HTTP/1.1 403"), "DNS rebinding: {rebound}");
+        assert!(ask(port, format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")).starts_with("HTTP/1.1 405"));
+        assert!(ask(port, format!("POST /other HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}\r\n")).starts_with("HTTP/1.1 404"));
 
         let dropped = std::time::Instant::now();
         drop(server);
-        assert!(
-            dropped.elapsed() < Duration::from_millis(100),
-            "drop is prompt: {:?}",
-            dropped.elapsed()
-        );
+        assert!(dropped.elapsed() < Duration::from_millis(100), "drop is prompt: {:?}", dropped.elapsed());
         let again = Server::start(port, "secret".into(), Arc::new(Echo));
         assert!(again.is_ok(), "a dropped server frees its port at once");
     }

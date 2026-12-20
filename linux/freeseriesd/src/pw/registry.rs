@@ -237,20 +237,11 @@ fn parse_u32(v: &str) -> Option<u32> {
 /// "0x1038" or "1038": USB ids are hex.
 fn parse_hex16(v: &str) -> Option<u16> {
     let v = v.trim();
-    u16::from_str_radix(
-        v.strip_prefix("0x")
-            .or_else(|| v.strip_prefix("0X"))
-            .unwrap_or(v),
-        16,
-    )
-    .ok()
+    u16::from_str_radix(v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")).unwrap_or(v), 16).ok()
 }
 
 fn is_device_class(class: Option<&str>) -> bool {
-    matches!(
-        class,
-        Some("Audio/Sink" | "Audio/Source" | "Audio/Source/Virtual" | "Audio/Duplex")
-    )
+    matches!(class, Some("Audio/Sink" | "Audio/Source" | "Audio/Source/Virtual" | "Audio/Duplex"))
 }
 
 fn is_app_class(class: Option<&str>) -> bool {
@@ -294,10 +285,7 @@ impl Node {
 
     /// What the UI shows: the description, else the nick, else the name.
     pub fn label(&self) -> &str {
-        self.description
-            .as_deref()
-            .or(self.nick.as_deref())
-            .unwrap_or(&self.name)
+        self.description.as_deref().or(self.nick.as_deref()).unwrap_or(&self.name)
     }
 }
 
@@ -368,61 +356,38 @@ pub fn wants_info<'a>(kind: Kind, mut props: impl Iterator<Item = (&'a str, &'a 
 impl Snapshot {
     /// An empty snapshot for one instance (`freeseries` or `freeseries-dev`).
     pub fn new(prefix: &str) -> Snapshot {
-        Snapshot {
-            prefix: prefix.to_string(),
-            ..Snapshot::default()
-        }
+        Snapshot { prefix: prefix.to_string(), ..Snapshot::default() }
     }
 
     /// A global was announced. Returns false for kinds the snapshot does not keep (and for metadata,
     /// which `metadata.rs` handles).
-    pub fn add<'a>(
-        &mut self,
-        kind: Kind,
-        id: u32,
-        props: impl Iterator<Item = (&'a str, &'a str)>,
-    ) -> bool {
+    pub fn add<'a>(&mut self, kind: Kind, id: u32, props: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
         match kind {
             Kind::Node => {
-                let mut n = Node {
-                    id,
-                    ..Node::default()
-                };
+                let mut n = Node { id, ..Node::default() };
                 props.for_each(|(k, v)| n.set(k, v));
                 self.touch_node(&n);
                 self.nodes.insert(id, n);
             }
             Kind::Port => {
-                let mut p = Port {
-                    id,
-                    ..Port::default()
-                };
+                let mut p = Port { id, ..Port::default() };
                 props.for_each(|(k, v)| p.set(k, v));
                 self.touch_port(&p);
                 self.ports.insert(id, p);
             }
             Kind::Link => {
-                let mut l = Link {
-                    id,
-                    ..Link::default()
-                };
+                let mut l = Link { id, ..Link::default() };
                 props.for_each(|(k, v)| l.set(k, v));
                 self.touch_link(&l);
                 self.links.insert(id, l);
             }
             Kind::Device => {
-                let mut d = Device {
-                    id,
-                    ..Device::default()
-                };
+                let mut d = Device { id, ..Device::default() };
                 props.for_each(|(k, v)| d.set(k, v));
                 self.devices.insert(id, d);
             }
             Kind::Client => {
-                let mut c = Client {
-                    id,
-                    ..Client::default()
-                };
+                let mut c = Client { id, ..Client::default() };
                 props.for_each(|(k, v)| c.set(k, v));
                 self.clients.insert(id, c);
             }
@@ -433,17 +398,10 @@ impl Snapshot {
 
     /// The info of a bound node or device arrived (its full props). Returns whether anything the
     /// snapshot keeps changed.
-    pub fn info<'a>(
-        &mut self,
-        kind: Kind,
-        id: u32,
-        props: impl Iterator<Item = (&'a str, &'a str)>,
-    ) -> bool {
+    pub fn info<'a>(&mut self, kind: Kind, id: u32, props: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
         match kind {
             Kind::Node => {
-                let Some(n) = self.nodes.get_mut(&id) else {
-                    return false;
-                };
+                let Some(n) = self.nodes.get_mut(&id) else { return false };
                 let before = n.clone();
                 props.for_each(|(k, v)| n.set(k, v));
                 n.has_info = true;
@@ -455,9 +413,7 @@ impl Snapshot {
                 changed
             }
             Kind::Device => {
-                let Some(d) = self.devices.get_mut(&id) else {
-                    return false;
-                };
+                let Some(d) = self.devices.get_mut(&id) else { return false };
                 let before = d.clone();
                 props.for_each(|(k, v)| d.set(k, v));
                 d.has_info = true;
@@ -498,11 +454,7 @@ impl Snapshot {
 
     /// A device's ports are its channel count.
     fn touch_port(&mut self, p: &Port) {
-        if self
-            .nodes
-            .get(&p.node)
-            .is_some_and(|n| is_device_class(n.media_class.as_deref()))
-        {
+        if self.nodes.get(&p.node).is_some_and(|n| is_device_class(n.media_class.as_deref())) {
             self.dirty_devices = true;
         }
     }
@@ -511,34 +463,20 @@ impl Snapshot {
     /// no other link changes what `list_outputs` says, so an app starting or stopping is only `apps`.
     /// A link whose source is no longer known counts, to be safe (PipeWire removes links before nodes).
     fn touch_link(&mut self, l: &Link) {
-        let into_ours = self
-            .nodes
-            .get(&l.in_node)
-            .is_some_and(|n| n.is_sink() && self.is_ours(n));
-        if into_ours
-            && self
-                .nodes
-                .get(&l.out_node)
-                .is_none_or(|src| self.is_spatializer_output(src))
-        {
+        let into_ours = self.nodes.get(&l.in_node).is_some_and(|n| n.is_sink() && self.is_ours(n));
+        if into_ours && self.nodes.get(&l.out_node).is_none_or(|src| self.is_spatializer_output(src)) {
             self.dirty_devices = true;
         }
     }
 
     /// Takes the (devices, apps) change flags.
     pub fn take_dirty(&mut self) -> (bool, bool) {
-        (
-            std::mem::take(&mut self.dirty_devices),
-            std::mem::take(&mut self.dirty_apps),
-        )
+        (std::mem::take(&mut self.dirty_devices), std::mem::take(&mut self.dirty_apps))
     }
 
     /// The graph rate (§6.3 `sample_rate`): a forced rate wins, else `clock.rate`, else 48 kHz.
     pub fn rate(&self) -> u32 {
-        self.clock_force_rate
-            .filter(|r| *r > 0)
-            .or(self.clock_rate.filter(|r| *r > 0))
-            .unwrap_or(DEFAULT_RATE)
+        self.clock_force_rate.filter(|r| *r > 0).or(self.clock_rate.filter(|r| *r > 0)).unwrap_or(DEFAULT_RATE)
     }
 
     pub fn node_by_name(&self, name: &str) -> Option<&Node> {
@@ -561,9 +499,7 @@ impl Snapshot {
     /// (node id, port id) of `node_name:port_name` in the given direction.
     pub fn find_port(&self, node_name: &str, port_name: &str, out: bool) -> Option<(u32, u32)> {
         let n = self.node_by_name(node_name)?;
-        self.ports_of(n.id)
-            .find(|p| p.out == out && p.name == port_name)
-            .map(|p| (n.id, p.id))
+        self.ports_of(n.id).find(|p| p.out == out && p.name == port_name).map(|p| (n.id, p.id))
     }
 
     /// Input ports that are not monitors: what a sink can play (§6.3 `channels`).
@@ -583,9 +519,7 @@ impl Snapshot {
 
     /// A node of this instance.
     pub fn is_ours(&self, n: &Node) -> bool {
-        n.name
-            .strip_prefix(self.prefix.as_str())
-            .is_some_and(|rest| rest.starts_with('.'))
+        n.name.strip_prefix(self.prefix.as_str()).is_some_and(|rest| rest.starts_with('.'))
     }
 
     /// What one of this instance's nodes is for: `freeseries.role`, else the name after the prefix.
@@ -594,56 +528,38 @@ impl Snapshot {
             return None;
         }
         let name_role = || n.name[self.prefix.len() + 1..].to_string();
-        n.freeseries_role
-            .clone()
-            .unwrap_or_else(name_role)
-            .parse()
-            .ok()
+        n.freeseries_role.clone().unwrap_or_else(name_role).parse().ok()
     }
 
     /// A filter-chain spatializer's input (§6.7): an `Audio/Sink` taking more than two channels whose
     /// `node.link-group` partner is a stereo `Stream/Output/Audio`, as HeSuVi's 7.1 virtual surround.
     pub fn is_spatializer_input(&self, n: &Node) -> bool {
-        let Some(group) = n.link_group.as_deref() else {
-            return false;
-        };
+        let Some(group) = n.link_group.as_deref() else { return false };
         n.is_sink()
             && self.playback_ports(n.id) > 2
-            && self.nodes.values().any(|o| {
-                o.link_group.as_deref() == Some(group)
-                    && o.is_playback_stream()
-                    && self.output_ports(o.id) == 2
-            })
+            && self.nodes.values().any(|o| o.link_group.as_deref() == Some(group) && o.is_playback_stream() && self.output_ports(o.id) == 2)
     }
 
     /// A spatializer's output stream: the stereo half of a spatializer pair.
     pub fn is_spatializer_output(&self, n: &Node) -> bool {
-        let Some(group) = n.link_group.as_deref() else {
-            return false;
-        };
+        let Some(group) = n.link_group.as_deref() else { return false };
         n.is_playback_stream()
             && self.output_ports(n.id) == 2
-            && self
-                .nodes
-                .values()
-                .any(|i| i.link_group.as_deref() == Some(group) && self.is_spatializer_input(i))
+            && self.nodes.values().any(|i| i.link_group.as_deref() == Some(group) && self.is_spatializer_input(i))
     }
 
     /// A spatializer's output is linked into `node` (§6.7: "EQ after spatial" is in effect for that channel).
     pub fn spatial_into(&self, node: u32) -> bool {
-        self.links.values().filter(|l| l.in_node == node).any(|l| {
-            self.nodes
-                .get(&l.out_node)
-                .is_some_and(|src| self.is_spatializer_output(src))
-        })
+        self.links
+            .values()
+            .filter(|l| l.in_node == node)
+            .any(|l| self.nodes.get(&l.out_node).is_some_and(|src| self.is_spatializer_output(src)))
     }
 
     /// `Presence`'s USB ids (D16): `Some(ids)` for a USB device, `Some((0, 0))` for anything known not
     /// to be USB (Bluetooth, PCI, virtual), `None` while the device's info is not in yet.
     pub fn usb_of(&self, n: &Node) -> Option<(u16, u16)> {
-        let Some(dev) = n.device_id else {
-            return Some((0, 0));
-        };
+        let Some(dev) = n.device_id else { return Some((0, 0)) };
         let d = self.devices.get(&dev).filter(|d| d.has_info)?;
         match (d.bus.as_deref(), d.vendor_id, d.product_id) {
             (Some("usb"), Some(vendor), Some(product)) => Some((vendor, product)),
@@ -660,47 +576,31 @@ impl Snapshot {
             name: n.label().to_string(),
             channels: self.playback_ports(n.id).min(u16::MAX as usize) as u16,
             sample_rate: self.rate(),
-            spatial: if role.is_some() {
-                self.spatial_into(n.id)
-            } else {
-                self.is_spatializer_input(n)
-            },
+            spatial: if role.is_some() { self.spatial_into(n.id) } else { self.is_spatializer_input(n) },
             role,
             usb: self.usb_of(n),
         }
     }
 
     fn usable_sinks(&self) -> impl Iterator<Item = &Node> {
-        self.nodes
-            .values()
-            .filter(|n| n.is_sink() && !n.name.is_empty() && self.playback_ports(n.id) > 0)
+        self.nodes.values().filter(|n| n.is_sink() && !n.name.is_empty() && self.playback_ports(n.id) > 0)
     }
 
     /// The engine's outputs (§6.3, before WP09's loop guard): every sink with ports that belongs to no
     /// FreeSeries instance, in id order.
     pub fn outputs(&self) -> Vec<DeviceInfo> {
-        self.usable_sinks()
-            .filter(|n| !Self::is_freeseries(n))
-            .map(|n| self.device_info(n))
-            .collect()
+        self.usable_sinks().filter(|n| !Self::is_freeseries(n)).map(|n| self.device_info(n)).collect()
     }
 
     /// This instance's channel sinks, with their role (they are what the UI finds channels by).
     pub fn channels(&self) -> Vec<DeviceInfo> {
-        self.usable_sinks()
-            .filter(|n| self.is_ours(n))
-            .map(|n| self.device_info(n))
-            .filter(|d| d.role.is_some())
-            .collect()
+        self.usable_sinks().filter(|n| self.is_ours(n)).map(|n| self.device_info(n)).filter(|d| d.role.is_some()).collect()
     }
 
     /// What `list_outputs` shows until WP09 adds its loop guard: the outputs and this instance's own
     /// sinks with their role, in id order, as Windows lists its endpoints with the FreeSeries ones among
     /// them (the UI finds the channels by role).
     pub fn sinks(&self) -> Vec<DeviceInfo> {
-        self.usable_sinks()
-            .filter(|n| !Self::is_freeseries(n) || self.is_ours(n))
-            .map(|n| self.device_info(n))
-            .collect()
+        self.usable_sinks().filter(|n| !Self::is_freeseries(n) || self.is_ours(n)).map(|n| self.device_info(n)).collect()
     }
 }
