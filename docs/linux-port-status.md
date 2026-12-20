@@ -729,3 +729,21 @@ Deviations and what later work must know:
 **BLOCKED:** root-crate `clippy -D warnings` fails on 2 collapsible-if lints in src/engine.rs (lines 475, 485), not WP07's file; its owner must fix them.
 
 **Later packages must know:** WP09 must start each channel at gain 0 and ramp to GAINS with `chain::ramp` when a session opens (the first Props events after a restart still say 1.0 before WirePlumber restores the saved value; see props.rs module doc).
+
+## WP08 (pw_filter wrapper and link reconciler), 2026-12-20
+
+**Landed:** `pw/filter.rs` (pw_filter wrapper, FTZ/DAZ on the data thread, `Filter::invoke` blocking data-loop invoke, `on_state` not run inside Drop) and `pw/links.rs` (link reconciler), `tests/sandbox_filter.rs` (6 sandbox tests). Merged as "Merge wp/WP08".
+
+**Gate (merged tree):** root `--lib` 46 tests, freeseriesd 31 + 11 unit/integration tests, all 6 sandbox_filter and all 5 sandbox_daemon tests pass one per sandbox, freeseriesd clippy `-D warnings` clean, Windows `cargo check --lib` and `-p freeseriesd --all-targets` pass, `git diff master` of the guarded files empty. WP16's `every_response_is_byte_identical_to_agent_rs` failed once under load and passed on re-run (timing flake, not WP08).
+
+**Deviations / behaviour:**
+- `Want.out_node` / `Want.in_node` are `End::{Name,Id}`; `Want::new(&str, ..)` is unchanged, `Want::on_nodes` takes explicit ends.
+- A vanished link of ours is held until a core sync, then counted lost (ports unchanged) or dropped (ports gone); no spurious create requests when the owner drops its ports first.
+- A link-factory refusal sets `LinkStatus::Error` (`any_error()`), no retry; the owner must reopen its session.
+- `Links` registers its own core listener and uses `core.sync`; `pw/mod.rs` untouched.
+
+**Measurements (sandbox, daemon idle with links::start live):** RSS 6360 kB, PSS 2046 kB, Private_Dirty 728 kB, 1 thread; within section 13 (14336 / 6144 / 4).
+
+**BLOCKED:** RT allocation census (LD_PRELOAD) was not re-run on the integrated tree; the RT path is unchanged since the reviewer's census (allocs=0). Root-crate clippy still has 2 collapsible-if lints in src/engine.rs and `cargo fmt --check` differs in linux/freeseriesd/build.rs (not WP08 files). `cargo test --workspace` and root `clippy --all-targets` fail on Windows-only examples on Linux (pre-existing); use `--lib`.
+
+**Later packages must know:** WP09 builds the engine session's wants with `Want::on_nodes(End::Id(filter.node_id()), ..)` and creates the LinkSet only once the filter's node id is in the registry snapshot (`node_id()` is `u32::MAX` before). Treat `any_error()` as a reason to reopen the session. WP12 runs `mic::warm_up` through `Filter::invoke`; `on_state` must not drop the Filter.
