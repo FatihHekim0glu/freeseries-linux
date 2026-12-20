@@ -1059,3 +1059,20 @@ Fix round
 - [x] G7.3 post_remove names `disable --now` (limitation a above)
 - [x] G7.4 .gitignore for makepkg output
 - [x] G7.5 rust-version 1.88 in the daemon crate
+
+## G9 (2026-12-20): merged, light gate on linux-port
+
+Merge of wp/G9 (five commits, rebased onto G2 without conflicts). Touches only `linux/freeseriesd` (backend.rs, registry.rs, icons.rs, routing.rs, two sandbox test files); `src/` is unchanged, so the Windows guard was not needed. routing.rs is G5's file and is edited here (apps() builds the icon key); G10 should record that.
+
+- Output overlap is backend-only (`pw/backend.rs`): a session lost to a passivity change stays retired in LIVE until the replacement answers Ok, open fails, or its target/source node is removed. Loops, a vanished target, a rate change and a refused link drop first. Residual: if the engine never calls open after a settings loss, the retired session stays until the next open or until its target vanishes (no timer added).
+- Icon key: `pipewire.access.portal.app_id` is read from the stream node's props (pw-dump showed it there, not on the client) into `Node.portal_app_id`; for native non-Pulse Flatpak clients the key is only in client info, which is not bound (RAM), so they fall back to binary/name.
+- New tests: `a_hundred_failovers_do_not_grow_the_server` (Private_Dirty 15896 -> 15900 kB in its own server), `a_flatpak_pulse_app_has_the_portal_app_id_as_its_icon_key` (SANDBOX_PULSE=1).
+
+Gate (gate-target): fmt, freeseriesd lib 138 passed, clippy clean for freeseriesd (the 2 root `engine.rs` collapsible_if warnings pre-exist). Sandbox, dist, one per sandbox: sandbox_engine 10/10 (levels, main volume, impulse, failover, 100 failovers, surround loop, rate change, sleep, stall, stage one), sandbox_routing 7/7. Memory (dist): S0 RSS 8248, PSS 4058, Private_Dirty 904 kB, threads 3; S1 RSS 9872, PSS 5095, Private_Dirty 1692 kB, Pss_Shmem 233, threads 4; S2 RSS 10644, PSS 5743, Private_Dirty 1976 kB, threads 4. S1 CPU 0.60-0.63 % > 0.5 % is the known pre-existing row.
+
+Fix round (G9)
+- [x] 1 icon key from the stream node (portal app id)
+- [x] 2 overlap only for settings losses, backend-only; engine.rs reverted
+- [x] 3 shared-file claim corrected (src/ untouched; routing.rs doc updated)
+- [x] 4 icons.rs doc nits, worst_gap printed
+- [ ] WP30 switch-outputs 100/100 heard: implementer saw 99/100 on both builds (not G9), reviewer 100/100
