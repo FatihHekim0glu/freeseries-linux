@@ -1136,3 +1136,20 @@ Fix round (G5)
 - [x] G5.3 300 ms measured from spatial_set
 - [ ] G5.4 FS_REQUIRE_SOFA in CI (linux.yml belongs to G6)
 - [x] G5.5 placement.rs docs
+
+## G6 (2026-12-20): merged, gate on linux-port
+
+Merge of wp/G6 (CI and sandbox harness fix round 2): `every_response_is_byte_identical_to_agent_rs` tolerates a reset mid-headers; `run_ignored` in tools/ci-linux.sh fails on a target that does not build or lists no tests, and the windows "no master" NOTE goes through skip(); `FREESERIES_AGENT_PORT` isolates sandbox_budget (and sandbox_agent/mcp) from the live 47630; the CI Docker image drops kwin's file capability. S1 CPU limit stays at the literal 0.5 % (the number is the user's; `FS_S1_CPU_MILLI` is an opt-in).
+
+Gate (gate-target): clippy -D warnings clean; freeseriesd tests pass; bash -n on the three scripts. Sandbox, dist, one per sandbox: sandbox_mcp 4/4 ignored plus the byte-identical test 3/3, sandbox_agent 2/2, `s0_budget` ok, `s1_s2_and_analyser` fails only on S1 CPU 0.640 % > 0.5 % and passes with FS_S1_CPU_MILLI=750 (0.594, 0.660). Memory (dist): S0 ok; S1 Rss 9936 kB, Private_Dirty 1688, Pss_Shmem 233, threads 4; S2 Rss 10700, Private_Dirty 1964, Pss_Shmem 287, threads 4, CPU 1.295 % (info). Windows guard not run (paths.rs is Linux-only).
+
+Open: S1 CPU limit and S0 Private_Dirty headroom (item 9, user decision); sandbox_spatial needs FREESERIES_AGENT_PORT (G5's file); G9 failover Private_Dirty spike in `a_hundred_failovers_do_not_grow_the_server`; FS_REQUIRE_SOFA in linux.yml and `the_audio_paths_never_allocate` under dist (carried over from G5).
+
+Fix round (G6)
+- [x] G6.4 byte-identical test flake
+- [ ] G6.9 S1 CPU / S0 headroom (blocked on the user)
+- [x] G6.R3 kwin capability in CI image
+- [x] G6.R4 run_ignored fails on missing targets; windows NOTE via skip()
+- [x] G6.R5 agent-port isolation (sandbox_budget; sandbox_spatial left to G5)
+- [ ] G6.R6 failover spike (G9's test)
+- [x] G6.R7 helper_ test disclosed
