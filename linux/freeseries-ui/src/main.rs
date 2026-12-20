@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity, clippy::collapsible_if)]
 #![allow(dead_code)] // seams (client, draw, portal, shell helpers) are used by later packages
 
 //! freeseries-ui: the native FreeSeries window (Slint, software renderer, winit; no GPU, no WebKit, no GTK, no

@@ -404,7 +404,6 @@ fn reader(mut first: Option<BufReader<UnixStream>>, page: Option<String>) {
         }
         *link.w.lock().unwrap() = None;
         if !announced_down {
-            announced_down = true;
             post_conn(false);
         }
         std::thread::sleep(backoff);
