@@ -1223,3 +1223,8 @@ UI (docs/linux-measurements.md, "UI budget"): open about 195 MB USS (limit 200),
 - **`PRODUCT.md:32`** still says "until the daemon owns every policy area (Stage 1, today) a closed window is hidden and its process stays". That is stale after Stage 2. Owner: WP30's wording, or the integrator (outside G10's files).
 - **G11 (upstream sync)** needs the user's approval; the branch is not synced.
 - **Before any upstream PR:** this log and `docs/linux-measurements.md` name local scratch layouts and branch work; keep the status log out of the PR (its one local scratch path was removed at G10).
+
+## G10 (2026-12-20): merged, docs only
+
+- Merged wp/G10 (documentation fix round: README, docs/linux.md, docs/linux-port.md, docs/linux-measurements.md, this log). No code changed, so no build, test or memory gate was re-run for this merge; S0/S1/S2 figures are those already recorded for the G6 tree.
+- Fix round: [x] G10 R1 to R8 (README ASM give back, scratch path, rebase and G6 notes, open_ui syntax, overclaims, UI budget figures, Open list, PRODUCT.md:32 recorded as Open).
