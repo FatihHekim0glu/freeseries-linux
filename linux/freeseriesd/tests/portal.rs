@@ -921,11 +921,11 @@ fn idle_rearm_and_disarm_with_a_private_kwin() {
     expect_sockets(pid, before + 1, "a question arms it again");
 }
 
-/// Not a test: the activated service of `activation_starts_one_flow_only`. The private bus starts this
+/// Not a test (CI skips `helper_*`): the activated service of `activation_starts_one_flow_only`. The private bus starts this
 /// binary (with FSD_FAKE_PORTAL_SERVICE) when somebody calls the portal's name, and the call waits for it.
 #[test]
 #[ignore]
-fn activated_fake_portal_service() {
+fn helper_activated_fake_portal_service() {
     if std::env::var_os("FSD_FAKE_PORTAL_SERVICE").is_none() {
         return;
     }
@@ -956,7 +956,7 @@ fn activation_starts_one_flow_only() {
     std::fs::write(
         dir.join("services/portal.service"),
         format!(
-            "[D-BUS Service]\nName={PORTAL}\nExec=/usr/bin/env FSD_FAKE_PORTAL_SERVICE=1 FSD_CALLS_FILE={} FSD_PID_FILE={}/fake.pid DBUS_SESSION_BUS_ADDRESS={addr} {} --ignored --exact activated_fake_portal_service --test-threads=1\n",
+            "[D-BUS Service]\nName={PORTAL}\nExec=/usr/bin/env FSD_FAKE_PORTAL_SERVICE=1 FSD_CALLS_FILE={} FSD_PID_FILE={}/fake.pid DBUS_SESSION_BUS_ADDRESS={addr} {} --ignored --exact helper_activated_fake_portal_service --test-threads=1\n",
             calls_file.display(),
             dir.display(),
             exe.display()

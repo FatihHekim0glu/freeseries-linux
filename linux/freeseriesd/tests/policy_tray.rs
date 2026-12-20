@@ -316,11 +316,20 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
+/// curl is there, or this test is skipped (a skip must not read as a pass in CI: `CI_REQUIRE_ALL=1` fails it).
 fn have_curl() -> bool {
-    std::process::Command::new("curl")
+    let ok = std::process::Command::new("curl")
         .arg("--version")
         .output()
-        .is_ok()
+        .is_ok();
+    if !ok {
+        assert!(
+            std::env::var_os("CI_REQUIRE_ALL").is_none_or(|v| v != "1"),
+            "CI_REQUIRE_ALL=1 but curl is not installed: the test cannot run"
+        );
+        eprintln!("SKIP: no curl");
+    }
+    ok
 }
 
 #[test]

@@ -354,6 +354,21 @@ fn the_menu_answers_what_plasma_asks() {
     mocks
         .log
         .wait(&format!("watcher Register {service}"), 1, SHORT);
+    let threads = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(format!("/proc/{}/task", daemon.pid()))
+            .unwrap()
+            .flatten()
+            .map(|t| {
+                std::fs::read_to_string(t.path().join("comm"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string()
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    let threads_before = threads();
     let host = Host::new(&service);
     let mut window = Window::open();
     let tree = json!([
@@ -449,10 +464,17 @@ fn the_menu_answers_what_plasma_asks() {
         .read1()
         .unwrap();
     assert_eq!(errors, vec![9999]);
-    assert_eq!(window.event("tray", SHORT), json!("bypass"));
+    // Stage 2: "bypass" is a daemon item, so the click is the daemon's action and the window is told the
+    // setting, not the click (a `tray` event is only for ids the daemon does not own).
+    let ev = window.wait(
+        |v| v["event"] == "settings-changed" && v["data"]["bypass"] == json!(true),
+        SHORT,
+    );
+    assert_eq!(ev["data"]["bypass"], json!(true));
 
-    // Idle: one thread, no voluntary context switches.
-    std::thread::sleep(Duration::from_millis(500));
+    // Idle: no voluntary context switches. The click above was an action (a settings write, throttled), so let
+    // its one timer fire before the window opens.
+    std::thread::sleep(Duration::from_secs(2));
     let read = |key: &str| -> u64 {
         let text = std::fs::read_to_string(format!("/proc/{}/status", daemon.pid())).unwrap();
         text.lines()
@@ -464,23 +486,10 @@ fn the_menu_answers_what_plasma_asks() {
             .parse()
             .unwrap()
     };
-    // The main loop, plus the headset thread (WP13) that exists from start-up: nothing from the desktop side.
-    let mut tasks: Vec<String> = std::fs::read_dir(format!("/proc/{}/task", daemon.pid()))
-        .unwrap()
-        .flatten()
-        .map(|t| {
-            std::fs::read_to_string(t.path().join("comm"))
-                .unwrap_or_default()
-                .trim()
-                .to_string()
-        })
-        .collect();
-    tasks.sort();
-    assert_eq!(
-        tasks,
-        ["freeseriesd", "headset"],
-        "no thread of the desktop side"
-    );
+    // No thread of the desktop side: the thread set after the whole conversation is the one from before it
+    // (whatever the daemon itself starts, such as headset or engine, is not this test's business).
+    let tasks = threads();
+    assert_eq!(tasks, threads_before, "no thread of the desktop side");
     let before = read("voluntary_ctxt_switches");
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(

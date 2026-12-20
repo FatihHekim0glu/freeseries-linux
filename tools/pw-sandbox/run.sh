@@ -10,6 +10,10 @@
 # The live session is never contacted: every live-session variable is dropped, and only
 # processes started here are ever signalled.
 #
+# The session bus has ONE service directory, $SANDBOX_DIR/data/dbus-1/services (sandbox/session-bus.conf), so it
+# never activates a host service. On exit every process that carries this sandbox's XDG_RUNTIME_DIR is killed, a
+# FUSE mount under it (xdg-document-portal) is unmounted, and the directory is removed.
+#
 # Env: SANDBOX_PULSE=1        also start pipewire-pulse (for server-delta measurements)
 #      SANDBOX_NO_HEADPHONES=1  do not start the fake test.headphones device
 # Exported to <command>: SANDBOX_DIR, SANDBOX_PW_PID, SANDBOX_WP_PID, SANDBOX_PULSE_PID,
@@ -23,22 +27,41 @@ if [ "$INNER" = 0 ]; then
   keep=0; [ "$1" = "--keep" ] && { keep=1; shift; }
   command -v dbus-run-session >/dev/null || { echo "dbus-run-session missing" >&2; exit 1; }
   dir=$(mktemp -d "${TMPDIR:-/tmp}/fsw.XXXXXX")
-  if [ "$keep" = 0 ]; then trap 'rm -rf "$dir"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; fi
+  # Everything that was started with this sandbox's runtime dir (a daemon a test leaked, a portal that was
+  # activated anyway, dbus-daemon itself) dies; the FUSE mount of xdg-document-portal goes before the rm.
+  sandbox_cleanup() {
+    trap - EXIT INT TERM
+    local sig f p n=0
+    for sig in TERM KILL; do
+      f=$(grep -lzxF "XDG_RUNTIME_DIR=$dir/run" /proc/[0-9]*/environ 2>/dev/null || true)
+      [ -n "$f" ] || break
+      for p in $f; do p=${p#/proc/}; p=${p%/environ}; [ "$p" = "$$" ] || kill -"$sig" "$p" 2>/dev/null || true; done
+      sleep 0.3
+    done
+    while grep -q " $dir/run/doc " /proc/mounts 2>/dev/null && [ $n -lt 10 ]; do
+      fusermount3 -u "$dir/run/doc" 2>/dev/null || fusermount3 -uz "$dir/run/doc" 2>/dev/null || true
+      n=$((n + 1)); sleep 0.2
+    done
+    rm -rf "$dir" 2>/dev/null || { find "$dir" -depth -type d -exec rmdir {} + 2>/dev/null; rmdir "$dir" 2>/dev/null; } || true
+  }
+  if [ "$keep" = 0 ]; then trap sandbox_cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; fi
   chmod 700 "$dir"
-  mkdir -p "$dir"/{run,config,state,cache,data}
+  mkdir -p "$dir"/{run,config,state,cache,data} "$dir/data/dbus-1/services"
   chmod 700 "$dir/run"
+  sed -e "s|@RUNDIR@|$dir/run|" -e "s|@SERVICEDIR@|$dir/data/dbus-1/services|" "$here/sandbox/session-bus.conf" >"$dir/session-bus.conf"
   mkdir -p "$dir/config/wireplumber/wireplumber.conf.d"
   cp "$here/sandbox/wireplumber-sandbox.conf" "$dir/config/wireplumber/wireplumber.conf.d/10-sandbox.conf"
   # Whitelist environment: nothing that points at the live session survives.
-  # Toolchain variables pass only when set: an empty CARGO_TARGET_DIR is an error for cargo.
-  tool=(); for v in CARGO_HOME RUSTUP_HOME CARGO_TARGET_DIR; do if [ -n "${!v:-}" ]; then tool+=("$v=${!v}"); fi; done
+  # Toolchain and CI variables (FSD_KWIN: socket of a private headless KWin; CI_REQUIRE_ALL, FS_REQUIRE_SOFA: a skip
+  # fails) pass only when set: an empty CARGO_TARGET_DIR is an error for cargo.
+  tool=(); for v in CARGO_HOME RUSTUP_HOME CARGO_TARGET_DIR FSD_KWIN CI_REQUIRE_ALL FS_REQUIRE_SOFA FS_S1_CPU_MILLI; do if [ -n "${!v:-}" ]; then tool+=("$v=${!v}"); fi; done
   env -i HOME="$HOME" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" ${tool[@]+"${tool[@]}"} \
       SANDBOX_PULSE="${SANDBOX_PULSE:-}" SANDBOX_NO_HEADPHONES="${SANDBOX_NO_HEADPHONES:-}" \
       SANDBOX_KEEP="$keep" SANDBOX_DIR="$dir" WIREPLUMBER_DEBUG="${WIREPLUMBER_DEBUG:-}" PIPEWIRE_DEBUG="${PIPEWIRE_DEBUG:-}" \
       XDG_RUNTIME_DIR="$dir/run" PIPEWIRE_RUNTIME_DIR="$dir/run" \
       XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" \
       XDG_CACHE_HOME="$dir/cache" XDG_DATA_HOME="$dir/data" \
-      dbus-run-session -- "${BASH_SOURCE[0]}" --inner "$@" || rc=$?
+      dbus-run-session --config-file="$dir/session-bus.conf" -- "${BASH_SOURCE[0]}" --inner "$@" || rc=$?
   exit "${rc:-0}"
 fi
 

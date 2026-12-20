@@ -66,10 +66,18 @@ impl Instance {
     }
 
     /// The MCP endpoint's port (plan §11.8), so both instances can listen at once.
+    ///
+    /// `FREESERIES_AGENT_PORT=<n>` moves the pair to `n` (installed) and `n + 1` (dev). It exists so that
+    /// concurrent test runs on one host network do not fight over 47630/47631; nothing sets it in production.
     pub fn agent_port(self) -> u16 {
+        let base = std::env::var("FREESERIES_AGENT_PORT")
+            .ok()
+            .and_then(|v| v.parse::<u16>().ok())
+            .filter(|p| (1024..65535).contains(p))
+            .unwrap_or(47630);
         match self {
-            Instance::Release => 47630,
-            Instance::Dev => 47631,
+            Instance::Release => base,
+            Instance::Dev => base + 1,
         }
     }
 }
