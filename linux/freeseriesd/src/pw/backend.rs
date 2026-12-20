@@ -103,6 +103,11 @@ impl Drop for Session {
 impl AudioBackend for PwBackend {
     type Session = Session;
 
+    /// A passivity change (sleep toggle, ear test) reopens: the new session is up before the old one goes.
+    fn overlap_reopen(&self) -> bool {
+        true
+    }
+
     fn outputs(&self) -> Result<Vec<DeviceInfo>, String> {
         Ok(loopguard::outputs(&lock(&self.graph)))
     }
