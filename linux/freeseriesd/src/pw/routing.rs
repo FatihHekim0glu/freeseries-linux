@@ -598,14 +598,13 @@ mod tests {
         assert_eq!(apps(&s, 999)[0].path, "org.mozilla.firefox");
         assert_eq!(apps(&s, 999)[2].path, "mpv", "binary last");
         // A Flatpak app: the portal's app id beats application.id; with nothing else the name is the key.
-        s.nodes.get_mut(&68).unwrap().portal_app_id = Some("org.mozilla.firefox.Flatpak".into());
+        s.nodes.get_mut(&69).unwrap().portal_app_id = Some("org.mozilla.firefox.Flatpak".into());
         assert_eq!(
             apps(&s, 999)[0].path,
             "org.mozilla.firefox.Flatpak",
             "portal app id beats application.id"
         );
         s.nodes.get_mut(&70).unwrap().app_binary = None;
-        s.nodes.get_mut(&70).unwrap().client_id = Some(56);
         s.nodes.get_mut(&70).unwrap().app_name = Some("Mpv Player".into());
         assert_eq!(
             apps(&s, 999).iter().find(|a| a.pid == 11).unwrap().path,

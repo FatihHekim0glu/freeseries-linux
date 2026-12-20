@@ -549,9 +549,36 @@ fn a_flatpak_pulse_app_has_the_portal_app_id_as_its_icon_key() {
     let info = sandbox().join("flatpak-info");
     std::fs::write(&info, "[Application]\nname=org.example.FlatApp\n").unwrap();
     let pa = Command::new("bwrap")
-        .args(["--dev-bind", "/", "/", "--ro-bind"])
+        // A small root of its own (the real one is read-only, so `/.flatpak-info` could not be made on it).
+        .args(["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin"])
+        .args([
+            "--symlink",
+            "usr/lib",
+            "/lib",
+            "--symlink",
+            "usr/lib",
+            "/lib64",
+        ])
+        .args([
+            "--ro-bind",
+            "/etc",
+            "/etc",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+        ])
+        .arg("--bind")
+        .args([runtime(), runtime()])
+        .arg("--ro-bind")
         .arg(&info)
-        .args(["/.flatpak-info", "pacat", "--playback", "--raw", "--format=s16le"])
+        .args([
+            "/.flatpak-info",
+            "pacat",
+            "--playback",
+            "--raw",
+            "--format=s16le",
+        ])
         .args(["--rate=48000", "--channels=2", "--client-name=FlatPortal"])
         .arg("--property=application.name=FlatPortal")
         .stdin(std::fs::File::open("/dev/zero").unwrap())

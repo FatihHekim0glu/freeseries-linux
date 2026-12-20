@@ -465,9 +465,9 @@ impl Live {
 /// The engine dropped its handle on `id`. A session lost for a settings change stays up (retired) until its
 /// replacement answers; any other is destroyed. Main loop only.
 fn release(id: u64) {
-    let kept = sessions().iter().any(|s| {
-        s.id == id && s.keep.get() && !s.retired.replace(true)
-    });
+    let kept = sessions()
+        .iter()
+        .any(|s| s.id == id && s.keep.get() && !s.retired.replace(true));
     if !kept {
         close(id);
     }
