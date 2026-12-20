@@ -354,6 +354,21 @@ fn the_menu_answers_what_plasma_asks() {
     mocks
         .log
         .wait(&format!("watcher Register {service}"), 1, SHORT);
+    let threads = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(format!("/proc/{}/task", daemon.pid()))
+            .unwrap()
+            .flatten()
+            .map(|t| {
+                std::fs::read_to_string(t.path().join("comm"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string()
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    let threads_before = threads();
     let host = Host::new(&service);
     let mut window = Window::open();
     let tree = json!([
@@ -464,23 +479,10 @@ fn the_menu_answers_what_plasma_asks() {
             .parse()
             .unwrap()
     };
-    // The main loop, plus the headset thread (WP13) that exists from start-up: nothing from the desktop side.
-    let mut tasks: Vec<String> = std::fs::read_dir(format!("/proc/{}/task", daemon.pid()))
-        .unwrap()
-        .flatten()
-        .map(|t| {
-            std::fs::read_to_string(t.path().join("comm"))
-                .unwrap_or_default()
-                .trim()
-                .to_string()
-        })
-        .collect();
-    tasks.sort();
-    assert_eq!(
-        tasks,
-        ["freeseriesd", "headset"],
-        "no thread of the desktop side"
-    );
+    // No thread of the desktop side: the thread set after the whole conversation is the one from before it
+    // (whatever the daemon itself starts, such as headset or engine, is not this test's business).
+    let tasks = threads();
+    assert_eq!(tasks, threads_before, "no thread of the desktop side");
     let before = read("voluntary_ctxt_switches");
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(
