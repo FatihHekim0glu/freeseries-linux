@@ -940,3 +940,21 @@ Later packages must know: WP25 calls `mcp::set_handler(policy_agent)` once at st
 - Deviations: the idle watch is armed only in mode Ours (plan 11.7 says "not stock"); Off is dark regardless, so the Wayland connection is saved. `policy/mod.rs` (WP20) carries one line `screen::start(cx)`, accepted here. `tests/oled_golden.rs`, `tests/oled_screen.rs`, `tests/fixtures/oled/` belong to WP24 (section 18 to be updated). The 30 s..10 min retry table is duplicated in screen.rs because idle.rs's is private.
 - BLOCKED / open: Noto Sans OFL 1.1 entry missing from THIRD-PARTY.md (WP28 owns it; plan 20 risk 17). start/tick wiring (arming idle, sending to the headset) is not run end to end; only decisions are tested.
 - Later packages must know: `screen::OWNED` is false, flip it with the UI change (UI stops drawing the OLED itself). Timers are monotonic; do not feed wall-clock into `Machine::step` deadlines.
+
+## WP26 merge (2026-12-20): budget tests, budget-assert.sh, ui-budget.sh, Stage 2 switch
+
+Landed: `linux/freeseriesd/tests/sandbox_budget.rs`, `tests/dbus_stage2.rs`, `tools/linux/budget-assert.sh`, `tools/linux/ui-budget.sh`, and the `hello.owns`-driven Stage 2 switch in `ui_launch.rs` / `rpc/mod.rs` (test hook `FREESERIES_OWNS_ALL` counts only when all seven `FREESERIES_*_FORCE` variables are set).
+
+Deviations / decisions left open:
+- WP26 owns `tools/linux/budget-assert.sh` and `ui-budget.sh` (outside the 18 table; recommended by pre-work). Integrator sign-off recorded here.
+- S1 CPU limit stays at the literal 0.5 %. The sandbox measures 0.59-0.69 % (all in data-loop.0), so `s1_s2_and_analyser` FAILS on that row only. `FS_S1_CPU_MILLI=750` is an opt-in. Needs a decision (plan section 13 / PLAN-CORRECTIONS C5).
+- Stage 2 flip is NOT delivered: `hello.owns` is still `[settings]` in the shipped daemon. It needs the UI `chooseSettings` call, the comparison RPCs, micFeed and the OWNED consts of the other policy modules to flip together. Budgets were proved only with the test hooks.
+
+Measurements (dist profile, sandbox): S1 RSS 10.9-11.1 MB, PSS 5.5-5.9 MB (limit 6.144), Private_Dirty 2.2 MB, threads 4, wakeups ok; S2, analyser (+304 kB on, ~0 after) and agent-on rows pass; UI open (real window) USS 191-194 MB (limit 200, thin), closes in 256 ms; 20 open/close cycles ok, audio continuity ok, xruns 0.
+
+Later packages must know:
+- `tools/ci-linux.sh` runs sandbox tests with `--release`, where PSS is 6259 kB (> 6144). Run `sandbox_budget` (and `sandbox_engine`) with `--profile dist`; WP29 to change.
+- The silence-CPU row (<= 0.1 %) is not run in sandbox_budget; it depends on WP09's `s1_budget_and_silence_cpu`.
+- `ui-budget.sh` needs a built `freeseries-app`; `tools/pw-sandbox/run.sh` can leave a `/tmp/fsw.*` dir after an interrupt (kwin writes config after the rm -rf).
+- `docs/linux-measurements.md` has no ui-budget section yet.
+- `shared::agent::tests::answers_the_token_holder_and_nobody_else` failed once in a full `--lib` run and passed in 3 reruns (flaky, not WP26).
