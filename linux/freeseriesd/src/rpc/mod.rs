@@ -332,8 +332,8 @@ mod tests {
 
     #[test]
     fn the_daemon_owns_the_areas_that_have_moved() {
-        // Stage 2 so far: settings (WP20), plan (WP21). Each later work package adds its own area here.
-        assert_eq!(owns(), ["settings", "plan"]);
+        // Stage 2 so far: settings (WP20). Each later work package adds its own area here.
+        assert_eq!(owns(), ["settings"]);
     }
 
     #[test]

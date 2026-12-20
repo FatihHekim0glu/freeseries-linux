@@ -115,6 +115,8 @@ fn start_daemon() -> Daemon {
     cmd.arg("run")
         .env_remove("FREESERIES_INSTANCE")
         .env_remove("JOURNAL_STREAM")
+        // The area is not owned yet (`plan::OWNED`); the switch runs it in the daemon for this test.
+        .env("FREESERIES_PLAN_FORCE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
@@ -297,27 +299,27 @@ fn settings_file_alone_plays_with_the_expected_gains() {
         d.ok("install_device", json!({}));
         d.ok("add_channel_device", json!({}));
         d.ok("add_channel_device", json!({}));
-        let (_, hello) = Client::connect(&runtime().join("freeseries/daemon.sock")).unwrap();
-        assert!(
-            hello["owns"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|a| a == "plan"),
-            "the daemon owns the plan area: {hello}"
-        );
     }
     // The settings file alone: Media at slider 0.5 (gain 0.25 = -12.04 dB) with a +6 dB peak at 1 kHz.
     let peak = json!({ "preampDb": 0.0, "bands": [{ "kind": "peak", "fc": 1000.0, "gainDb": 6.0, "q": 1.0 }] });
     let file = settings_file();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(
-        &file,
-        settings(channel(0.5, false, peak.clone())).to_string(),
-    )
-    .unwrap();
+    // The headphones have a rule: when they play, Chat loads "Late night" (follow-output).
+    let mut first = settings(channel(0.5, false, peak.clone()));
+    first["outputs"][0]["presets"] = json!({ "chat": "Late night" });
+    std::fs::write(&file, first.to_string()).unwrap();
     let mut d = start_daemon();
     d.wait_running(HEADPHONES, Duration::from_secs(8));
+    wait_for(
+        "follow-output loads the rule",
+        Duration::from_secs(5),
+        || {
+            let st: Value =
+                serde_json::from_str(&d.ok("state_get", json!({})).to_string()).unwrap();
+            st["channels"]["chat"]["presetName"] == "Late night"
+                || st["settings"]["channels"]["chat"]["presetName"] == "Late night"
+        },
+    );
     let want = -20.0 + 20.0 * 0.25f64.log10() + 6.0;
     close("media at 0.5 with +6 dB", media_level("a.wav"), want, 0.3);
 
@@ -336,6 +338,19 @@ fn settings_file_alone_plays_with_the_expected_gains() {
     );
     std::thread::sleep(Duration::from_millis(400));
     assert!(media_level("c.wav") < -80.0, "muted channel is silent");
+    // The mic switch alone (no `set_mic`) opens the voice path: the cable's input is derived.
+    patch(
+        &mut d,
+        json!({ "mic": { "device": "pw:test.mic", "on": true, "strength": 0.0, "volumeDb": 0.0,
+                          "eq": flat(), "monitor": false } }),
+    );
+    wait_for("the mic route opens", Duration::from_secs(8), || {
+        d.ok("mic_snapshot", json!({}))["running"] == json!(true)
+    });
+    assert!(
+        run("pw-link", &["-l"]).contains("freeseries.voice"),
+        "freeseries.voice is linked"
+    );
     // Stopping (`running: false`) stops the engine.
     patch(&mut d, json!({ "running": false }));
     wait_for("the engine stops", Duration::from_secs(5), || {

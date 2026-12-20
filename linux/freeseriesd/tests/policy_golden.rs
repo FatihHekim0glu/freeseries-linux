@@ -320,6 +320,16 @@ fn linux_devices_are_told_by_role() {
     devices("linux-devices", true);
 }
 
+/// The array `key` of a fixture; `must` says it has to be there and not empty (the Windows file has
+/// the name cases, the Linux file only the role ones), so a broken export cannot pass silently.
+fn rows<'a>(fx: &'a Value, key: &str, must: bool) -> &'a [Value] {
+    match fx[key].as_array() {
+        Some(a) if !must || !a.is_empty() => a,
+        None if !must => &[],
+        _ => panic!("fixture array {key} is missing or empty"),
+    }
+}
+
 fn devices(file: &str, linux: bool) {
     plan::set_linux(linux);
     let fx = load(file);
@@ -331,7 +341,7 @@ fn devices(file: &str, linux: bool) {
         sample_rate: 48000,
         ..DeviceInfo::default()
     };
-    for c in fx["strings"].as_array().into_iter().flatten() {
+    for c in rows(&fx, "strings", !linux) {
         st.cases += 1;
         let d = dev(s(&c["s"]));
         st.eq(
@@ -360,7 +370,7 @@ fn devices(file: &str, linux: bool) {
             plan::short_name(&d.name),
         );
     }
-    for c in fx["pairs"].as_array().into_iter().flatten() {
+    for c in rows(&fx, "pairs", !linux) {
         st.cases += 1;
         st.eq(
             &format!("sameDevice {:?} {:?}", c["a"], c["b"]),

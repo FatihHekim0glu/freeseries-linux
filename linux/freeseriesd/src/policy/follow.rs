@@ -81,7 +81,13 @@ impl Follower {
     pub fn new(followed: Option<String>) -> Self {
         Follower { followed }
     }
-    /// True when `active` is a new output whose rules should be applied now.
+
+    /// Whether `changed(active)` would say yes, without remembering it.
+    pub fn pending(&self, active: Option<&str>) -> bool {
+        matches!(active, Some(a) if !a.is_empty() && self.followed.as_deref() != Some(a))
+    }
+
+    /// True when `active` is a new output whose rules should be applied now (and remembers it).
     pub fn changed(&mut self, active: Option<&str>) -> bool {
         match active {
             Some(a) if !a.is_empty() && self.followed.as_deref() != Some(a) => {

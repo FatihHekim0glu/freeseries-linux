@@ -19,7 +19,21 @@ use super::ordmap::OrdMap as JsMap;
 use super::settings::{NamedPreset, SavedChannel, SavedOutput};
 
 /// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
-pub const OWNED: bool = true;
+///
+/// Stays false until the window sends its settings to the daemon (`main.tsx` awaits `chooseSettings()`
+/// and App applies `settings-changed`) and calls the comparison commands: with the UI still saving to
+/// localStorage the daemon would derive the plan from a `settings.json` the UI never writes. The
+/// integrator flips it together with those UI changes. While false, [`start`] does nothing, so the
+/// Stage 1 plan restore and the UI's `setPlan` stay in charge.
+pub const OWNED: bool = false;
+
+/// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox
+/// tests; `hello.owns` is not changed by it).
+pub const FORCE_ENV: &str = "FREESERIES_PLAN_FORCE";
+
+fn enabled() -> bool {
+    OWNED || std::env::var_os(FORCE_ENV).is_some()
+}
 
 /// store.ts's `FLAT`: no preamp, no bands.
 pub const FLAT: Preset = Preset {
@@ -704,6 +718,9 @@ fn mark() {
 /// Start-up (plan §4 step 6, called by `policy::start`): from now on the plan is derived from the
 /// settings. The plan the previous run left in `state.json` (Stage 1) is dropped.
 pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
+    if !enabled() {
+        return Ok(());
+    }
     // `engine_host::start` restored the last plan of an earlier run: when there was one, the first
     // round sends the derived plan (or the stop) over it; when there was none, a stop is not news.
     let stale = !state::plan().is_null();
@@ -729,8 +746,10 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
                 mark();
             });
         };
-        note(&engine.status());
+        // Register first, then read: a change between the two is seen by the callback (engine.rs).
+        let first = note.clone();
         engine.on_status(Box::new(move |s| note(s)));
+        first(&engine.status());
     }
     settings::on_change(|_| mark());
     let graph = cx.pw.graph.clone();
@@ -770,8 +789,40 @@ fn settle(cx: &Rc<Daemon>) -> Option<Instant> {
     DIRTY.with(|d| d.get()).then(Instant::now)
 }
 
+/// A daemon-side settings patch, told to the window as `settings-changed` with the effective values
+/// of the keys it names (what `settings_patch` does for the window's own patches), so the window's
+/// store does not keep, and later send back, the old values.
+fn patch_and_announce(patch: &Json) -> Result<bool, String> {
+    let changed = settings::patch(patch)?;
+    if changed
+        && let Json::Obj(keys) = patch
+        && let Some(ui) = crate::ipc::ui_client()
+        && let Some(Json::Obj(mut now)) =
+            settings::with(|s| s.to_json()).and_then(|j| Json::parse(&j))
+    {
+        let mut out = super::ordmap::OrdMap::new();
+        for (k, _) in keys.iter() {
+            if let Some(v) = now.remove(k) {
+                out.insert(k.to_owned(), v);
+            }
+        }
+        if let Ok(raw) = serde_json::value::RawValue::from_string(to_js_string(&Json::Obj(out))) {
+            crate::ipc::send_event_raw(ui, "settings-changed", &raw);
+        }
+    }
+    Ok(changed)
+}
+
 fn to_json<T: serde::Serialize>(v: &T) -> Json {
     Json::parse(&to_js_string(v)).unwrap_or(Json::Null)
+}
+
+/// A preset the audio thread can take without growing its buffers: at most `eq::MAX_BANDS` bands
+/// (settings.json is persistent and applied at every boot, so a long preset can arrive with no UI).
+fn capped(p: &Preset) -> Preset {
+    let mut p = p.clone();
+    p.bands.truncate(freeseries::eq::MAX_BANDS);
+    p
 }
 
 /// `freeseries::engine::Plan` from the policy's plan: the engine's volume is f32 (a NaN, which valid
@@ -789,7 +840,7 @@ fn engine_plan(p: &Plan) -> freeseries::engine::Plan {
                 } else {
                     c.volume as f32
                 },
-                preset: c.preset.clone(),
+                preset: capped(&c.preset),
             })
             .collect(),
         outputs: p
@@ -797,7 +848,7 @@ fn engine_plan(p: &Plan) -> freeseries::engine::Plan {
             .iter()
             .map(|o| Output {
                 id: o.id.clone(),
-                preset: o.preset.clone(),
+                preset: capped(&o.preset),
             })
             .collect(),
     }
@@ -838,17 +889,19 @@ fn decide(
         r.patch.insert("mic".into(), to_json(&mic_now));
     }
     // 3. Another output started playing: its rules load their presets.
-    let (mut mixer, mut library) = (s.channels.clone(), s.library.clone());
-    if follow::on_active_output(
-        &mut rt.follower,
-        active,
-        &s.outputs,
-        &mut mixer,
-        &mut library,
-    ) {
-        r.patch.insert("channels".into(), to_json(&mixer));
-        if library != s.library {
-            r.patch.insert("library".into(), to_json(&library));
+    if rt.follower.pending(active) {
+        let (mut mixer, mut library) = (s.channels.clone(), s.library.clone());
+        if follow::on_active_output(
+            &mut rt.follower,
+            active,
+            &s.outputs,
+            &mut mixer,
+            &mut library,
+        ) {
+            r.patch.insert("channels".into(), to_json(&mixer));
+            if library != s.library {
+                r.patch.insert("library".into(), to_json(&library));
+            }
         }
     }
     if !r.patch.is_empty() {
@@ -909,7 +962,17 @@ fn decide(
 
 fn round(cx: &Rc<Daemon>) {
     let Some(engine) = cx.engine() else { return };
-    let devices = loopguard::outputs(&lock(&cx.pw.graph));
+    let devices = {
+        let g = lock(&cx.pw.graph);
+        let mut d = loopguard::outputs(&g);
+        // Plan §9: `list_outputs` shows `freeseries.mic` once more as the cable's input (role
+        // `micFeed`), which is what the route derivation looks for.
+        d.extend(mic::own_mic_in(&g, cx.instance).map(|mut m| {
+            m.role = Some(DeviceRole::MicFeed);
+            m
+        }));
+        d
+    };
     let path = mic::get();
     let mics = path.as_ref().map(|m| m.list_mics()).unwrap_or_default();
     let r = RT.with(|rt| {
@@ -921,7 +984,7 @@ fn round(cx: &Rc<Daemon>) {
     let Some(r) = r else { return };
     if !r.patch.is_empty() {
         let patch = Json::Obj(r.patch);
-        if let Err(e) = settings::patch(&patch) {
+        if let Err(e) = patch_and_announce(&patch) {
             log::warn!("plan: {e}");
         }
         return; // the change marked the state dirty
@@ -941,7 +1004,7 @@ fn round(cx: &Rc<Daemon>) {
         engine.set_plan(plan.as_ref().map(engine_plan));
     }
     if let Some(preset) = r.live {
-        engine.set_preset(preset);
+        engine.set_preset(capped(&preset));
     }
     let dsp = engine.dsp();
     if let Some(b) = r.bypass {
@@ -1043,7 +1106,7 @@ pub fn finish_comparison(keep: Option<usize>) -> Result<Option<ComparisonResult>
     if keep.is_some() {
         let mut patch = super::ordmap::OrdMap::new();
         patch.insert("channels".into(), to_json(&mixer));
-        settings::patch(&Json::Obj(patch))?;
+        patch_and_announce(&Json::Obj(patch))?;
     }
     Ok(result)
 }

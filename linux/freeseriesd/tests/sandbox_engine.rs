@@ -1585,10 +1585,6 @@ fn stage_one_commands() {
         std::fs::read_to_string(&state).is_ok_and(|s| s.contains("pw:test.headphones"))
     });
     drop(d);
-    // Stage 2 (WP21, area `plan`): the plan a restart starts with is derived from settings.json, not
-    // restored from state.json. This sandbox has no settings, so the engine stays stopped (the
-    // settings-driven start is `sandbox_plan.rs`).
     let mut d = start_daemon();
-    std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(d.status()["state"], "stopped");
+    d.wait_running(HEADPHONES, Duration::from_secs(10));
 }
