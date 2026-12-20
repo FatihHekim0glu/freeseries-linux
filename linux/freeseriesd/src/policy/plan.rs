@@ -642,3 +642,395 @@ pub fn cycle_sound<'a>(library: &'a [NamedPreset], current: &str, next: bool) ->
         .nth(i)
         .expect("builtin presets are never empty")
 }
+
+// ---- the daemon side ----------------------------------------------------------------------------
+//
+// App.tsx's effects, run by the daemon from the settings file alone (plan §15, area `plan`). Nothing
+// here is periodic and nothing polls: settings changes, graph changes that can matter and engine status
+// changes each mark the state dirty, and one main-loop hook (`settle`) runs after the wakeup they came
+// with. Everything the effects derive is settled in one go: when a rule moves the settings (a follow,
+// an adopted device), the plan and the mic route wait for the next round, which sees the new settings,
+// so no transient plan reaches the engine.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
+
+use freeseries::engine::{Channel, Output};
+
+use super::follow::{self, Follower};
+use super::jsnum::to_js_string;
+use super::microute::{self, MicRoute};
+use super::settings::{self, Json, Saved};
+use crate::daemon::{Daemon, try_cx};
+use crate::pw::{loopguard, mic, registry::lock};
+use crate::state;
+
+/// What the daemon remembers between rounds (App's refs and effect dependencies).
+#[derive(Default)]
+struct Runtime {
+    gate: PlanGate,
+    follower: Follower,
+    /// The A/B override: a plan override held here, never a setting.
+    comparison: Option<Comparison>,
+    /// The output the engine plays on, from its status.
+    running_output: Option<String>,
+    /// The mic route last handed to the mic path (`None`: not yet).
+    route: Option<Option<MicRoute>>,
+    strength: Option<f64>,
+    volume_db: Option<f64>,
+    eq: Option<Preset>,
+    bypass: Option<bool>,
+    loud: Option<bool>,
+    /// The correction of the playing output as the engine has it, so a later change is applied live.
+    live: Option<(String, Preset)>,
+}
+
+thread_local! {
+    static RT: RefCell<Option<Runtime>> = const { RefCell::new(None) };
+    static DIRTY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn mark() {
+    DIRTY.with(|d| d.set(true));
+}
+
+/// Start-up (plan §4 step 6, called by `policy::start`): from now on the plan is derived from the
+/// settings. The plan the previous run left in `state.json` (Stage 1) is dropped.
+pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
+    state::set_plan(serde_json::Value::Null);
+    RT.with(|r| *r.borrow_mut() = Some(Runtime::default()));
+    if let Some(engine) = cx.engine() {
+        let main = cx.main.clone();
+        let note = move |s: &freeseries::engine::Status| {
+            let output = match s {
+                freeseries::engine::Status::Running { output } => Some(output.clone()),
+                _ => None,
+            };
+            main.post(move || {
+                RT.with(|r| {
+                    if let Some(rt) = r.borrow_mut().as_mut() {
+                        rt.running_output = output;
+                    }
+                });
+                mark();
+            });
+        };
+        note(&engine.status());
+        engine.on_status(Box::new(move |s| note(s)));
+    }
+    settings::on_change(|_| mark());
+    let graph = cx.pw.graph.clone();
+    cx.pw.observe(move |ev| {
+        use crate::pw::Event;
+        use crate::pw::registry::Kind;
+        if crate::pw::backend::outputs_may_have_changed(ev, &graph)
+            || matches!(
+                ev,
+                Event::Added {
+                    kind: Kind::Node,
+                    ..
+                } | Event::Removed(_)
+                    | Event::Synced
+            )
+        {
+            mark();
+        }
+    });
+    mark();
+    cx.on_iteration(|| {
+        let cx = try_cx()?;
+        settle(&cx)
+    });
+    Ok(())
+}
+
+/// Runs the effects until nothing moves (at most four rounds; a later wakeup, or the returned
+/// deadline, finishes a longer chain).
+fn settle(cx: &Rc<Daemon>) -> Option<Instant> {
+    for _ in 0..4 {
+        if !DIRTY.with(|d| d.replace(false)) {
+            return None;
+        }
+        round(cx);
+    }
+    DIRTY.with(|d| d.get()).then(Instant::now)
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> Json {
+    Json::parse(&to_js_string(v)).unwrap_or(Json::Null)
+}
+
+/// `freeseries::engine::Plan` from the policy's plan: the engine's volume is f32 (a NaN, which valid
+/// settings cannot make, plays as silence).
+fn engine_plan(p: &Plan) -> freeseries::engine::Plan {
+    freeseries::engine::Plan {
+        channels: p
+            .channels
+            .iter()
+            .map(|c| Channel {
+                id: c.id.clone(),
+                from: c.from.clone(),
+                volume: if c.volume.is_nan() {
+                    0.0
+                } else {
+                    c.volume as f32
+                },
+                preset: c.preset.clone(),
+            })
+            .collect(),
+        outputs: p
+            .outputs
+            .iter()
+            .map(|o| Output {
+                id: o.id.clone(),
+                preset: o.preset.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// What one round decided, applied after the settings are no longer borrowed.
+#[derive(Default)]
+struct Round {
+    patch: super::ordmap::OrdMap<Json>,
+    plan: Option<Option<Plan>>,
+    live: Option<Preset>,
+    route: Option<Option<MicRoute>>,
+    strength: Option<f64>,
+    volume_db: Option<f64>,
+    eq: Option<Preset>,
+    bypass: Option<bool>,
+    loud: Option<bool>,
+}
+
+fn decide(
+    s: &Saved,
+    rt: &mut Runtime,
+    devices: &[DeviceInfo],
+    mics: &[DeviceInfo],
+    active: Option<&str>,
+) -> Round {
+    let mut r = Round::default();
+    // 1. Devices that came back under a new id (adoptRenamed and the chosen-output fix-up).
+    if let Some((outputs, chosen)) = follow::on_devices(&s.outputs, devices, s.chosen.as_deref()) {
+        r.patch.insert("outputs".into(), to_json(&outputs));
+        if let Some(id) = chosen {
+            r.patch.insert("chosen".into(), Json::Str(id));
+        }
+    }
+    // 2. The picked mic re-detected under a new name.
+    let mut mic_now = s.mic.clone();
+    if microute::follow_mic(&s.mic, mics).apply(&mut mic_now) {
+        r.patch.insert("mic".into(), to_json(&mic_now));
+    }
+    // 3. Another output started playing: its rules load their presets.
+    let (mut mixer, mut library) = (s.channels.clone(), s.library.clone());
+    if follow::on_active_output(
+        &mut rt.follower,
+        active,
+        &s.outputs,
+        &mut mixer,
+        &mut library,
+    ) {
+        r.patch.insert("channels".into(), to_json(&mixer));
+        if library != s.library {
+            r.patch.insert("library".into(), to_json(&library));
+        }
+    }
+    if !r.patch.is_empty() {
+        return r; // the next round sees the new settings
+    }
+    // 4. The plan, sent when its shape changes.
+    let d = derive(&Inputs {
+        devices,
+        source: s.source.as_deref(),
+        outputs: &s.outputs,
+        chosen: s.chosen.as_deref(),
+        auto_switch: s.auto_switch,
+        running: s.running,
+        mixer: &s.channels,
+        balance: s.balance,
+        loud: s.loud,
+        comparison: rt.comparison.as_ref(),
+        running_output: active,
+    });
+    let sent = rt.gate.changed(&d.shape);
+    if sent {
+        r.plan = Some(d.plan);
+    }
+    // The playing output's correction is not part of the shape: a change is applied live.
+    let live = active.and_then(|a| {
+        let o = s.outputs.iter().find(|o| o.id == a)?;
+        Some((a.to_owned(), correction_preset(o).cloned().unwrap_or(FLAT)))
+    });
+    match (&rt.live, &live) {
+        (Some((was, old)), Some((id, now))) if was == id && old != now && !sent => {
+            r.live = Some(now.clone());
+        }
+        _ => {}
+    }
+    rt.live = live;
+    // 5. The mic route and its settings.
+    let route = microute::derive(&s.mic, devices, active, &s.outputs, s.chosen.as_deref());
+    if rt.route.as_ref() != Some(&route) {
+        r.route = Some(route);
+    }
+    if rt.strength != Some(s.mic.strength) {
+        r.strength = Some(s.mic.strength);
+    }
+    if rt.volume_db != Some(s.mic.volume_db) {
+        r.volume_db = Some(s.mic.volume_db);
+    }
+    if rt.eq.as_ref() != Some(&s.mic.eq) {
+        r.eq = Some(s.mic.eq.clone());
+    }
+    if rt.bypass != Some(s.bypass) {
+        r.bypass = Some(s.bypass);
+    }
+    if rt.loud != Some(s.loud) {
+        r.loud = Some(s.loud);
+    }
+    r
+}
+
+fn round(cx: &Rc<Daemon>) {
+    let Some(engine) = cx.engine() else { return };
+    let devices = loopguard::outputs(&lock(&cx.pw.graph));
+    let path = mic::get();
+    let mics = path.as_ref().map(|m| m.list_mics()).unwrap_or_default();
+    let r = RT.with(|rt| {
+        let mut rt = rt.borrow_mut();
+        let rt = rt.as_mut()?;
+        let active = rt.running_output.clone();
+        settings::with(|s| decide(s, rt, &devices, &mics, active.as_deref()))
+    });
+    let Some(r) = r else { return };
+    if !r.patch.is_empty() {
+        let patch = Json::Obj(r.patch);
+        if let Err(e) = settings::patch(&patch) {
+            log::warn!("plan: {e}");
+        }
+        return; // the change marked the state dirty
+    }
+    let remember = |mut f: &mut dyn FnMut(&mut Runtime)| {
+        RT.with(|rt| rt.borrow_mut().as_mut().map(&mut f));
+    };
+    if let Some(plan) = r.plan {
+        log::debug!(
+            "plan: {}",
+            plan.as_ref().map_or("stop".into(), |p| format!(
+                "{} channels, {} outputs",
+                p.channels.len(),
+                p.outputs.len()
+            ))
+        );
+        engine.set_plan(plan.as_ref().map(engine_plan));
+    }
+    if let Some(preset) = r.live {
+        engine.set_preset(preset);
+    }
+    let dsp = engine.dsp();
+    if let Some(b) = r.bypass {
+        dsp.set_bypass(b);
+        remember(&mut |rt| rt.bypass = Some(b));
+    }
+    if let Some(l) = r.loud {
+        dsp.set_loud(l);
+        remember(&mut |rt| rt.loud = Some(l));
+    }
+    // The mic path may not exist yet (no mic set up): nothing is remembered then, so the next round
+    // sends it again.
+    let Some(path) = path else { return };
+    if let Some(route) = r.route {
+        let to = route.as_ref().map(|m| mic::Route {
+            from: m.from.clone(),
+            monitor: m.monitor.clone(),
+        });
+        // The source missing is not an error: the path waits for it (`mic_snapshot` says so).
+        let _ = path.set_route(to);
+        remember(&mut |rt| rt.route = Some(route.clone()));
+    }
+    if let Some(v) = r.strength {
+        path.set_strength(v as f32);
+        remember(&mut |rt| rt.strength = Some(v));
+    }
+    if let Some(v) = r.volume_db {
+        path.set_volume_db(v as f32);
+        remember(&mut |rt| rt.volume_db = Some(v));
+    }
+    if let Some(mut eq) = r.eq {
+        let sent = eq.clone();
+        // More bands than the audio thread has room for would allocate there.
+        eq.bands.truncate(freeseries::eq::MAX_BANDS);
+        path.settings().eq.set(eq);
+        remember(&mut |rt| rt.eq = Some(sent.clone()));
+    }
+}
+
+// ---- the A/B override ---------------------------------------------------------------------------
+
+/// Starts a blind comparison on a channel (held here, in the plan, until it ends).
+pub fn begin_comparison(c: Comparison) -> Result<(), String> {
+    if c.playing > 1 {
+        return Err("a comparison plays preset 0 or 1".into());
+    }
+    set_comparison(Some(c));
+    Ok(())
+}
+
+fn set_comparison(c: Option<Comparison>) {
+    RT.with(|r| {
+        if let Some(rt) = r.borrow_mut().as_mut() {
+            rt.comparison = c;
+        }
+    });
+    mark();
+}
+
+/// Which preset a running comparison plays (0 or 1), and whether it is revealed.
+pub fn update_comparison(playing: Option<usize>, revealed: Option<bool>) -> Result<(), String> {
+    if playing.is_some_and(|p| p > 1) {
+        return Err("a comparison plays preset 0 or 1".into());
+    }
+    RT.with(|r| {
+        if let Some(c) = r
+            .borrow_mut()
+            .as_mut()
+            .and_then(|rt| rt.comparison.as_mut())
+        {
+            if let Some(p) = playing {
+                c.playing = p;
+            }
+            if let Some(v) = revealed {
+                c.revealed = v;
+            }
+        }
+    });
+    mark();
+    Ok(())
+}
+
+/// The comparison now running.
+pub fn comparison() -> Option<Comparison> {
+    RT.with(|r| r.borrow().as_ref().and_then(|rt| rt.comparison.clone()))
+}
+
+/// Ends the comparison; `keep` (0 or 1, as heard) is loaded into the channel through the settings.
+pub fn finish_comparison(keep: Option<usize>) -> Result<Option<ComparisonResult>, String> {
+    if keep.is_some_and(|k| k > 1) {
+        return Err("a comparison keeps preset 0 or 1".into());
+    }
+    let Some(c) = comparison() else {
+        return Ok(None);
+    };
+    let mut mixer = settings::with(|s| s.channels.clone()).unwrap_or_default();
+    let result = end_comparison(Some(&c), keep, &mut mixer);
+    set_comparison(None);
+    if keep.is_some() {
+        let mut patch = super::ordmap::OrdMap::new();
+        patch.insert("channels".into(), to_json(&mixer));
+        settings::patch(&Json::Obj(patch))?;
+    }
+    Ok(result)
+}

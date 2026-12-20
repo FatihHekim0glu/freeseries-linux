@@ -20,13 +20,10 @@ pub const F_MAX: f64 = 20000.0;
 pub const DB_RANGE: f64 = 18.0;
 const SAMPLE_RATE: f64 = 48000.0;
 
-#[path = "fdlibm.rs"]
-mod fdlibm;
-
 /// JavaScript number semantics where Rust's differ.
 pub mod js {
     /// V8's Math.sin, Math.cos, Math.log, Math.log10 (fdlibm; see fdlibm.rs).
-    pub use super::fdlibm::{cos, log, log10, sin};
+    pub use crate::policy::fdlibm::{cos, log, log10, sin};
 
     /// `Math.round`: halves go towards +Infinity (`f64::round` goes away from zero), -0 kept.
     pub fn round(x: f64) -> f64 {
@@ -76,7 +73,7 @@ pub mod js {
     /// (`1 ** ±Infinity` and `(±1) ** NaN` are NaN). `** 2` in the TypeScript is written `x * x`
     /// at the call sites, which is what this pow returns for y = 2.
     pub fn pow(x: f64, y: f64) -> f64 {
-        super::fdlibm::pow(x, y)
+        crate::policy::fdlibm::pow(x, y)
     }
 
     /// `Number.prototype.toString()` (ECMA-262 Number::toString, radix 10). Rust's shortest

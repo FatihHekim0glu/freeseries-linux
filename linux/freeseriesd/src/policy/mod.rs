@@ -24,6 +24,6 @@ use std::rc::Rc;
 use crate::daemon::Daemon;
 
 /// Start-up (plan §4): the policy areas the daemon owns start after the engine.
-pub fn start(_cx: &Rc<Daemon>) -> Result<(), String> {
-    Ok(())
+pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
+    plan::start(cx)
 }

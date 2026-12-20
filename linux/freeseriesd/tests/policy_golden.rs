@@ -6,18 +6,18 @@
 
 mod policy_support;
 
+use freeseries::engine::DeviceInfo;
+use freeseries::eq::{Band, Kind, Preset};
 use freeseriesd::policy::eqmath::{self, EarAnswer, EarPoint, EarState, js};
 use freeseriesd::policy::follow::{self, Follower};
 use freeseriesd::policy::microute;
-use freeseriesd::policy::plan::{self, Comparison, Inputs};
-use freeseries::engine::DeviceInfo;
-use freeseries::eq::{Band, Kind, Preset};
 use freeseriesd::policy::ordmap::OrdMap as JsMap;
+use freeseriesd::policy::plan::{self, Comparison, Inputs};
 use freeseriesd::policy::settings::{NamedPreset, SavedChannel, SavedMic, SavedOutput};
+use policy_support::{Stats, f, from, js_json, load, load_typed};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use policy_support::{Stats, f, from, js_json, load, load_typed};
 
 /// `DeviceInfo` as the fixtures write it: TypeScript's `Device` may leave out what it does not know.
 #[derive(Deserialize)]
