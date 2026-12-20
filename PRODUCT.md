@@ -6,7 +6,7 @@
 
 web
 
-(A Tauri 2 desktop app for Windows; the UI is React in a WebView2 window with its own title bar.)
+(A Tauri 2 desktop app for Windows and Linux; the UI is React in a WebView2 window on Windows and a WebKitGTK window on Linux, with its own title bar in both.)
 
 ## Users
 
@@ -14,22 +14,22 @@ People leaving SteelSeries Sonar, found through GitHub: PC gamers with a headset
 
 ## Product Purpose
 
-A free, open-source (AGPL) Sonar alternative for Windows. EQ that sits after the user's own Atmos/DTS, a Game/Media/Chat mixer with per-app routing, AutoEq headphone correction, an RNNoise-cleaned virtual mic through VB-CABLE, an Arctis Nova Pro plugin (battery, dial, OLED) and an MCP agent that can tune the sound. Success: a Sonar user switches and does not miss Sonar.
+A free, open-source (AGPL) Sonar alternative for Windows and Linux. EQ that sits after the user's own Atmos/DTS (on Linux: after a PipeWire spatializer), a Game/Media/Chat mixer with per-app routing, AutoEq headphone correction, an RNNoise-cleaned virtual mic (through VB-CABLE on Windows, a PipeWire virtual source on Linux), an Arctis Nova Pro plugin (battery, dial, OLED) and an MCP agent that can tune the sound. Success: a Sonar user switches and does not miss Sonar.
 
 ## Positioning
 
-Works alongside the user's own spatial sound (Atmos, DTS, Windows Sonic) instead of replacing it, needs no SteelSeries account or GG, and is open source.
+Works alongside the user's own spatial sound (Atmos, DTS, Windows Sonic; on Linux a PipeWire spatializer or the built-in virtual surround) instead of replacing it, needs no SteelSeries account or GG, and is open source.
 
 ## Operating Context
 
 - Lives in the tray; the window is opened briefly and closed again.
-- Real devices: headsets, monitors over HDMI, laptop speakers, USB mics, VB-CABLE, the FreeSeries virtual devices (fxvad).
+- Real devices: headsets, monitors over HDMI, laptop speakers, USB mics, VB-CABLE, the FreeSeries virtual devices (fxvad). On Linux the virtual devices are PipeWire nodes (FreeSeries Main, Game, Media, Chat, FreeSeries Mic); there is no driver, no admin prompt and no VB-CABLE.
 - Pages: Equalizer, Mixer, Presets, Devices, Mic, Plugins, Settings, Log, first-run Setup.
 - Browser preview with mocked devices: `npx vite` in `app/` (query flags `?media`, `?fresh`, `?nocable`).
 
 ## Capabilities and Constraints
 
-- Windows only. Dark title bar region is the app's own (minimize, maximize, close to tray).
+- Windows 11, and Linux with PipeWire and WirePlumber (CachyOS/Arch, KDE Plasma on Wayland). Dark title bar region is the app's own (minimize, maximize, close to tray). On Linux the daemon (`freeseriesd`) runs the audio and the UI is only a window: closing it leaves no UI process behind.
 - Every current feature and setting stays; behaviour is defined in `app/src/App.tsx` and `views.tsx`.
 - Terms in use: channel (Game, Media, Chat), sound (a preset on a channel), correction (per-output AutoEq curve), output (what you listen on), virtual mic (FreeSeries Mic), Loud / Headroom, bypass.
 
@@ -37,7 +37,7 @@ Works alongside the user's own spatial sound (Atmos, DTS, Windows Sonic) instead
 
 - Name: FreeSeries. Logo mark in `app/src/assets`.
 - Voice: plain, short sentences that say what happens; no marketing tone inside the app.
-- VB-CABLE attribution line on the Mic page stays (donationware terms).
+- VB-CABLE attribution line on the Mic page stays on Windows (donationware terms); on Linux the Mic page credits RNNoise and PipeWire instead.
 
 ## Evidence on Hand
 
