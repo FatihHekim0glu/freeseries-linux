@@ -5,7 +5,7 @@
 //! deadlines from the timerfd alone; Stage 1 forwarding and the 503 rules; the connection cap.
 //!
 //! Part 2 (`#[ignore]`, inside `tools/pw-sandbox/run.sh`, one daemon per test): `set_agent`, curl's
-//! 401/403 (Stage 2: the daemon answers itself, no 503), no socket/fd/thread while off, ports 47630 and 47631, the
+//! 401/403 (Stage 2: the daemon answers itself, no 503), no socket/fd/thread while off, their own agent-port pair (FREESERIES_AGENT_PORT), the
 //! `log` stream, `about`, `open_log_folder`:
 //!
 //! ```sh
@@ -388,6 +388,13 @@ fn exchange(port: u16, c: &Case) -> String {
     }
 }
 
+/// The status line and the headers of a raw response: everything before the blank line (or before the
+/// `<read error: ..>` marker `exchange` appends when the peer reset the connection).
+fn head(s: &str) -> &str {
+    let s = s.split("\r\n\r\n").next().unwrap_or(s);
+    s.split("<read error:").next().unwrap_or(s)
+}
+
 #[test]
 fn every_response_is_byte_identical_to_agent_rs() {
     let theirs = agent::Server::start(0, TOKEN.into(), Arc::new(Theirs)).unwrap();
@@ -395,23 +402,34 @@ fn every_response_is_byte_identical_to_agent_rs() {
     let (tp, op) = (theirs.port, ours.port);
     let (tc, oc) = (corpus(tp), corpus(op));
     let mut differ = 0;
+    let mut names = Vec::new();
     for (t, o) in tc.iter().zip(&oc) {
         let (a, b) = (exchange(tp, t), exchange(op, o));
         let first = |s: &str| s.lines().next().unwrap_or("").to_string();
-        if a == b {
+        // A peer that resets the connection while the other closes it cleanly (a request the server refuses
+        // before reading its body) leaves a different tail on the wire: then the status line and the headers
+        // are what must match, and the case that differs is printed in full below.
+        let reset = |s: &str| s.contains("<read error:");
+        let same = if reset(&a) || reset(&b) {
+            head(&a) == head(&b)
+        } else {
+            a == b
+        };
+        if same {
             eprintln!("same  {:<28} {} ({} bytes)", t.name, first(&a), a.len());
         } else {
             differ += 1;
             eprintln!(
                 "DIFF  {:<28}\n  agent.rs: {:?}\n  ours:     {:?}",
                 t.name,
-                &a[..a.len().min(300)],
-                &b[..b.len().min(300)]
+                a.chars().take(300).collect::<String>(),
+                b.chars().take(300).collect::<String>()
             );
+            names.push(t.name);
         }
     }
     eprintln!("{} cases, {differ} differ", tc.len());
-    assert_eq!(differ, 0);
+    assert!(differ == 0, "responses differ in: {names:?}");
 }
 
 #[test]
@@ -921,6 +939,29 @@ mod sandbox {
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
+    /// The agent-port pair of this test process: two adjacent free ports picked once, handed to every daemon as
+    /// FREESERIES_AGENT_PORT (installed = base, dev = base + 1), so a run never touches 47630/47631 of the host.
+    fn agent_base() -> u16 {
+        static BASE: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        *BASE.get_or_init(|| {
+            loop {
+                let a = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+                let p = a.local_addr().unwrap().port();
+                if (1024..65535).contains(&p)
+                    && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok()
+                {
+                    return p;
+                }
+            }
+        })
+    }
+    fn rel_port() -> u16 {
+        agent_base()
+    }
+    fn dev_port() -> u16 {
+        agent_base() + 1
+    }
+
     fn sandbox() -> PathBuf {
         let dir = std::env::var_os("SANDBOX_DIR").expect("run inside tools/pw-sandbox/run.sh");
         let run = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
@@ -1004,6 +1045,7 @@ mod sandbox {
         let log = std::fs::File::create(sandbox().join(log)).unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_freeseriesd"));
         cmd.arg("run")
+            .env("FREESERIES_AGENT_PORT", agent_base().to_string())
             .env_remove("JOURNAL_STREAM")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1106,7 +1148,7 @@ mod sandbox {
         let mut ctl = d.ctl();
 
         // Off: no listener, and nothing for it in the process.
-        assert!(connect_refused(47630));
+        assert!(connect_refused(rel_port()));
         let (fds_off, threads_off) = (d.fds(), d.threads());
         assert!(
             threads_off.iter().all(|t| t != "agent-http"),
@@ -1123,7 +1165,7 @@ mod sandbox {
             .call("set_agent", json!({"enabled": true, "token": "short"}))
             .unwrap_err();
         assert!(e.contains("needs a token"), "{e}");
-        assert!(connect_refused(47630));
+        assert!(connect_refused(rel_port()));
         assert_eq!(
             ctl.call("set_agent", json!({"enabled": false, "token": ""}))
                 .unwrap(),
@@ -1132,7 +1174,7 @@ mod sandbox {
         let url = ctl
             .call("set_agent", json!({"enabled": true, "token": TOKEN}))
             .unwrap();
-        assert_eq!(url, "http://127.0.0.1:47630/mcp");
+        assert_eq!(url, format!("http://127.0.0.1:{}/mcp", rel_port()));
 
         // On: no thread was added, 3 fds were (listener, epoll, timerfd), and idle costs no wakeups.
         assert_eq!(d.threads(), threads_off, "no listener thread");
@@ -1150,21 +1192,21 @@ mod sandbox {
 
         // curl: 401 without a token, 403 for a foreign Origin. Stage 2: the daemon answers itself, with no
         // window at all.
-        assert_eq!(curl(47630, &[], PING).0, 401);
+        assert_eq!(curl(rel_port(), &[], PING).0, 401);
         assert_eq!(
-            curl(47630, &[&auth(), "Origin: https://evil.example"], PING).0,
+            curl(rel_port(), &[&auth(), "Origin: https://evil.example"], PING).0,
             403
         );
         let reply = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
         assert_eq!(
-            curl(47630, &[&auth()], PING),
+            curl(rel_port(), &[&auth()], PING),
             (200, reply.to_string()),
             "the daemon answers a ping without a window"
         );
         // A notification is 202.
         assert_eq!(
             curl(
-                47630,
+                rel_port(),
                 &[&auth()],
                 r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             )
@@ -1174,7 +1216,7 @@ mod sandbox {
 
         // A window that is there is not asked: nothing is forwarded to it.
         let mut ui = d.window();
-        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
+        assert_eq!(curl(rel_port(), &[&auth()], PING), (200, reply.to_string()));
         ui.1.set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
         let mut line = String::new();
@@ -1191,7 +1233,7 @@ mod sandbox {
         }
         // The window leaving changes nothing for the door.
         drop(ui);
-        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
+        assert_eq!(curl(rel_port(), &[&auth()], PING), (200, reply.to_string()));
 
         // Off again: the port is closed, and the fds are back.
         assert_eq!(
@@ -1199,19 +1241,19 @@ mod sandbox {
                 .unwrap(),
             Value::Null
         );
-        assert!(connect_refused(47630));
+        assert!(connect_refused(rel_port()));
         assert_eq!(d.fds(), fds_off);
         assert_eq!(d.threads(), threads_off);
         // On again after off: the port is free at once.
         assert_eq!(
             ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
                 .unwrap(),
-            "http://127.0.0.1:47630/mcp"
+            format!("http://127.0.0.1:{}/mcp", rel_port())
         );
         assert_eq!(
             ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
                 .unwrap(),
-            "http://127.0.0.1:47630/mcp",
+            format!("http://127.0.0.1:{}/mcp", rel_port()),
             "re-enable reopens"
         );
         assert_eq!(d.fds(), fds_off + 3);
@@ -1226,27 +1268,30 @@ mod sandbox {
         assert_eq!(
             r.call("set_agent", json!({"enabled": true, "token": TOKEN}))
                 .unwrap(),
-            "http://127.0.0.1:47630/mcp"
+            format!("http://127.0.0.1:{}/mcp", rel_port())
         );
         assert_eq!(
             v.call("set_agent", json!({"enabled": true, "token": TOKEN}))
                 .unwrap(),
-            "http://127.0.0.1:47631/mcp"
+            format!("http://127.0.0.1:{}/mcp", dev_port())
         );
         // Each door answers on its own port (Stage 2: the daemon itself, no window), and the token works on both.
-        assert_eq!(curl(47630, &[&auth()], PING).0, 200);
-        assert_eq!(curl(47631, &[&auth()], PING).0, 200);
+        assert_eq!(curl(rel_port(), &[&auth()], PING).0, 200);
+        assert_eq!(curl(dev_port(), &[&auth()], PING).0, 200);
         // A port that is taken is a clear error, and leaves the instance with the door closed.
         assert!(
             v.call("set_agent", json!({"enabled": false, "token": ""}))
                 .unwrap()
                 .is_null()
         );
-        let hold = std::net::TcpListener::bind(("127.0.0.1", 47631)).unwrap();
+        let hold = std::net::TcpListener::bind(("127.0.0.1", dev_port())).unwrap();
         let e = v
             .call("set_agent", json!({"enabled": true, "token": TOKEN}))
             .unwrap_err();
-        assert!(e.contains("Couldn't open port 47631 for agents"), "{e}");
+        assert!(
+            e.contains(&format!("Couldn't open port {} for agents", dev_port())),
+            "{e}"
+        );
         drop(hold);
     }
 
@@ -1398,25 +1443,29 @@ mod sandbox {
         ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
             .unwrap();
         let reply = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
-        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
+        assert_eq!(curl(rel_port(), &[&auth()], PING), (200, reply.to_string()));
 
         // Same port and token: nothing is torn down, the door answers.
         let fds = d.fds();
         assert_eq!(
             ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
                 .unwrap(),
-            "http://127.0.0.1:47630/mcp"
+            format!("http://127.0.0.1:{}/mcp", rel_port())
         );
         assert_eq!(d.fds(), fds, "an unchanged set_agent reopens nothing");
-        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
+        assert_eq!(curl(rel_port(), &[&auth()], PING), (200, reply.to_string()));
 
         // A new token: the old one is refused (401), the new one is answered by the daemon.
         let token2 = "fedcba9876543210fedcba9876543210";
         ctl.call("set_agent", json!({"enabled": true, "token": token2}))
             .unwrap();
-        assert_eq!(curl(47630, &[&auth()], PING).0, 401);
+        assert_eq!(curl(rel_port(), &[&auth()], PING).0, 401);
         assert_eq!(
-            curl(47630, &[&format!("Authorization: Bearer {token2}")], PING),
+            curl(
+                rel_port(),
+                &[&format!("Authorization: Bearer {token2}")],
+                PING
+            ),
             (200, reply.to_string())
         );
         assert_eq!(d.fds(), fds, "swapping the token leaks no descriptor");

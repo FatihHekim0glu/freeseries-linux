@@ -20,8 +20,30 @@ use freeseriesd::ipc::client::Client;
 use serde_json::{Value, json};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
-const PORT: u16 = 47631;
 const HEADPHONES: &str = "pw:test.headphones";
+
+/// The agent-port pair of this test process: two adjacent free ports picked once, handed to every daemon as
+/// FREESERIES_AGENT_PORT (installed = base, dev = base + 1). The sandbox shares the host network, so fixed
+/// 47630/47631 would collide with the user's FreeSeries and with a second CI run.
+fn agent_base() -> u16 {
+    static BASE: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *BASE.get_or_init(|| {
+        loop {
+            let a = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let p = a.local_addr().unwrap().port();
+            if (1024..65535).contains(&p)
+                && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok()
+            {
+                return p;
+            }
+        }
+    })
+}
+
+/// The dev instance's MCP port.
+fn port() -> u16 {
+    agent_base() + 1
+}
 const AGENT: &str = "tests/fixtures/policy/agent/linux";
 
 fn sandbox() -> PathBuf {
@@ -74,6 +96,7 @@ fn start_daemon(ui: &str, autoeq: &str) -> Daemon {
     let child = Command::new(env!("CARGO_BIN_EXE_freeseriesd"))
         .arg("run")
         .env("FREESERIES_INSTANCE", "dev")
+        .env("FREESERIES_AGENT_PORT", agent_base().to_string())
         .env_remove("JOURNAL_STREAM")
         // Neither area is owned yet; the switches run them in the daemon for this test.
         .env("FREESERIES_PLAN_FORCE", "1")
@@ -127,7 +150,7 @@ fn curl(token: Option<&str>, body: &str) -> (u16, String) {
     if let Some(t) = token {
         cmd.args(["-H", &format!("Authorization: Bearer {t}")]);
     }
-    cmd.arg(format!("http://127.0.0.1:{PORT}/mcp"));
+    cmd.arg(format!("http://127.0.0.1:{}/mcp", port()));
     let out = cmd.output().expect("curl");
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let (body, code) = text.rsplit_once('\n').unwrap();
@@ -239,7 +262,7 @@ fn the_tools_answer_from_the_daemon_with_no_ui() {
     // Access off: nothing listens. On: the door is the daemon's own.
     assert!(curl_refused());
     let url = d.ok("set_agent", json!({"enabled": true, "token": TOKEN}));
-    assert_eq!(url, format!("http://127.0.0.1:{PORT}/mcp"));
+    assert_eq!(url, format!("http://127.0.0.1:{}/mcp", port()));
     assert_eq!(curl(None, &rpc("ping", json!({}))).0, 401);
 
     // tools/list and initialize are the TypeScript export, byte for byte.
@@ -446,7 +469,7 @@ fn good_ping() -> Duration {
 }
 
 fn curl_refused() -> bool {
-    std::net::TcpStream::connect(("127.0.0.1", PORT)).is_err()
+    std::net::TcpStream::connect(("127.0.0.1", port())).is_err()
 }
 
 fn sound_of(state: &Value, key: &str) -> Value {
@@ -487,7 +510,7 @@ fn the_endpoint_follows_the_settings() {
     );
     assert_eq!(
         d.ok("agent_status", json!({})),
-        json!({ "url": format!("http://127.0.0.1:{PORT}/mcp"), "error": null })
+        json!({ "url": format!("http://127.0.0.1:{}/mcp", port()), "error": null })
     );
     let (code, body) = curl(
         Some(TOKEN),
