@@ -1017,3 +1017,14 @@ Fix round
 - [ ] `every_response_is_byte_identical_to_agent_rs` 10 of 10: flakes on the "headers too long" case (reset inside agent.rs's 400 reply), pre-existing; handed to G6.4 (tolerate a reset anywhere after the status line, or drain/shutdown-write in the test peer)
 - [x] shared.rs comment
 - [x] agent.rs / handback.rs identical to master
+
+## WP30 (2026-12-20): merged, light gate on linux-port
+
+Merge of wp/WP30 (rebased onto G2 without conflicts): examples `latency`, `soak`, `gap` (+ `examples/support`), `tools/linux/*.sh` (latency, stall, glitch-under-load, switch-outputs, mic-ab, standin/gen-standin, lib, budget-assert, ui-budget), `tools/pw-sandbox/soak.sh`, the README Linux section, `docs/linux.md`, PRODUCT.md and DESIGN.md Linux wording. No change to freeseriesd source.
+
+Light gate (gate-target): `bash -n` of all new scripts ok; root lib 47 passed; freeseriesd 138 passed; clippy -D warnings clean; examples build. Sandbox, dist: `latency.sh eq10 1024` with the real daemon: median -0.001 ms (0.00 quanta, limit 1); 2-minute `soak.sh` with the daemon: Private_Dirty + VmSwap drift 0 kB, pipewire and wireplumber drift 0 kB, xruns 0, tone without dropouts or jumps, only the S1 CPU row of its state window failed (0.69 % > 0.5 %); `s0_budget` passes (RSS 8332, PSS 4113, Private_Dirty 904 kB); `s1_s2_and_analyser` passes every row but the known S1 CPU (0.64 % > 0.5 %, same as at TRIM/G8, not caused by WP30).
+
+Soak results the implementer recorded (30 min, dist, trimmed build): see docs/linux.md; first 30 s RSS 9.8 MB, PSS 4.7 MB, Private_Dirty 1.58 MB, 4 threads; Private_Dirty + VmSwap drift 0; RSS fell 4.9 MB from host reclaim (advisory only).
+
+Deviations: the 2 h soak of the acceptance line was run as 30 min on the trimmed build (2 h was run on the pre-trim build); a 2 h run is still to do. Latency is measured between the media sink monitor and the output monitor, so it reads about 0 within a quantum.
+Open: 2 h soak on the final build; the S1 CPU row (see above); the sandbox suite runs once in the final review.
