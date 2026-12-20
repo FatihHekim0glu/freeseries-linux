@@ -838,7 +838,7 @@ fn generator_is_reproducible() {
     );
     assert!(
         std::fs::read(&raw).unwrap()
-            == std::fs::read(here("tools/oled-glyphs/fonts-raw.json")).unwrap(),
+            == std::fs::read(here("../../tools/oled-glyphs/fonts-raw.json")).unwrap(),
         "fonts-raw.json differs"
     );
     let again = tool(&["tools/oled-glyphs/gen.mjs", "--from", raw.to_str().unwrap()]);
@@ -854,7 +854,7 @@ fn generator_is_reproducible() {
 #[ignore]
 fn fixtures_are_byte_stable() {
     let d = scratch("fx");
-    let repo = std::env::var("FREESERIES_REPO").unwrap_or("../..".into());
+    let repo = std::env::var("FREESERIES_REPO").unwrap_or(".".into());
     tool(&[
         "tools/oled-glyphs/fixtures.mjs",
         &repo,
