@@ -1121,3 +1121,18 @@ Fix round (G4)
 - [x] G4.4 out-of-list edits acknowledged
 - [x] G4.5 stale comments, gui-sandbox header
 - [x] G4.6 report corrections
+
+## G5 (2026-12-20): merged, gate on linux-port
+
+Merge of wp/G5 (apps reach the 7.1 sink: placement targets the channel's virtual surround; Main's surround takes the default and hands it back; fix round). Review fixes: `default_output` reports Main, not `freeseriesd-surround.main`; `round()` skips streams already pinned before the hold, so no extra wakeups; the 300 ms acceptance is timed from `spatial_set` (measured on 119.6 ms, off 119.1 ms); doc drift in placement.rs.
+
+Gate (gate-target, dist): clippy -D warnings (freeseriesd, --no-deps) clean; freeseriesd tests all pass (sandbox_mcp `every_response_is_byte_identical_to_agent_rs` failed once under load, passed on rerun); root `--lib` passes with `--release` (47). `the_audio_paths_never_allocate` fails under `--profile dist` with src/ identical to 42fa28f, so it is not G5's: see G6. Windows guard not run (no shared code changed). Sandbox, dist, one per sandbox: sandbox_placement 8/8 (incl. the two surround tests), sandbox_spatial 9/9, `s0_budget` ok. Memory (dist): S0 Private_Dirty 908 kB (<= 940); S1 Private_Dirty 1700 kB (<= 1900), Pss_Shmem 233, threads 4; S2 RSS 10744, Private_Dirty 1916 (<= 2200), Pss_Shmem 287, wakeups ok. Only failing row: the known S1 CPU 0.66 % > 0.5 %.
+
+Left for G6: add FS_REQUIRE_SOFA=1 to the sandbox step env in .github/workflows/linux.yml with G6.7's pipewire-audio; make `the_audio_paths_never_allocate` pass (or skip) under `--profile dist`.
+
+Fix round (G5)
+- [x] G5.1 default_output reports Main
+- [x] G5.2 no holds for streams already pinned
+- [x] G5.3 300 ms measured from spatial_set
+- [ ] G5.4 FS_REQUIRE_SOFA in CI (linux.yml belongs to G6)
+- [x] G5.5 placement.rs docs
