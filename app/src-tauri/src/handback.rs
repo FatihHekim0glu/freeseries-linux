@@ -6,7 +6,7 @@
 //! crash, End task). For that one a second copy of our exe sits and waits for the first to exit:
 //! `--watchdog <pid> <state file>`. It shares nothing with the app but the state file.
 
-use freeseries::default_output::{DefaultOutput, Role, hand_back, take_back};
+use freeseries::default_output::{hand_back, take_back, DefaultOutput, Role};
 use std::path::PathBuf;
 
 pub const WATCHDOG: &str = "--watchdog";
@@ -29,10 +29,7 @@ pub struct FileStore(pub PathBuf);
 
 impl Store for FileStore {
     fn load(&self) -> Saved {
-        std::fs::read_to_string(&self.0)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        std::fs::read_to_string(&self.0).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     }
     fn save(&self, saved: &Saved) {
         if let Err(e) = std::fs::write(&self.0, serde_json::to_string(saved).unwrap_or_default()) {
@@ -51,12 +48,7 @@ impl<D: DefaultOutput, S: Store> Handback<D, S> {
     pub fn running(&self, output: &str, main: Option<&str>) {
         let mut saved = self.store.load();
         if let (Some(main), Some(moved_to)) = (main, saved.moved_to.take()) {
-            let back = take_back(
-                &self.defaults,
-                &std::mem::take(&mut saved.moved),
-                &moved_to,
-                main,
-            );
+            let back = take_back(&self.defaults, &std::mem::take(&mut saved.moved), &moved_to, main);
             if !back.is_empty() {
                 log::info!("Windows plays into FreeSeries again ({back:?})");
             }
@@ -68,20 +60,11 @@ impl<D: DefaultOutput, S: Store> Handback<D, S> {
     /// The engine is gone or going. `ours`: every virtual device of ours.
     pub fn away(&self, ours: &[String]) {
         let mut saved = self.store.load();
-        let Some(fallback) = saved.fallback.clone() else {
-            return;
-        };
+        let Some(fallback) = saved.fallback.clone() else { return };
         let moved = hand_back(&self.defaults, ours, &fallback);
         if !moved.is_empty() {
-            log::info!(
-                "the engine is away: Windows plays straight to the output again ({moved:?})"
-            );
-            saved.moved.extend(
-                moved
-                    .into_iter()
-                    .filter(|r| !saved.moved.contains(r))
-                    .collect::<Vec<_>>(),
-            );
+            log::info!("the engine is away: Windows plays straight to the output again ({moved:?})");
+            saved.moved.extend(moved.into_iter().filter(|r| !saved.moved.contains(r)).collect::<Vec<_>>());
             saved.moved_to = Some(fallback);
             self.store.save(&saved);
         }
@@ -100,9 +83,7 @@ mod tests {
             self.0.borrow().get(&format!("{role:?}")).cloned()
         }
         fn set(&self, role: Role, device: &str) -> Result<(), String> {
-            self.0
-                .borrow_mut()
-                .insert(format!("{role:?}"), device.into());
+            self.0.borrow_mut().insert(format!("{role:?}"), device.into());
             Ok(())
         }
     }
@@ -119,52 +100,25 @@ mod tests {
 
     #[test]
     fn the_default_follows_the_engine_even_across_a_crash() {
-        let windows = Windows(RefCell::new(HashMap::from([
-            ("Console".into(), "virtual".into()),
-            ("Multimedia".into(), "virtual".into()),
-            ("Communications".into(), "virtual".into()),
-        ])));
+        let windows = Windows(RefCell::new(HashMap::from([("Console".into(), "virtual".into()), ("Multimedia".into(), "virtual".into()), ("Communications".into(), "virtual".into())])));
         let memory = Memory::default();
         let ours = ["virtual".to_string()];
-        let app = Handback {
-            defaults: &windows,
-            store: &memory,
-        };
+        let app = Handback { defaults: &windows, store: &memory };
 
         app.away(&ours);
-        assert_eq!(
-            (&windows).get(Role::Console).as_deref(),
-            Some("virtual"),
-            "never played: there is nowhere to hand back to"
-        );
+        assert_eq!((&windows).get(Role::Console).as_deref(), Some("virtual"), "never played: there is nowhere to hand back to");
 
         app.running("headset", Some("virtual"));
         // The app dies here. The watchdog is a different process: all it has is the store.
-        let watchdog = Handback {
-            defaults: &windows,
-            store: &memory,
-        };
+        let watchdog = Handback { defaults: &windows, store: &memory };
         watchdog.away(&ours);
         assert_eq!((&windows).get(Role::Console).as_deref(), Some("headset"));
-        assert_eq!(
-            (&windows).get(Role::Communications).as_deref(),
-            Some("headset")
-        );
+        assert_eq!((&windows).get(Role::Communications).as_deref(), Some("headset"));
 
         // Next start, and the headset is off this time: the engine comes up on the monitor.
-        let again = Handback {
-            defaults: &windows,
-            store: &memory,
-        };
+        let again = Handback { defaults: &windows, store: &memory };
         again.running("monitor", Some("virtual"));
         assert_eq!((&windows).get(Role::Console).as_deref(), Some("virtual"));
-        assert_eq!(
-            memory.0.borrow().clone(),
-            Saved {
-                fallback: Some("monitor".into()),
-                moved: vec![],
-                moved_to: None
-            }
-        );
+        assert_eq!(memory.0.borrow().clone(), Saved { fallback: Some("monitor".into()), moved: vec![], moved_to: None });
     }
 }
