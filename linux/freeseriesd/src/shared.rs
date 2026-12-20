@@ -3,12 +3,14 @@
 //! in `cargo test -p freeseriesd` too.
 //!
 //! - `agent`: the MCP HTTP edge on 127.0.0.1 (WP16 starts it). Master's file, unchanged (it logs through `log`);
-//!   the daemon's own endpoint is `mcp.rs`, and this copy runs only in the byte-identity test.
+//!   the daemon's own endpoint is `mcp.rs`; this copy is used only by the loopback comparison tests in
+//!   `tests/sandbox_mcp.rs` and its own unit test.
 //! - `handback`: where the default output goes when the engine goes away and comes back (WP11).
 //! - `failing`: `Failing` and `HICCUP`, a failure followed over time (WP11).
 
 // Rust 1.100's clippy finds a collapsible `if` in agent.rs, a file this crate may not edit (WP05's).
-// `rustfmt::skip` on all three: the files keep master's formatting, `cargo fmt` must not touch them.
+// `rustfmt::skip`: agent.rs and handback.rs keep master's formatting (`cargo fmt` must not touch them);
+// failing.rs is skipped for consistency.
 #[rustfmt::skip]
 #[allow(clippy::collapsible_if)]
 #[path = "../../../app/src-tauri/src/agent.rs"]

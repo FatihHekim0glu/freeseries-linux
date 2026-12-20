@@ -49,9 +49,6 @@ struct AgentRequest {
 }
 
 impl agent::Handler for UiBridge {
-    fn warn(&self, message: &str) {
-        log::warn!(target: "app_lib::agent", "{message}");
-    }
     fn handle(&self, message: String) -> agent::Reply {
         let Some(app) = self.app.get() else { return agent::Reply::Unavailable };
         let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
