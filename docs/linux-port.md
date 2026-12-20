@@ -391,7 +391,7 @@ The default is active links and an active engine, which keeps the real sink runn
   - request `{"id":n,"cmd":"<tauri command name>","args":{…}}`
   - reply `{"id":n,"ok":…}` or `{"id":n,"err":"…"}`
   - event `{"event":"<tauri event name>","data":…}`
-- **Commands and events keep their Tauri names,** so `api.ts` maps them one to one. The table below says which file implements each.
+- **Commands and events keep their Tauri names,** so `api.ts` maps them one to one. The table below says which file implements each; the Stage 2 commands listed above have their own rows.
 - **`hello`** `{client:"ui"|"ctl", pid, token?, page?}` returns `{protocol:1, platform:"linux", instance, version, commit, owns:[…], virtualMic:true}`.
   - A second UI's hello gets `err:"already-open"`, and the first UI receives `raise{token,page}`. **The launch page:** `open_ui {page?}` (`ear` or `compare`) is passed to the window as `--page`, and the Linux client takes the page of its own command line (`launch_page`, once) and of every `raise` (event `page`), so `--page ear` from the agent or the tray reaches the webview whether the window is starting or already open (G3.6).
 - **New commands:** `make_default`, `open_ui`, `state_get`, `settings_patch`, `log_subscribe`, `asm_status`, `asm_takeover`, `asm_giveback`, and the ones added by the Stage 2 and fix-round work packages:
@@ -413,6 +413,9 @@ The default is active links and an active engine, which keeps the real sink runn
 | `rpc/input.rs` (WP15) | set_hotkeys, idle_seconds; event `hotkey` |
 | `rpc/desktop.rs` (WP14) | set_tray_menu, starts_with_windows, set_starts_with_windows, open_ui, asm_*; events `tray`, `raise`, `quit` |
 | `rpc/agent.rs`, `rpc/info.rs` (WP16) | set_agent, agent_reply, about, open_log_folder, log_subscribe; events `agent-request`, `log` |
+| `rpc/compare.rs` (G1.2) | begin_comparison, update_comparison, finish_comparison, comparison; event `comparison` |
+| `rpc/spatial.rs` (WP27) | spatial_state, spatial_set, spatial_hrir |
+| `rpc/agent.rs` (G1.3), `rpc/input.rs` (G1.4) | agent_status; hotkeys_state; events `agent`, `hotkeys` |
 | `rpc/settings.rs` (WP20) | state_get, settings_patch; event `settings-changed` |
 
 ### 11.2 Thin Tauri client (`app/src-tauri/src/linux_client.rs`)
@@ -547,7 +550,7 @@ Measured references on this machine **[verified]**:
 | Headset with OLED | ≤ +0.5 MB | Wayland connection; the glyphs are rodata |
 | Server-side deltas (soft; measured in WP07 and recorded) | pipewire ≤ +3 MB, wireplumber ≤ +1.5 MB, pipewire-pulse ≤ +1 MB | 4 adapter nodes with audioconvert, links, session items |
 | UI closed | **0 processes** (`pgrep` finds no `freeseries` UI or WebKit\* within 2 s of closing) | D1 |
-| UI open | Soft target ≤ 250 MB RSS across the UI, WebKitWebProcess and WebKitNetworkProcess, measured with and without each knob | unmeasured: webkit2gtk-4.1 is not installed |
+| UI open | Soft target ≤ 250 MB RSS across the UI, WebKitWebProcess and WebKitNetworkProcess; the gate is the tool's 204800 kB USS | measured: 195 MB USS (passes), 431 MB RSS (the 250 MB RSS soft target is exceeded; WebKitGTK's own cost) |
 
 **Wakeups** (per-thread `voluntary_ctxt_switches` deltas):
 - S0: main ≤ 1 per 10 s, engine 0 (blocked with no plan), headset 0 when absent.
@@ -597,7 +600,7 @@ The older RSS and PSS rows above stay as ceilings (S1 RSS 14 MB, PSS 6 MB, 4 thr
 12. **Icons** are sent as data URLs instead of RGBA arrays.
 13. **Channel gain** follows the sink's overall volume (mean of `channelVolumes`), not its L/R balance, which is the same scalar semantics as Windows.
 14. **Spatial sound and the apps.** The built-in virtual surround (Level 2) is a per-channel helper process with its own 7.1 sink (section 6.7). While a channel's switch is on, FreeSeries pins that channel's apps to the 7.1 sink instead of the channel sink, and it does not put back an app the user moved there; Main's surround sink takes the default and gives it back. Windows has no such switch and no HRIR to choose.
-15. **The window process.** On Windows the hidden window stays resident in the tray. On Linux the window exits on close and is started on demand, and the daemon starts nothing at login (Stage 2, section 15). Hotkeys, the tray, placement, the OLED and the agent therefore run in the daemon, not in the window.
+15. **The window process.** On Windows the hidden window stays resident in the tray. On Linux the window exits on close and is started on demand, and the daemon starts nothing at login unless there is no tray host or no session bus, when the window opens visibly (Stage 2, section 15; 11.3). Hotkeys, the tray, placement, the OLED and the agent therefore run in the daemon, not in the window.
 16. **The S1 CPU limit** is decided by the user, not by the plan: 0.5 % stays the default gate and 0.75 % is an explicit opt-in (section 13).
 
 ---
@@ -627,9 +630,9 @@ The older RSS and PSS rows above stay as ceilings (S1 RSS 14 MB, PSS 6 MB, 4 thr
 - The UI's `DaemonSettingsStore` uploads Stage-1 localStorage once when the daemon's file is empty.
 
 **Stage 2 is delivered (G1 to G6, 2026-12-20).** All nine policy areas are the daemon's (`OWNED = true` in `policy/{plan,placement,dial,tray,actions,screen,autoeq}.rs` and `policy/agent/mod.rs`, plus settings), so `hello.owns` lists every area and `rpc::owns_all()` is true. The consequences:
-- The daemon starts no UI at login or at start. The window is started on demand (tray click, `ctl open_ui`, `--page`), and closing it exits it and its WebKit children: with the window closed there are 0 UI processes (`ui_budget` and `gui-sandbox.sh` check it within 2 s).
+- The daemon starts no UI at login or at start, unless there is no tray host (no StatusNotifierWatcher) or no session bus: then the window opens visibly, plan 11.3. The window is started on demand (tray click, `ctl open_ui`, `--page`), and closing it exits it and its WebKit children: with the window closed there are 0 UI processes (`ui_budget` and `gui-sandbox.sh` check it within 2 s).
 - Everything the UI used to run every few seconds is the daemon's now and event-driven: placement 300 ms after a stream appears (`placement.rs`), the dial balance, the OLED screen, the tray model, the hotkey actions, AutoEq downloads (curl), the MCP tools without a window (`sandbox_agent`), and the Blind A/B override.
-- The `FREESERIES_<AREA>_FORCE` and `FREESERIES_OWNS_ALL` variables are inert test hooks now; a Stage 1 daemon exists only in the Stage 1 tests that set none of them.
+- The `FREESERIES_<AREA>_FORCE` and `FREESERIES_OWNS_ALL` variables are inert test hooks now; no Stage 1 daemon exists any more (every `OWNED` is a compile-time `true`); the Stage 1 code paths are dead or test-only.
 - The agent endpoint is opened by the daemon from `settings.agent` and `agentToken` (G1.3); before G1 a Stage 2 flip would have left it closed.
 - `micFeed` is in `list_outputs` (G1.1), so the Mic page, the tray's Mic entry and the agent's `cable` find the virtual mic.
 

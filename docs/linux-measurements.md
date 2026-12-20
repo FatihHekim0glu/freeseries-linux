@@ -82,7 +82,7 @@ Within budget. The delta includes the daemon's own client object. Links, the eng
 
 | Row | WP26 | G3 (window follows the daemon) | G4 (Stage 2 flip) | Limit |
 |---|---|---|---|---|
-| UI open, three processes, USS | 191-194 MB | 195 MB (`freeseries` 60, WebKitNetworkProcess 26, WebKitWebProcess 109) | in the same range; ui-budget rc 0 | 200 MB (the plan's soft target is 250 MB RSS; the tool recommends 204800 kB USS) |
+| UI open, three processes, USS | 191-194 MB | 195 MB (`freeseries` 60, WebKitNetworkProcess 26, WebKitWebProcess 109) | not logged; ui-budget rc 0 | 200 MB (the tool's limit is 204800 kB USS; measured RSS across the three processes is 431 MB, so the plan's 250 MB RSS soft target is exceeded, see plan section 13) |
 | UI open, RSS | | 431 MB | | 450 MB |
 | Window closed: UI and WebKit processes left | none after 256 ms | none after 31 ms (the check included) | none | none within 2 s |
 | Daemon Private_Dirty growth over 20 open/close cycles | below 200 kB | +68 kB | +60 kB | below 200 kB |
@@ -91,7 +91,7 @@ Within budget. The delta includes the daemon's own client object. Links, the eng
 
 Notes:
 
-- The USS of the open window is within 5 MB of the 200 MB limit and has no headroom. It is WebKitGTK's own cost (the WebProcess alone is 109 MB); the daemon cannot trim it. Below the limit is the thing that matters, because with the window closed the cost is 0.
-- G4 flipped the policy to the daemon, so the window stopped running the placement, plan and tray loops; its memory did not move measurably (the figures are in the same range as G3's) and the daemon's Private_Dirty after the 20 cycles stayed at S1 plus 60 kB.
+- The USS of the open window is 195092 kB against the 204800 kB limit: about 9.7 MB (5 %) of headroom. It is WebKitGTK's own cost (the WebProcess alone is 109 MB); the daemon cannot trim it. Below the limit is the thing that matters, because with the window closed the cost is 0.
+- G4 flipped the policy to the daemon, so the window stopped running the placement, plan and tray loops; G4's USS was not logged, only that `ui-budget` passed (rc 0) and the daemon's Private_Dirty after the 20 cycles stayed at S1 plus 60 kB.
 - Before G4 the window process was resident (about 190 MB USS, started hidden at login). That figure is the cost that G4 removed for every moment the window is closed.
 - `ui-budget.sh` still drives the plan with `set_plan` and sets the (now inert) `FREESERIES_*_FORCE` variables; they change nothing in Stage 2 (open item for the tool's owner).
