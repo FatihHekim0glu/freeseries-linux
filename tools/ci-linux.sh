@@ -124,7 +124,7 @@ stage_sandbox() {
 stage_ui() {
 	[ -f app/package-lock.json ] || { skip ui "app/package-lock.json missing"; return 0; }
 	need ui node npm || return 0
-	(cd app && npm ci --no-audit --no-fund && npm run check && npm run build)
+	(cd app && npm ci --no-audit --no-fund && npm run check:linux && npm run build)
 }
 
 stage_client() { # the Linux thin client compiles (WebKitGTK headers needed)

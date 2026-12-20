@@ -1092,3 +1092,16 @@ Fix round
 - [x] G1.4 hotkeys_state
 - [x] G1.5 band cap and restore gate
 - [x] G1.6 const-driven ownership test
+
+## G3 (2026-12-20)
+
+Merge of wp/G3 (app: Stage 2 window follows the daemon). Fix round items: R1 `check` no longer runs the CRLF-sensitive fixture check (`check:linux` does; tools/ci-linux.sh stage_ui now calls `npm run check:linux`, changed by the integrator), R2 monitor access has its own text and no Take over, R3 serde_json `preserve_order` for the Linux client (indexmap already in the tree), R4 hotkeys_state read whenever the API exists, R5 no "nothing plugged in" hint beside an access notice, R6 five source guards in export-fixtures (a behavioural test needs a G6 proxy-log sandbox test; key order through the real window is covered by a unit test only).
+Gate (gate-target): app npm ci, check, check:linux (48 fixtures), tsc, build ok; Tauri release build with custom-protocol ok; linux_client 3 passed; clippy -D warnings clean; Windows guard diff empty; gui-sandbox.sh 13 PASS rc 0; ui-budget.sh rc 0 (Private_Dirty +68 kB over 20 cycles, xruns 0, 0 of 4288 blocks low). Memory (dist): S0 Private_Dirty 900 kB, RSS 8276, PSS 4106, threads 3; S1 Private_Dirty 1692-1696 kB, RSS 10012, PSS 5187, threads 4; S2 Private_Dirty 1980 kB, RSS 10852. Only failing row: the known S1 CPU 0.56-0.62 % > 0.5 % (no daemon code changed).
+
+Fix round list (G3)
+- [x] G3.R1 check / check:linux
+- [x] G3.R2 monitor access text
+- [x] G3.R3 JSON key order (unit test only)
+- [x] G3.R4 hotkeys both stages
+- [x] G3.R5 access hint
+- [~] G3.R6 guards only; behavioural proxy-log test open (G6)
