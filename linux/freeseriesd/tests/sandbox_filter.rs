@@ -375,12 +375,9 @@ fn passthrough_tone_one_client_ftz_daz() {
 
     // Dropping a filter does not fire its on_state callback (no spurious "lost" on a deliberate drop).
     let fired = Rc::new(Cell::new(0u32));
-    let cb: Box<dyn Fn(State, &str)> = Box::new({
-        let fired = fired.clone();
-        move |_, _| fired.set(fired.get() + 1)
-    });
+    let counter = fired.clone();
     let dsp = Passthrough { mxcsr: Arc::new(AtomicU32::new(0)), cycles: Arc::new(AtomicU64::new(0)) };
-    let f2 = Filter::new(&env.pw.core, "wp08.cb", filter_props("wp08.cb", false), &PORTS, dsp, Some(cb)).unwrap();
+    let f2 = Filter::new(&env.pw.core, "wp08.cb", filter_props("wp08.cb", false), &PORTS, dsp, Some(Box::new(move |_, _| counter.set(counter.get() + 1)))).unwrap();
     assert!(env.pump_until(Duration::from_secs(5), || fired.get() > 0), "on_state never fired");
     let before = fired.get();
     drop(f2);
