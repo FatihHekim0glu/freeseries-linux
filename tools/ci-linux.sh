@@ -173,7 +173,9 @@ start_private_kwin() {
 <busconfig><type>session</type><keep_umask/><listen>unix:dir=$t</listen><auth>EXTERNAL</auth>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
 EOF
-	env -i PATH=/usr/bin:/bin HOME="$t/home" XDG_RUNTIME_DIR="$t/rt" XDG_CONFIG_HOME="$t/cfg" XDG_STATE_HOME="$t/state" \
+	# Own session and process group: kwin_wayland has file capabilities, so /proc/<pid>/environ is unreadable and
+	# the runtime-dir match used for the sandbox cannot find it; the group can be signalled whole instead.
+	setsid env -i PATH=/usr/bin:/bin HOME="$t/home" XDG_RUNTIME_DIR="$t/rt" XDG_CONFIG_HOME="$t/cfg" XDG_STATE_HOME="$t/state" \
 		XDG_DATA_HOME="$t/data" XDG_CACHE_HOME="$t/cache" QT_QPA_PLATFORM=offscreen \
 		dbus-run-session --config-file="$t/bus.conf" -- kwin_wayland --virtual --no-lockscreen --no-global-shortcuts \
 		--no-kactivities --socket wayland-fsd --width 640 --height 480 >"$t/kwin.log" 2>&1 &
@@ -182,16 +184,12 @@ EOF
 	[ -S "$t/rt/wayland-fsd" ] || { echo "FAIL desktop: the private headless KWin did not start"; tail -n 20 "$t/kwin.log"; return 1; }
 	export FSD_KWIN="$t/rt/wayland-fsd"
 }
-stop_private_kwin() { # kills what start_private_kwin started (every process carrying its runtime dir)
+stop_private_kwin() { # kills what start_private_kwin started: its whole process group (bus, KWin)
 	[ -n "${kwin_dir:-}" ] || return 0
-	local f p
-	for sig in TERM KILL; do
-		f=$(grep -lzxF "XDG_RUNTIME_DIR=$kwin_dir/rt" /proc/[0-9]*/environ 2>/dev/null || true)
-		[ -n "$f" ] || break
-		for p in $f; do p=${p#/proc/}; p=${p%/environ}; kill -"$sig" "$p" 2>/dev/null || true; done
-		sleep 0.3
-	done
-	rm -rf "$kwin_dir"
+	kill -TERM -- "-$kwin_pid" 2>/dev/null || true
+	local i; for i in $(seq 20); do kill -0 -- "-$kwin_pid" 2>/dev/null || break; sleep 0.1; done
+	kill -KILL -- "-$kwin_pid" 2>/dev/null || true
+	rm -rf "$kwin_dir"; kwin_dir=
 }
 
 stage_desktop() { # the D-Bus desktop side: tray, portal, systemd, activation (24 #[ignore] tests, one sandbox each)
