@@ -285,13 +285,15 @@ fn corpus(port: u16) -> Vec<Case> {
             ),
         ),
         case("largest body", post(port, &auth, &big)),
-        case(
-            "headers too long",
-            format!(
-                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Pad: {}\r\n\r\n",
-                "p".repeat(20 * 1024)
-            ),
-        ),
+        // Exactly one byte past the 16 KiB limit and no end of headers: both servers have read every byte when
+        // they refuse, so they close cleanly (FIN). A longer request leaves unread bytes in the server's
+        // socket, the close then sends RST, and whether the 400 reaches the peer before it is a race on a
+        // loaded host (the old 20 KiB case flaked on that).
+        case("headers too long", {
+            let head = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Pad: ");
+            let pad = 16 * 1024 + 1 - head.len();
+            format!("{head}{}", "p".repeat(pad))
+        }),
         case(
             "headers just fit",
             format!(
