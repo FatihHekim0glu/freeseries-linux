@@ -21,7 +21,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
-use freeseries::engine::Status;
+use freeseries::default_output::{DefaultOutput, Role};
+use freeseries::engine::{DeviceRole, Status};
 
 use crate::daemon::{Daemon, ExitReason, ExitStage, cx, try_cx};
 use crate::pw::Event;
@@ -77,6 +78,11 @@ impl Tracker {
     /// The mic error the tracker was last told.
     pub fn mic_error(&self) -> Option<&str> {
         self.mic_error.as_deref()
+    }
+
+    /// The output the engine plays on, once acted on.
+    pub fn playing_on(&self) -> Option<&str> {
+        self.playing_on.as_deref()
     }
 
     /// Whether a `Running` is waiting for WirePlumber's default.
@@ -204,12 +210,41 @@ impl Follower {
     }
 
     /// Our channel sinks, as device ids: what `hand_back` moves the default away from.
+    /// Main's Virtual surround sink counts: the default may sit on it (`retarget`).
     fn ours() -> Vec<String> {
-        lock(&cx().pw.graph)
-            .channels()
-            .into_iter()
-            .map(|d| d.id)
-            .collect()
+        crate::pw::routing::our_sinks(&lock(&cx().pw.graph))
+    }
+
+    /// Main's Virtual surround turned on or off (or its sink came or went) while the engine plays: the
+    /// default follows, so every app that follows it gets the surround (or loses it). Only when the
+    /// default is Main or its surround now: a default the user moved elsewhere is theirs.
+    fn retarget(&self) {
+        if self.tracker.borrow().playing_on().is_none() {
+            return;
+        }
+        let cx = cx();
+        let main = cx.instance.node_name("main");
+        let surround = crate::pw::spatial::node_names(cx.instance, DeviceRole::Main).0;
+        let want = {
+            let g = lock(&cx.pw.graph);
+            let on = crate::pw::spatial::sink_name(DeviceRole::Main).is_some()
+                && g.node_by_name(&surround).is_some_and(|n| n.is_sink());
+            let want = if on { &surround } else { &main };
+            let current = g
+                .defaults
+                .pending_sink
+                .as_ref()
+                .or(g.defaults.configured_sink.as_ref())
+                .or(g.defaults.sink.as_ref());
+            match current {
+                Some(c) if (*c == main || *c == surround) && c != want => want.clone(),
+                _ => return,
+            }
+        };
+        log::info!("default output: Main's virtual surround changed, moving to {want}");
+        if let Err(e) = PwDefaults::new().set(Role::Console, &format!("{ID_PREFIX}{want}")) {
+            log::warn!("default output: {e}");
+        }
     }
 
     fn ready(&self) -> bool {
@@ -240,6 +275,7 @@ impl Follower {
                 // `ready` has seen to it that `main` exists.
                 log::info!("engine plays on {output}");
                 self.handback.running(&output, Some(&Self::main_id()));
+                self.retarget();
             }
             Some(Action::Away) => {
                 log::info!("engine is away");
@@ -336,6 +372,26 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
                     with_follow(|f| f.evaluate(Instant::now()));
                 });
             }
+        }
+    });
+    // Main's surround sink coming or going moves the default with it.
+    cx.pw.observe(|ev| {
+        let Some(cx) = try_cx() else { return };
+        let ours = |n: &crate::pw::registry::Node| n.name.ends_with("-surround.main");
+        let relevant = match ev {
+            Event::Added {
+                kind: Kind::Node,
+                id,
+            }
+            | Event::Info {
+                kind: Kind::Node,
+                id,
+            } => lock(&cx.pw.graph).nodes.get(id).is_some_and(ours),
+            Event::Removed(crate::pw::registry::Entry::Node(n)) => ours(n),
+            _ => false,
+        };
+        if relevant {
+            with_follow(|f| f.retarget());
         }
     });
     // The engine thread tells the main loop; nothing is polled.
