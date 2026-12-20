@@ -1,0 +1,4177 @@
+[
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": true,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "",
+   "bypass": false,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Flat",
+   "bypass": false,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":true},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":true},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":true},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": true,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":true},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": true,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Flat",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":true},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Flat",
+   "bypass": false,
+   "running": true,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":true},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":true},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Flat",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Flat",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": true,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": true,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Flat",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": true,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Flat",
+    "Footsteps",
+    "My (edited)"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Flat\",\"label\":\"Flat\",\"checked\":false},{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:My (edited)\",\"label\":\"My (edited)\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Flat",
+   "bypass": false,
+   "running": false,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": false,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Flat",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps",
+   "bypass": true,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":true},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Footsteps (edited) (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": true,
+   "micOn": false,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "Odd (edited) x",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": false,
+   "micOn": null,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": null
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": false,
+   "running": true,
+   "micOn": true,
+   "listening": "pw:a"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":true},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": false,
+   "micOn": false
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": null,
+   "listening": "nothing"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": " (edited)",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": false,
+   "running": true,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": false,
+   "micOn": true
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":false}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":false}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "pw:a",
+     "name": "Arctis Nova Pro Wireless"
+    },
+    {
+     "id": "wasapi:{x}:{y}",
+     "name": "Speakers"
+    },
+    {
+     "id": "a:b:c",
+     "name": "Colon"
+    }
+   ],
+   "sounds": [
+    "Footsteps",
+    "Bass boost",
+    "Voice clarity",
+    "Late night",
+    "PSense Game",
+    "PSense Media"
+   ],
+   "sound": "",
+   "bypass": true,
+   "running": true,
+   "micOn": true,
+   "listening": "a:b:c"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:pw:a\",\"label\":\"Arctis Nova Pro Wireless\",\"checked\":false},{\"id\":\"output:wasapi:{x}:{y}\",\"label\":\"Speakers\",\"checked\":false},{\"id\":\"output:a:b:c\",\"label\":\"Colon\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:Footsteps\",\"label\":\"Footsteps\",\"checked\":false},{\"id\":\"sound:Bass boost\",\"label\":\"Bass boost\",\"checked\":false},{\"id\":\"sound:Voice clarity\",\"label\":\"Voice clarity\",\"checked\":false},{\"id\":\"sound:Late night\",\"label\":\"Late night\",\"checked\":false},{\"id\":\"sound:PSense Game\",\"label\":\"PSense Game\",\"checked\":false},{\"id\":\"sound:PSense Media\",\"label\":\"PSense Media\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":false},{\"id\":\"mic\",\"label\":\"Mic on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ },
+ {
+  "state": {
+   "outputs": [
+    {
+     "id": "x",
+     "name": "Quote \" back\\ nl\n tab\t ctl\u0001 del é 日本   😀"
+    }
+   ],
+   "sounds": [
+    "S\u0002"
+   ],
+   "sound": "S",
+   "bypass": false,
+   "running": true,
+   "micOn": null,
+   "listening": "x"
+  },
+  "menu": "[{\"id\":\"outputs\",\"label\":\"Play on\",\"items\":[{\"id\":\"output:x\",\"label\":\"Quote \\\" back\\\\ nl\\n tab\\t ctl\\u0001 del é 日本   😀\",\"checked\":true}]},{\"id\":\"sounds\",\"label\":\"Sound\",\"items\":[{\"id\":\"sound:S\\u0002\",\"label\":\"S\\u0002\",\"checked\":false}]},{\"id\":\"bypass\",\"label\":\"EQ on\",\"checked\":true},{\"id\":\"running\",\"label\":\"Audio processing\",\"checked\":true}]"
+ }
+]

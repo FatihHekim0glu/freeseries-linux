@@ -1,0 +1,240 @@
+{
+ "node": "v22.24.0",
+ "v8": "12.4.254.21-node.57",
+ "seed": 20261219,
+ "scale": 0.1,
+ "appLines": {
+  "start": 24,
+  "open": 41,
+  "end": 469
+ },
+ "sources": {
+  "app/src/App.tsx": "c33b9bd8dde2746595f0557a4365a7892dcfbd47266c724c38f96bc0097299e8",
+  "app/src/policy.ts": "0c4d0ba128bca2b4c7795322b9f4058cda9f0f1da1d04d57d39709000322952a",
+  "app/src/store.ts": "106aa124aab95d72d37f23417b6de2a19b2e812f0efe77e677bb284481e84a03",
+  "app/src/devices.ts": "d3a871269c411db5995d1e6197c6341937fd06736f512e9047473f83d37ec1d7",
+  "app/src/tray.ts": "56982d72d31933088e4074f1caa9872c36056afb6d98c19642975bcd3eb04e5c",
+  "app/src/eqmath.ts": "dc7bc704d9d361307335014fb1d5b888de571b5691fcae1209ccf7ba9859d048",
+  "app/src/eartest.ts": "1f8c5ae662cdc8575cb62e157029d9534b1a69cdb77da14d682fdb91f585ab40",
+  "app/src/builtin.ts": "1394f7ce47fadfccabc61bdf75f076c3af325e02167b82a24d87655f398d6c14",
+  "app/src/agent.ts": "f913db2daf2b26cbca70d94e406f087eda20869fdea54913e7af44983d62803f",
+  "app/src/api.ts": "ae5593de348649eb82ed7d9371d263ac860e144928290aa8aa175b74cb130518",
+  "app/src/platform.ts": "b6e0161f95dccc96baf9b2d16a52d35a40b11aab65e297a4f3cfb34d8abb50f1",
+  "app/src/screen.ts": "db942a45ec1ecf4e15703901765f4d8f0015c31730be21d3d5bba65bf10e6989"
+ },
+ "files": {
+  "agent/fuzz.jsonl": {
+   "bytes": 451130,
+   "cases": 300
+  },
+  "agent/instructions.json": {
+   "bytes": 2267
+  },
+  "agent/linux/fuzz.jsonl": {
+   "bytes": 451394,
+   "cases": 300
+  },
+  "agent/linux/instructions.json": {
+   "bytes": 2296
+  },
+  "agent/linux/tools_list.json": {
+   "bytes": 10034
+  },
+  "agent/linux/transcripts.jsonl": {
+   "bytes": 209420,
+   "cases": 260
+  },
+  "agent/numbers.jsonl": {
+   "bytes": 577108,
+   "cases": 5999
+  },
+  "agent/scenarios.json": {
+   "bytes": 17102
+  },
+  "agent/to-preset.jsonl": {
+   "bytes": 172500,
+   "cases": 413
+  },
+  "agent/tools_list.json": {
+   "bytes": 10062
+  },
+  "agent/transcripts.jsonl": {
+   "bytes": 209253,
+   "cases": 260
+  },
+  "placement/dial.json": {
+   "bytes": 1228046,
+   "cases": 14523
+  },
+  "placement/f32.json": {
+   "bytes": 327528,
+   "cases": 5708
+  },
+  "placement/f32js.json": {
+   "bytes": 529857,
+   "cases": 5708
+  },
+  "placement/onassign.json": {
+   "bytes": 106414,
+   "cases": 600
+  },
+  "placement/onsetting.json": {
+   "bytes": 254944,
+   "cases": 600
+  },
+  "placement/place.json": {
+   "bytes": 1858751,
+   "cases": 2000
+  },
+  "placement/proto.json": {
+   "bytes": 2645,
+   "cases": 7
+  },
+  "placement/report.json": {
+   "bytes": 194786,
+   "cases": 600
+  },
+  "placement/resend.json": {
+   "bytes": 290325,
+   "cases": 600
+  },
+  "placement/scenarios.json": {
+   "bytes": 3711000,
+   "cases": 152
+  },
+  "placement/u8.json": {
+   "bytes": 11065,
+   "cases": 230
+  },
+  "plan/app.json": {
+   "bytes": 2559548,
+   "cases": 150
+  },
+  "plan/builtin.json": {
+   "bytes": 4364,
+   "cases": {
+    "value": 6
+   }
+  },
+  "plan/devices.json": {
+   "bytes": 468124,
+   "cases": {
+    "strings": 339,
+    "pairs": 300,
+    "lists": 150,
+    "adopt": 150
+   }
+  },
+  "plan/eartest.json": {
+   "bytes": 415476,
+   "cases": {
+    "typicalDb": 90,
+    "runs": 40,
+    "earPreset": 40
+   }
+  },
+  "plan/eqmath.json": {
+   "bytes": 190643,
+   "cases": {
+    "bandGainDb": 300,
+    "totalGainDb": 80,
+    "frequencies": 9,
+    "clamp": 30,
+    "formatHz": 300,
+    "formatDb": 300,
+    "combine": 50,
+    "formatPreset": 50,
+    "loudnessDb": 40,
+    "levelMatch": 40
+   }
+  },
+  "plan/follow.json": {
+   "bytes": 788938,
+   "cases": 200
+  },
+  "plan/js_numbers.json": {
+   "bytes": 52213,
+   "cases": 440
+  },
+  "plan/jsmath.json": {
+   "bytes": 1999225,
+   "cases": 30572
+  },
+  "plan/linux-app.json": {
+   "bytes": 670122,
+   "cases": 50
+  },
+  "plan/linux-devices.json": {
+   "bytes": 256464,
+   "cases": {
+    "lists": 150,
+    "adopt": 150
+   }
+  },
+  "settings/apo-format.json": {
+   "bytes": 44382,
+   "cases": 49
+  },
+  "settings/autoeq-index.json": {
+   "bytes": 49170,
+   "cases": {}
+  },
+  "settings/autoeq-parse.json": {
+   "bytes": 20951,
+   "cases": 7
+  },
+  "settings/autoeq-search.json": {
+   "bytes": 21372,
+   "cases": 23
+  },
+  "settings/autoeq-urls.json": {
+   "bytes": 1578
+  },
+  "settings/builtin.json": {
+   "bytes": 2388,
+   "cases": {}
+  },
+  "settings/hotkeys.json": {
+   "bytes": 197639,
+   "cases": {
+    "libraries": 3,
+    "cases": 288
+   }
+  },
+  "settings/migrate.json": {
+   "bytes": 20880,
+   "cases": 27
+  },
+  "settings/numbers.json": {
+   "bytes": 264714,
+   "cases": 1886
+  },
+  "settings/settings-random.json": {
+   "bytes": 85347,
+   "cases": 20
+  },
+  "settings/settings.json": {
+   "bytes": 60298,
+   "cases": 33
+  },
+  "settings/shortname.json": {
+   "bytes": 570,
+   "cases": 10
+  },
+  "settings/tray-click.json": {
+   "bytes": 277119,
+   "cases": {
+    "libraries": 3,
+    "cases": 624
+   }
+  },
+  "settings/tray-menu.json": {
+   "bytes": 171896,
+   "cases": 194
+  },
+  "settings/tray-pick.json": {
+   "bytes": 965,
+   "cases": 15
+  }
+ }
+}
