@@ -21,7 +21,7 @@ use super::settings::{NamedPreset, SavedChannel, SavedOutput};
 /// This area runs in the daemon (`hello.owns`, plan §15): Stage 2, the window only shows and edits settings.
 pub const OWNED: bool = true;
 
-/// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox
+/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox
 /// tests; `hello.owns` is not changed by it).
 pub const FORCE_ENV: &str = "FREESERIES_PLAN_FORCE";
 

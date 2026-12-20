@@ -21,7 +21,7 @@ pub use tools::{Agent, INSTRUCTIONS_JSON, TOOL_NAMES, TOOLS_JSON};
 /// This area runs in the daemon (`hello.owns`, plan §15). Stage 2: the window only shows and edits settings.
 pub const OWNED: bool = true;
 
-/// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox tests).
+/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox tests).
 pub const FORCE_ENV: &str = "FREESERIES_AGENT_FORCE";
 
 /// The tools patch the settings, comparisons live in the plan area's RT state and settings reach the engine

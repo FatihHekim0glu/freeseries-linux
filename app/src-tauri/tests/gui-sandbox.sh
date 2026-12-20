@@ -3,8 +3,8 @@
 # window reaches the user's screen:  tools/pw-sandbox/run.sh app/src-tauri/tests/gui-sandbox.sh
 # Checks: the window opens (kwin sees it), a second launch exits 0 at once (already-open + raise), close = exit in
 # Stage 2 (the client and every WebKit child are gone within 2 s), a new launch opens a fresh window, the client says
-# hello again after a daemon
-# restart, `quit` ends the client and every WebKit child. Also: the page's own invoke('rpc') reaches the daemon
+# hello again after a daemon restart,
+# `quit` ends the client and every WebKit child. Also: the page's own invoke('rpc') reaches the daemon
 # and is answered `ok` (a socat logging proxy between client and daemon sees the pair), the reader does not poll
 # while the daemon is gone. Window activation by token is NOT checked here (the live focus check, plan section
 # 21 item 8, stays open).

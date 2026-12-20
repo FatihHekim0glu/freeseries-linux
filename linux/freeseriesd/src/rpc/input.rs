@@ -91,8 +91,7 @@ pub fn fire(id: &str) -> bool {
 
 fn action(call: &Call) -> Result<Value, String> {
     let id: String = call.get("id")?;
-    let hooked = HOOK.with(|h| h.borrow().is_some());
-    if !hooked && !is_hotkey(&id) {
+    if !is_hotkey(&id) {
         return Err(format!(
             "action: no action {id:?} (previous-sound, next-sound, bypass)"
         ));

@@ -26,7 +26,7 @@ pub const OWNED: bool = true;
 
 const _: () = assert!(!OWNED || plan::OWNED, "hotkeys act through the plan area");
 
-/// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox tests).
+/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox tests).
 pub const FORCE_ENV: &str = "FREESERIES_HOTKEYS_FORCE";
 
 /// The plan area runs (owned, or forced for the tests): without it a patched setting never reaches the engine.

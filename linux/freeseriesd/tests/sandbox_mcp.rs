@@ -5,7 +5,7 @@
 //! deadlines from the timerfd alone; Stage 1 forwarding and the 503 rules; the connection cap.
 //!
 //! Part 2 (`#[ignore]`, inside `tools/pw-sandbox/run.sh`, one daemon per test): `set_agent`, curl's
-//! 401/403/503, forwarding to a fake UI client, no socket/fd/thread while off, ports 47630 and 47631, the
+//! 401/403 (Stage 2: the daemon answers itself, no 503), no socket/fd/thread while off, ports 47630 and 47631, the
 //! `log` stream, `about`, `open_log_folder`:
 //!
 //! ```sh
@@ -1101,7 +1101,7 @@ mod sandbox {
 
     #[test]
     #[ignore]
-    fn the_door_forwards_to_the_window_and_costs_nothing_while_off() {
+    fn the_daemon_answers_at_the_door_and_costs_nothing_while_off() {
         let d = spawn(false, "mcp.log", None);
         let mut ctl = d.ctl();
 
@@ -1148,56 +1148,50 @@ mod sandbox {
             "agent access on wakes the daemon: off {idle_off}, on {idle_on}"
         );
 
-        // curl: 401 without a token, 403 for a foreign Origin, 503 with no window.
+        // curl: 401 without a token, 403 for a foreign Origin. Stage 2: the daemon answers itself, with no
+        // window at all.
         assert_eq!(curl(47630, &[], PING).0, 401);
         assert_eq!(
             curl(47630, &[&auth(), "Origin: https://evil.example"], PING).0,
             403
         );
-        let (code, body) = curl(47630, &[&auth()], PING);
-        assert_eq!(
-            (code, body.as_str()),
-            (503, "freeseries did not answer in time")
-        );
-
-        // Stage 1: with a window, the request reaches it as `agent-request`; its reply is the answer.
-        let mut ui = d.window();
-        let asked =
-            std::thread::spawn(|| curl(47630, &[&auth(), "Content-Type: application/json"], PING));
-        let req = ui.until(|m| m["event"] == "agent-request");
-        let id = req["data"]["id"].clone();
-        assert_eq!(req["data"]["message"], PING);
         let reply = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
-        let ack = ui.call("agent_reply", json!({"id": id, "message": reply}));
-        assert!(ack["ok"].is_null() && ack.get("err").is_none(), "{ack}");
-        assert_eq!(asked.join().unwrap(), (200, reply.to_string()));
-
-        // A notification: the window's null reply is 202.
-        let note = std::thread::spawn(|| {
+        assert_eq!(
+            curl(47630, &[&auth()], PING),
+            (200, reply.to_string()),
+            "the daemon answers a ping without a window"
+        );
+        // A notification is 202.
+        assert_eq!(
             curl(
                 47630,
                 &[&auth()],
                 r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             )
-        });
-        let req = ui.until(|m| m["event"] == "agent-request");
-        ui.call(
-            "agent_reply",
-            json!({"id": req["data"]["id"], "message": null}),
+            .0,
+            202
         );
-        assert_eq!(note.join().unwrap().0, 202);
 
-        // A reply for a request that is gone is ignored.
-        assert!(ui.call("agent_reply", json!({"id": 123456, "message": "{}"}))["ok"].is_null());
-
-        // The window leaving fails the requests that wait for it at once, not after 30 s.
-        let t = Instant::now();
-        let waiting = std::thread::spawn(|| curl(47630, &[&auth()], PING));
-        ui.until(|m| m["event"] == "agent-request");
+        // A window that is there is not asked: nothing is forwarded to it.
+        let mut ui = d.window();
+        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
+        ui.1.set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match ui.0.read_line(&mut line) {
+                Ok(0) => break,
+                Ok(_) => assert!(
+                    !line.contains("agent-request"),
+                    "Stage 2 forwards nothing to the window: {line}"
+                ),
+                Err(_) => break, // timed out: no event
+            }
+        }
+        // The window leaving changes nothing for the door.
         drop(ui);
-        let (code, _) = waiting.join().unwrap();
-        assert_eq!(code, 503);
-        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
 
         // Off again: the port is closed, and the fds are back.
         assert_eq!(
@@ -1239,9 +1233,9 @@ mod sandbox {
                 .unwrap(),
             "http://127.0.0.1:47631/mcp"
         );
-        // Each door answers on its own port (no window: 503), and the other port's token works on both.
-        assert_eq!(curl(47630, &[&auth()], PING).0, 503);
-        assert_eq!(curl(47631, &[&auth()], PING).0, 503);
+        // Each door answers on its own port (Stage 2: the daemon itself, no window), and the token works on both.
+        assert_eq!(curl(47630, &[&auth()], PING).0, 200);
+        assert_eq!(curl(47631, &[&auth()], PING).0, 200);
         // A port that is taken is a clear error, and leaves the instance with the door closed.
         assert!(
             v.call("set_agent", json!({"enabled": false, "token": ""}))
@@ -1394,60 +1388,37 @@ mod sandbox {
             .unwrap_err();
     }
 
-    /// Another request's reply must never answer a request: tickets survive `set_agent`.
+    /// Stage 2: `set_agent` with the same port and token tears nothing down; a new token replaces the old
+    /// one at once; and no request ever reaches a window.
     #[test]
     #[ignore]
-    fn tickets_survive_set_agent_and_waiting_requests_get_503() {
+    fn set_agent_keeps_the_door_for_an_unchanged_token_and_swaps_a_new_one() {
         let d = spawn(false, "mcp-tickets.log", None);
         let mut ctl = d.ctl();
-        let mut ui = d.window();
         ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
             .unwrap();
+        let reply = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
+        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
 
-        let a = std::thread::spawn(|| curl(47630, &[&auth()], PING));
-        let req_a = ui.until(|m| m["event"] == "agent-request");
-        let ticket_a = req_a["data"]["id"].as_u64().unwrap();
-
-        // Same port and token: nothing is torn down, A keeps waiting.
+        // Same port and token: nothing is torn down, the door answers.
+        let fds = d.fds();
         assert_eq!(
             ctl.call("set_agent", json!({"enabled": true, "token": TOKEN}))
                 .unwrap(),
             "http://127.0.0.1:47630/mcp"
         );
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(
-            !a.is_finished(),
-            "A is still in flight after an unchanged set_agent"
-        );
+        assert_eq!(d.fds(), fds, "an unchanged set_agent reopens nothing");
+        assert_eq!(curl(47630, &[&auth()], PING), (200, reply.to_string()));
 
-        // A new token: A is answered 503 at once (not dropped), and B gets a newer ticket.
-        let t = Instant::now();
+        // A new token: the old one is refused (401), the new one is answered by the daemon.
         let token2 = "fedcba9876543210fedcba9876543210";
         ctl.call("set_agent", json!({"enabled": true, "token": token2}))
             .unwrap();
-        let (code, _) = a.join().unwrap();
-        assert_eq!(code, 503, "A got an HTTP answer");
-        assert!(t.elapsed() < Duration::from_secs(5));
-        let b = std::thread::spawn(move || {
-            curl(
-                47630,
-                &[&format!("Authorization: Bearer {token2}")],
-                r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#,
-            )
-        });
-        let req_b = ui.until(|m| m["event"] == "agent-request");
-        let ticket_b = req_b["data"]["id"].as_u64().unwrap();
-        assert!(ticket_b > ticket_a, "{ticket_a} then {ticket_b}");
-
-        // The window's late reply for A must not reach B; B's own reply does.
-        ui.call(
-            "agent_reply",
-            json!({"id": ticket_a, "message": "ANSWER FOR A"}),
+        assert_eq!(curl(47630, &[&auth()], PING).0, 401);
+        assert_eq!(
+            curl(47630, &[&format!("Authorization: Bearer {token2}")], PING),
+            (200, reply.to_string())
         );
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(!b.is_finished(), "B was answered with A's reply");
-        let reply = r#"{"jsonrpc":"2.0","id":7,"result":{}}"#;
-        ui.call("agent_reply", json!({"id": ticket_b, "message": reply}));
-        assert_eq!(b.join().unwrap(), (200, reply.to_string()));
+        assert_eq!(d.fds(), fds, "swapping the token leaks no descriptor");
     }
 }

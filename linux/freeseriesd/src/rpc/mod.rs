@@ -167,7 +167,7 @@ impl Drop for Responder {
     }
 }
 
-/// Tests only: report every area as owned in `hello`, as the flipped Stage 2 daemon will. Needs all seven
+/// Inert test hook: every area is owned now (Stage 2), so `hello` reports them all without it. It once needed all seven
 /// `FREESERIES_*_FORCE` variables too (see `everything_forced`); alone it does nothing.
 pub const OWNS_ALL_ENV: &str = "FREESERIES_OWNS_ALL";
 
