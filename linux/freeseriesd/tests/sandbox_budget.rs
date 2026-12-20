@@ -281,9 +281,12 @@ impl Drop for Music {
     }
 }
 
-/// CPU time of each thread over `secs`, in percent of one core: where the S1 time goes.
+/// CPU time of each thread over `secs`, in percent of one core: where the S1 time goes. The scheduler's run
+/// time in total, then the kernel's tick accounting split into user and system time (10 ms resolution, so
+/// read it over a long window) and the wakeups per second.
 fn cpu_by_thread(pid: u32, secs: u64) {
-    let read = || -> Vec<(String, u64)> {
+    // (comm, run ns, utime ticks, stime ticks, voluntary switches)
+    let read = || -> Vec<(String, u64, u64, u64, u64)> {
         let mut v = Vec::new();
         for t in std::fs::read_dir(format!("/proc/{pid}/task"))
             .unwrap()
@@ -295,7 +298,27 @@ fn cpu_by_thread(pid: u32, secs: u64) {
                 .ok()
                 .and_then(|s| s.split_whitespace().next()?.parse().ok())
                 .unwrap_or(0);
-            v.push((comm.trim().to_string(), ns));
+            // After the "(comm)" field: state is field 3, utime 14 and stime 15 (1-based).
+            let stat = std::fs::read_to_string(p.join("stat")).unwrap_or_default();
+            let f: Vec<u64> = stat
+                .rsplit_once(')')
+                .map(|(_, r)| r.split_whitespace().skip(11).take(2))
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            let sw = std::fs::read_to_string(p.join("status"))
+                .unwrap_or_default()
+                .lines()
+                .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:")?.trim().parse().ok())
+                .unwrap_or(0);
+            v.push((
+                comm.trim().to_string(),
+                ns,
+                f.first().copied().unwrap_or(0),
+                f.get(1).copied().unwrap_or(0),
+                sw,
+            ));
         }
         v.sort();
         v
@@ -303,10 +326,16 @@ fn cpu_by_thread(pid: u32, secs: u64) {
     let a = read();
     std::thread::sleep(Duration::from_secs(secs));
     let b = read();
-    for ((name, x), (_, y)) in a.iter().zip(b.iter()) {
+    let tick = 1.0 / 100.0; // CLK_TCK is 100 on Linux
+    for (x, y) in a.iter().zip(b.iter()) {
+        let w = secs as f64;
         println!(
-            "cpu {name}: {:.3} %",
-            (y - x) as f64 / (secs as f64 * 1e9) * 100.0
+            "cpu {}: {:.3} % (user {:.3} %, system {:.3} %), {:.1} wakeups/s",
+            x.0,
+            (y.1 - x.1) as f64 / (w * 1e9) * 100.0,
+            (y.2 - x.2) as f64 * tick / w * 100.0,
+            (y.3 - x.3) as f64 * tick / w * 100.0,
+            (y.4 - x.4) as f64 / w
         );
     }
 }
@@ -361,7 +390,18 @@ fn s1_s2_and_analyser() {
     // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.5 % unless FS_S1_CPU_MILLI says
     // otherwise); the rest of the test still runs, and the failures are asserted together at the end.
     let mut failed: Vec<&str> = Vec::new();
-    cpu_by_thread(pid, 10);
+    if let Some(runs) = std::env::var("FS_S1_PROFILE")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    {
+        // Profile only: FS_S1_PROFILE=<runs> prints the per-thread CPU of that many 20 s windows with the
+        // music playing, then ends (no budget rows).
+        for _ in 0..runs {
+            cpu_by_thread(pid, 20);
+        }
+        return;
+    }
+    cpu_by_thread(pid, 20);
     // S1: three channels, music into Media, 10-band EQs (the plan's "agent on" is the next row).
     if !assert_script(&["state", "S1", &p, "--secs", "30", "--quantum", "1024"]) {
         failed.push("the S1 budget (plan 13)");

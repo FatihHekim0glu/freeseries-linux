@@ -168,7 +168,7 @@ pub struct Eq {
     /// A negative preamp (headroom for the boosts) is left out; the limiter keeps the peaks in.
     loud: bool,
     coeffs: Vec<Coeffs>,
-    /// Transposed direct form II state, indexed `[band * channels + channel]`.
+    /// Transposed direct form II state, indexed `[band * channels + channel]` (for two channels see `process_stereo`).
     state: Vec<[f64; 2]>,
 }
 
@@ -205,6 +205,9 @@ impl Eq {
     }
 
     pub fn process(&mut self, interleaved: &mut [f32]) {
+        if self.channels == 2 {
+            return self.process_stereo(interleaved);
+        }
         for frame in interleaved.chunks_exact_mut(self.channels) {
             for (ch, sample) in frame.iter_mut().enumerate() {
                 let mut x = *sample as f64 * self.preamp;
@@ -217,6 +220,26 @@ impl Eq {
                 }
                 *sample = x as f32;
             }
+        }
+    }
+
+    /// The same arithmetic as `process` for two channels, with left and right side by side in one pair per
+    /// value so the compiler can run both channels in one SIMD operation (every step is the same IEEE
+    /// multiply, add or subtract on each side, so the output is bit for bit the scalar one's). The state of
+    /// band `i` is `state[2 i]` = the first delay of (left, right) and `state[2 i + 1]` = the second.
+    fn process_stereo(&mut self, interleaved: &mut [f32]) {
+        let p = self.preamp;
+        for frame in interleaved.chunks_exact_mut(2) {
+            let mut x = [frame[0] as f64 * p, frame[1] as f64 * p];
+            for (c, s) in self.coeffs.iter().zip(self.state.chunks_exact_mut(2)) {
+                let [s0, s1] = s else { unreachable!() };
+                let y = [c.b0 * x[0] + s0[0], c.b0 * x[1] + s0[1]];
+                *s0 = [c.b1 * x[0] - c.a1 * y[0] + s1[0], c.b1 * x[1] - c.a1 * y[1] + s1[1]];
+                *s1 = [c.b2 * x[0] - c.a2 * y[0], c.b2 * x[1] - c.a2 * y[1]];
+                x = y;
+            }
+            frame[0] = x[0] as f32;
+            frame[1] = x[1] as f32;
         }
     }
 }
