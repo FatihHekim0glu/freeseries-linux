@@ -30,6 +30,7 @@ const PLAN_WRITE_INTERVAL: Duration = Duration::from_millis(500);
 pub struct Data {
     pub version: u32,
     /// The channel sinks that exist, in creation order.
+    #[serde(deserialize_with = "known_channels")]
     pub channels: Vec<DeviceRole>,
     /// `freeseries.mic` is set up (the Mic page's "Create FreeSeries Mic").
     pub mic: bool,
@@ -37,9 +38,23 @@ pub struct Data {
     pub plan: Value,
 }
 
+/// Keeps the entries of "channels" that name a channel and drops the rest (a newer or hand-edited file).
+fn known_channels<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<DeviceRole>, D::Error> {
+    let raw: Vec<Value> = Deserialize::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<DeviceRole>(v).ok())
+        .collect())
+}
+
 impl Default for Data {
     fn default() -> Data {
-        Data { version: VERSION, channels: Vec::new(), mic: false, plan: Value::Null }
+        Data {
+            version: VERSION,
+            channels: Vec::new(),
+            mic: false,
+            plan: Value::Null,
+        }
     }
 }
 
@@ -48,7 +63,10 @@ impl Data {
     /// duplicates are dropped, and the rest is put in `CHANNEL_ORDER`.
     pub fn parse(bytes: &[u8]) -> Result<Data, String> {
         let mut data: Data = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-        data.channels = CHANNEL_ORDER.into_iter().filter(|r| data.channels.contains(r)).collect();
+        data.channels = CHANNEL_ORDER
+            .into_iter()
+            .filter(|r| data.channels.contains(r))
+            .collect();
         data.version = VERSION;
         Ok(data)
     }
@@ -61,7 +79,9 @@ impl Data {
 
     /// The channel `add_channel_device` creates next: the first of main, media, chat that is missing.
     pub fn next_channel(&self) -> Option<DeviceRole> {
-        CHANNEL_ORDER.into_iter().find(|r| !self.channels.contains(r))
+        CHANNEL_ORDER
+            .into_iter()
+            .find(|r| !self.channels.contains(r))
     }
 }
 
@@ -82,7 +102,10 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     paths::sweep_temps(&path);
     let data = match std::fs::read(&path) {
         Ok(bytes) => Data::parse(&bytes).unwrap_or_else(|e| {
-            log::warn!("{}: {e}; keeping it as state.json.bad and starting empty", path.display());
+            log::warn!(
+                "{}: {e}; keeping it as state.json.bad and starting empty",
+                path.display()
+            );
             let _ = std::fs::rename(&path, path.with_extension("json.bad"));
             Data::default()
         }),
@@ -92,8 +115,18 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
             Data::default()
         }
     };
-    log::info!("state: channels {:?}, mic {}", data.channels.iter().map(|r| r.as_str()).collect::<Vec<_>>(), data.mic);
-    STORE.with(|s| *s.borrow_mut() = Some(Store { path, data, throttle: WriteThrottle::new(PLAN_WRITE_INTERVAL) }));
+    log::info!(
+        "state: channels {:?}, mic {}",
+        data.channels.iter().map(|r| r.as_str()).collect::<Vec<_>>(),
+        data.mic
+    );
+    STORE.with(|s| {
+        *s.borrow_mut() = Some(Store {
+            path,
+            data,
+            throttle: WriteThrottle::new(PLAN_WRITE_INTERVAL),
+        })
+    });
 
     cx.on_iteration(|| {
         STORE.with(|s| {
@@ -163,14 +196,26 @@ mod tests {
 
     #[test]
     fn round_trip_and_normalising() {
-        let d = Data { channels: vec![DeviceRole::Main, DeviceRole::Chat], mic: true, plan: serde_json::json!({"a": [1, 2.5]}), ..Data::default() };
+        let d = Data {
+            channels: vec![DeviceRole::Main, DeviceRole::Chat],
+            mic: true,
+            plan: serde_json::json!({"a": [1, 2.5]}),
+            ..Data::default()
+        };
         assert_eq!(Data::parse(&d.to_bytes()).unwrap(), d);
-        let d = Data::parse(br#"{"channels":["chat","main","mic","main","media"],"mic":true,"extra":1}"#).unwrap();
-        assert_eq!(d.channels, vec![DeviceRole::Main, DeviceRole::Media, DeviceRole::Chat]);
+        let d = Data::parse(
+            br#"{"channels":["chat","main","mic","main","media"],"mic":true,"extra":1}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            d.channels,
+            vec![DeviceRole::Main, DeviceRole::Media, DeviceRole::Chat]
+        );
         assert_eq!(d.next_channel(), None);
         assert_eq!(Data::parse(b"{}").unwrap(), Data::default());
         assert!(Data::parse(b"{oops").is_err());
-        assert!(Data::parse(br#"{"channels":["bogus"]}"#).is_err());
+        let d = Data::parse(br#"{"channels":["bogus",7,"chat"],"mic":true}"#).unwrap();
+        assert_eq!((d.channels, d.mic), (vec![DeviceRole::Chat], true));
     }
 
     #[test]

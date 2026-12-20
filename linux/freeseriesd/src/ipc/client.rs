@@ -66,11 +66,23 @@ impl Client {
     /// Connects and says `hello` as `ctl`. Returns the hello reply too.
     pub fn connect(socket: &Path) -> Result<(Client, Value), Error> {
         let io = |e: std::io::Error| Error::Io(e.to_string());
-        let stream = UnixStream::connect(socket).map_err(|e| Error::Io(format!("freeseriesd is not running ({}: {e})", socket.display())))?;
+        let stream = UnixStream::connect(socket).map_err(|e| {
+            Error::Io(format!(
+                "freeseriesd is not running ({}: {e})",
+                socket.display()
+            ))
+        })?;
         stream.set_read_timeout(Some(PATIENCE)).map_err(io)?;
         let writer = stream.try_clone().map_err(io)?;
-        let mut client = Client { reader: BufReader::new(stream), writer, next: 1 };
-        let hello = client.call("hello", json!({ "client": "ctl", "pid": std::process::id() }))?;
+        let mut client = Client {
+            reader: BufReader::new(stream),
+            writer,
+            next: 1,
+        };
+        let hello = client.call(
+            "hello",
+            json!({ "client": "ctl", "pid": std::process::id() }),
+        )?;
         Ok((client, hello))
     }
 
@@ -78,9 +90,12 @@ impl Client {
     pub fn call(&mut self, cmd: &str, args: Value) -> Result<Value, Error> {
         let id = self.next;
         self.next += 1;
-        let mut line = serde_json::to_vec(&json!({ "id": id, "cmd": cmd, "args": args })).map_err(|e| Error::Io(e.to_string()))?;
+        let mut line = serde_json::to_vec(&json!({ "id": id, "cmd": cmd, "args": args }))
+            .map_err(|e| Error::Io(e.to_string()))?;
         line.push(b'\n');
-        self.writer.write_all(&line).map_err(|e| Error::Io(format!("freeseriesd went away: {e}")))?;
+        self.writer
+            .write_all(&line)
+            .map_err(|e| Error::Io(format!("freeseriesd went away: {e}")))?;
         let mut buf = String::new();
         loop {
             buf.clear();
@@ -89,12 +104,18 @@ impl Client {
                 Ok(_) => {}
                 Err(e) => return Err(Error::Io(format!("no reply from freeseriesd: {e}"))),
             }
-            let Ok(msg) = serde_json::from_str::<Value>(&buf) else { continue };
+            let Ok(msg) = serde_json::from_str::<Value>(&buf) else {
+                continue;
+            };
             if msg.get("id").and_then(Value::as_u64) != Some(id) {
                 continue; // an event, or a stale reply
             }
             if let Some(err) = msg.get("err") {
-                return Err(Error::Daemon(err.as_str().map(str::to_string).unwrap_or_else(|| err.to_string())));
+                return Err(Error::Daemon(
+                    err.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| err.to_string()),
+                ));
             }
             return Ok(msg.get("ok").cloned().unwrap_or(Value::Null));
         }
@@ -133,14 +154,18 @@ mod tests {
     #[test]
     fn ctl_arguments_are_one_json_object() {
         assert_eq!(parse_args(None), Ok(json!({})));
-        assert_eq!(parse_args(Some(r#"{"afterEq":true}"#)), Ok(json!({ "afterEq": true })));
+        assert_eq!(
+            parse_args(Some(r#"{"afterEq":true}"#)),
+            Ok(json!({ "afterEq": true }))
+        );
         assert!(parse_args(Some("[1]")).is_err());
         assert!(parse_args(Some("{")).is_err());
     }
 
     #[test]
     fn not_running_exits_3_and_a_daemon_error_1() {
-        let missing = std::env::temp_dir().join(format!("fsd-no-daemon-{}/daemon.sock", std::process::id()));
+        let missing =
+            std::env::temp_dir().join(format!("fsd-no-daemon-{}/daemon.sock", std::process::id()));
         let e = Client::connect(&missing).err().unwrap();
         assert_eq!(e.exit_code(), EXIT_NOT_RUNNING, "{e}");
         assert!(e.contains("not running"), "{e}");

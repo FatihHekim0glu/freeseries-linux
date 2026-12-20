@@ -42,7 +42,12 @@ fn main() {
             }
         }
     };
-    let code = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    let code = match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         [] | ["run"] => run(),
         ["ctl", cmd] => ctl(cmd, Ok(serde_json::json!({}))),
         ["ctl", cmd, json] => ctl(cmd, ipc::client::parse_args(Some(json))),
@@ -52,7 +57,11 @@ fn main() {
             headset_host::release_cli()
         }
         ["--version" | "-V" | "version"] => {
-            println!("freeseriesd {} ({})", freeseriesd::VERSION, freeseriesd::COMMIT);
+            println!(
+                "freeseriesd {} ({})",
+                freeseriesd::VERSION,
+                freeseriesd::COMMIT
+            );
             0
         }
         ["--help" | "-h" | "help"] => {

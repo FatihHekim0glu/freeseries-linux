@@ -58,14 +58,29 @@ pub enum Event<'a> {
     /// The start-up roundtrips are done (once).
     Synced,
     /// The server reported an error on one of our proxies (`id`), or on the core (`id` 0).
-    Error { id: u32, seq: i32, res: i32, message: &'a str },
+    Error {
+        id: u32,
+        seq: i32,
+        res: i32,
+        message: &'a str,
+    },
 }
 
 /// A proxy we hold for a global, and its listener. Dropping it unbinds.
 enum Bound {
-    Node { _proxy: pw::node::Node, _listener: pw::node::NodeListener },
-    Device { _proxy: pw::device::Device, _listener: pw::device::DeviceListener },
-    Metadata { which: Which, proxy: pw::metadata::Metadata, _listener: pw::metadata::MetadataListener },
+    Node {
+        _proxy: pw::node::Node,
+        _listener: pw::node::NodeListener,
+    },
+    Device {
+        _proxy: pw::device::Device,
+        _listener: pw::device::DeviceListener,
+    },
+    Metadata {
+        which: Which,
+        proxy: pw::metadata::Metadata,
+        _listener: pw::metadata::MetadataListener,
+    },
 }
 
 type Observer = Rc<dyn Fn(&Event)>;
@@ -124,7 +139,9 @@ impl std::fmt::Display for ConnectError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             ConnectError::Unavailable(e) => f.write_str(e),
-            ConnectError::Stopped(sig) => write!(f, "stopped by signal {sig} while waiting for PipeWire"),
+            ConnectError::Stopped(sig) => {
+                write!(f, "stopped by signal {sig} while waiting for PipeWire")
+            }
         }
     }
 }
@@ -141,7 +158,10 @@ fn take_stop_signal(d: Duration) -> Option<libc::c_int> {
         for s in STOP_SIGNALS {
             libc::sigaddset(&mut set, s);
         }
-        let ts = libc::timespec { tv_sec: d.as_secs() as libc::time_t, tv_nsec: d.subsec_nanos() as libc::c_long };
+        let ts = libc::timespec {
+            tv_sec: d.as_secs() as libc::time_t,
+            tv_nsec: d.subsec_nanos() as libc::c_long,
+        };
         let sig = libc::sigtimedwait(&set, std::ptr::null_mut(), &ts);
         (sig > 0).then_some(sig)
     }
@@ -151,14 +171,19 @@ impl Pw {
     /// Connects to the PipeWire server, retrying for `CONNECT_PATIENCE` (at login the daemon may start
     /// before the server is up). Between tries it waits for a stop signal, not in a plain sleep, so
     /// `systemctl --user stop` ends the wait at once.
-    pub fn connect(ml: &'static pw::main_loop::MainLoopRc, instance: Instance) -> Result<Pw, ConnectError> {
+    pub fn connect(
+        ml: &'static pw::main_loop::MainLoopRc,
+        instance: Instance,
+    ) -> Result<Pw, ConnectError> {
         let props = properties! {
             "application.name" => app_name(instance),
             "application.id" => "dev.freeseries.app",
             // FTZ/DAZ on the data thread: denormals in IIR tails cost 100x per sample.
             "cpu.zero.denormals" => "true",
         };
-        let context = pw::context::ContextRc::new(ml, Some(props)).map_err(|e| ConnectError::Unavailable(format!("cannot create the PipeWire context: {e}")))?;
+        let context = pw::context::ContextRc::new(ml, Some(props)).map_err(|e| {
+            ConnectError::Unavailable(format!("cannot create the PipeWire context: {e}"))
+        })?;
         let give_up = Instant::now() + CONNECT_PATIENCE;
         let mut said = false;
         let core = loop {
@@ -166,18 +191,28 @@ impl Pw {
                 Ok(core) => break core,
                 Err(e) if Instant::now() < give_up => {
                     if !said {
-                        log::warn!("PipeWire is not there yet ({e}); retrying for {CONNECT_PATIENCE:?}");
+                        log::warn!(
+                            "PipeWire is not there yet ({e}); retrying for {CONNECT_PATIENCE:?}"
+                        );
                         said = true;
                     }
-                    let pause = give_up.saturating_duration_since(Instant::now()).min(Duration::from_millis(250));
+                    let pause = give_up
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(250));
                     if let Some(sig) = take_stop_signal(pause) {
                         return Err(ConnectError::Stopped(sig));
                     }
                 }
-                Err(e) => return Err(ConnectError::Unavailable(format!("cannot connect to PipeWire within {CONNECT_PATIENCE:?}: {e}"))),
+                Err(e) => {
+                    return Err(ConnectError::Unavailable(format!(
+                        "cannot connect to PipeWire within {CONNECT_PATIENCE:?}: {e}"
+                    )));
+                }
             }
         };
-        let registry = core.get_registry_rc().map_err(|e| ConnectError::Unavailable(format!("cannot get the PipeWire registry: {e}")))?;
+        let registry = core.get_registry_rc().map_err(|e| {
+            ConnectError::Unavailable(format!("cannot get the PipeWire registry: {e}"))
+        })?;
         Ok(Pw {
             state: Rc::default(),
             graph: std::sync::Arc::new(std::sync::Mutex::new(Snapshot::new(instance.dir_name()))),
@@ -217,12 +252,21 @@ impl Pw {
     }
 
     /// The bound `default` or `settings` metadata, for writes (`set_property`, WP10, WP11).
-    pub fn with_metadata<R>(&self, which: Which, f: impl FnOnce(&pw::metadata::Metadata) -> R) -> Option<R> {
+    pub fn with_metadata<R>(
+        &self,
+        which: Which,
+        f: impl FnOnce(&pw::metadata::Metadata) -> R,
+    ) -> Option<R> {
         let bound = self.state.bound.borrow();
-        bound.values().find_map(|b| match b {
-            Bound::Metadata { which: w, proxy, .. } if *w == which => Some(proxy),
-            _ => None,
-        }).map(f)
+        bound
+            .values()
+            .find_map(|b| match b {
+                Bound::Metadata {
+                    which: w, proxy, ..
+                } if *w == which => Some(proxy),
+                _ => None,
+            })
+            .map(f)
     }
 
     /// Registers the core and registry listeners and starts the start-up roundtrips.
@@ -247,7 +291,12 @@ impl Pw {
                         log::warn!("PipeWire error on {id} (seq {seq}): {message} ({res})");
                     }
                     if let Some(state) = state {
-                        state.notify(&Event::Error { id, seq, res, message });
+                        state.notify(&Event::Error {
+                            id,
+                            seq,
+                            res,
+                            message,
+                        });
                     }
                 }
             })
@@ -260,7 +309,9 @@ impl Pw {
                     let Some(state) = state.upgrade() else { return };
                     let f = {
                         let mut syncs = state.syncs.borrow_mut();
-                        let Some(i) = syncs.iter().position(|(s, _)| *s == seq) else { return };
+                        let Some(i) = syncs.iter().position(|(s, _)| *s == seq) else {
+                            return;
+                        };
                         syncs.remove(i).1
                     };
                     f();
@@ -277,7 +328,10 @@ impl Pw {
                 let registry = self.registry.downgrade();
                 let graph = self.graph.clone();
                 move |g| {
-                    let (Some(state), Some(registry)) = (state.upgrade(), registry.upgrade()) else { return };
+                    let (Some(state), Some(registry)) = (state.upgrade(), registry.upgrade())
+                    else {
+                        return;
+                    };
                     on_global(&state, &registry, &graph, g);
                 }
             })
@@ -319,16 +373,36 @@ impl Pw {
     }
 }
 
-fn props_iter<'a>(props: Option<&'a pw::spa::utils::dict::DictRef>) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
+fn props_iter<'a>(
+    props: Option<&'a pw::spa::utils::dict::DictRef>,
+) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
     props.into_iter().flat_map(|d| d.iter())
 }
 
-fn on_global(state: &Rc<State>, registry: &pw::registry::RegistryRc, graph: &Shared, g: &pw::registry::GlobalObject<&pw::spa::utils::dict::DictRef>) {
-    let Some(kind) = Kind::from_type(g.type_.to_str()) else { return };
+fn on_global(
+    state: &Rc<State>,
+    registry: &pw::registry::RegistryRc,
+    graph: &Shared,
+    g: &pw::registry::GlobalObject<&pw::spa::utils::dict::DictRef>,
+) {
+    let Some(kind) = Kind::from_type(g.type_.to_str()) else {
+        return;
+    };
     let id = g.id;
     if kind == Kind::Metadata {
-        let Some(which) = g.props.and_then(|p| p.get("metadata.name")).and_then(Which::from_name) else { return };
-        if state.bound.borrow().values().any(|b| matches!(b, Bound::Metadata { which: w, .. } if *w == which)) {
+        let Some(which) = g
+            .props
+            .and_then(|p| p.get("metadata.name"))
+            .and_then(Which::from_name)
+        else {
+            return;
+        };
+        if state
+            .bound
+            .borrow()
+            .values()
+            .any(|b| matches!(b, Bound::Metadata { which: w, .. } if *w == which))
+        {
             return; // a second object of that name: keep the first
         }
         let md: pw::metadata::Metadata = match registry.bind(g) {
@@ -351,7 +425,14 @@ fn on_global(state: &Rc<State>, registry: &pw::registry::RegistryRc, graph: &Sha
                 }
             })
             .register();
-        state.bound.borrow_mut().insert(id, Bound::Metadata { which, proxy: md, _listener: listener });
+        state.bound.borrow_mut().insert(
+            id,
+            Bound::Metadata {
+                which,
+                proxy: md,
+                _listener: listener,
+            },
+        );
         if which == Which::Default {
             lock(graph).defaults.bound = true;
         }
@@ -373,14 +454,21 @@ fn on_global(state: &Rc<State>, registry: &pw::registry::RegistryRc, graph: &Sha
                             if !info.change_mask().contains(pw::node::NodeChangeMask::PROPS) {
                                 return;
                             }
-                            let changed = lock(&graph).info(Kind::Node, id, props_iter(info.props()));
+                            let changed =
+                                lock(&graph).info(Kind::Node, id, props_iter(info.props()));
                             if changed && let Some(state) = state.upgrade() {
-                                state.notify(&Event::Info { kind: Kind::Node, id });
+                                state.notify(&Event::Info {
+                                    kind: Kind::Node,
+                                    id,
+                                });
                             }
                         }
                     })
                     .register();
-                Bound::Node { _proxy: node, _listener: listener }
+                Bound::Node {
+                    _proxy: node,
+                    _listener: listener,
+                }
             }),
             Kind::Device => registry.bind::<pw::device::Device, _>(g).map(|device| {
                 let listener = device
@@ -389,17 +477,27 @@ fn on_global(state: &Rc<State>, registry: &pw::registry::RegistryRc, graph: &Sha
                         let state = Rc::downgrade(state);
                         let graph = graph.clone();
                         move |info| {
-                            if !info.change_mask().contains(pw::device::DeviceChangeMask::PROPS) {
+                            if !info
+                                .change_mask()
+                                .contains(pw::device::DeviceChangeMask::PROPS)
+                            {
                                 return;
                             }
-                            let changed = lock(&graph).info(Kind::Device, id, props_iter(info.props()));
+                            let changed =
+                                lock(&graph).info(Kind::Device, id, props_iter(info.props()));
                             if changed && let Some(state) = state.upgrade() {
-                                state.notify(&Event::Info { kind: Kind::Device, id });
+                                state.notify(&Event::Info {
+                                    kind: Kind::Device,
+                                    id,
+                                });
                             }
                         }
                     })
                     .register();
-                Bound::Device { _proxy: device, _listener: listener }
+                Bound::Device {
+                    _proxy: device,
+                    _listener: listener,
+                }
             }),
             _ => return,
         };

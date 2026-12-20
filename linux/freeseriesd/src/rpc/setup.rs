@@ -26,8 +26,16 @@ pub fn handle(call: &Call) -> Handled {
 }
 
 fn line(role: DeviceRole, created: bool) -> String {
-    let what = format!("{} ({})", description(role), cx().instance.node_name(role.as_str()));
-    if created { format!("Created {what}") } else { format!("{what} already exists") }
+    let what = format!(
+        "{} ({})",
+        description(role),
+        cx().instance.node_name(role.as_str())
+    );
+    if created {
+        format!("Created {what}")
+    } else {
+        format!("{what} already exists")
+    }
 }
 
 /// Creates what `roles` name, records it, and replies once the server has them.
@@ -48,7 +56,10 @@ fn setup(call: &Call, roles: &[DeviceRole]) -> Handled {
                 _ => {}
             }
         }
-        d.channels = state::CHANNEL_ORDER.into_iter().filter(|r| d.channels.contains(r)).collect();
+        d.channels = state::CHANNEL_ORDER
+            .into_iter()
+            .filter(|r| d.channels.contains(r))
+            .collect();
     });
     let responder = std::rc::Rc::new(std::cell::Cell::new(Some(call.later())));
     let lines = Value::from(lines);
@@ -66,15 +77,46 @@ fn setup(call: &Call, roles: &[DeviceRole]) -> Handled {
     Handled::Later
 }
 
-fn install(call: &Call) -> Handled {
-    setup(call, &[DeviceRole::Main, DeviceRole::Mic])
+/// Nodes state.json lists that the graph lost (someone destroyed them): `setup` re-creates them first.
+fn missing() -> Vec<DeviceRole> {
+    let (channels, mic) = state::with(|d| (d.channels.clone(), d.mic));
+    channels
+        .into_iter()
+        .chain(mic.then_some(DeviceRole::Mic))
+        .filter(|&r| !nodes::exists(r))
+        .collect()
 }
 
-fn add_channel(call: &Call) -> Handled {
-    match state::with(|d| d.next_channel()) {
-        Some(role) => setup(call, &[role]),
-        None => Handled::Now(Err("All three channels (FreeSeries, Media and Chat) already exist.".into())),
+fn install(call: &Call) -> Handled {
+    let mut roles = missing();
+    for r in [DeviceRole::Main, DeviceRole::Mic] {
+        if !roles.contains(&r) {
+            roles.push(r);
+        }
     }
+    setup(call, &roles)
+}
+
+/// Re-creates what was lost; otherwise creates the first of media and chat that is missing. Main (and the
+/// mic) come from `install_device`.
+fn add_channel(call: &Call) -> Handled {
+    let mut roles = missing();
+    if roles.is_empty() {
+        if !state::with(|d| d.channels.contains(&DeviceRole::Main)) {
+            return Handled::Now(Err(
+                "Run install_device first: the FreeSeries channel does not exist yet.".into(),
+            ));
+        }
+        match state::with(|d| d.next_channel()) {
+            Some(role) => roles.push(role),
+            None => {
+                return Handled::Now(Err(
+                    "All three channels (FreeSeries, Media and Chat) already exist.".into(),
+                ));
+            }
+        }
+    }
+    setup(call, &roles)
 }
 
 /// The volumes of the channel sinks that exist. `volume` is the slider position (what `wpctl` and KDE
@@ -92,6 +134,10 @@ fn gains() -> Value {
             json!({ "volume": level.cbrt(), "own": GAINS.own(role), "gain": GAINS.effective(role), "mute": GAINS.muted(role) }),
         );
     }
-    let master = if GAINS.present(DeviceRole::Main) { json!(GAINS.own(DeviceRole::Main)) } else { Value::Null };
+    let master = if GAINS.present(DeviceRole::Main) {
+        json!(GAINS.own(DeviceRole::Main))
+    } else {
+        Value::Null
+    };
     json!({ "master": master, "channels": out })
 }
