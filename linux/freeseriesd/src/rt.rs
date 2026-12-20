@@ -297,9 +297,9 @@ impl EngineDsp {
                     continue;
                 }
                 let block = &mut scratch[..2 * frames];
-                for (k, frame) in block.chunks_exact_mut(2).enumerate() {
-                    frame[0] = l.map_or(0.0, |s| s[k]);
-                    frame[1] = r.map_or(0.0, |s| s[k]);
+                for k in 0..frames {
+                    block[2 * k] = l.map_or(0.0, |s| s[k]);
+                    block[2 * k + 1] = r.map_or(0.0, |s| s[k]);
                 }
                 let gain = self.gain(i);
                 self.channels[i].chain.process(&self.dsp, block, gain);
@@ -375,23 +375,22 @@ impl FilterDsp for EngineDsp {
                 let frames = mix.len() / 2;
                 match map {
                     OutMap::Stereo | OutMap::Aux => {
-                        for (ch, port) in [0usize, 1].into_iter().zip(0..) {
+                        for port in 0..2 {
                             if let Some(out) = ports.output(port) {
-                                for (k, frame) in mix.chunks_exact(2).enumerate() {
-                                    out[at + k] = frame[ch];
+                                for k in 0..frames {
+                                    out[at + k] = mix[2 * k + port];
                                 }
                             }
                         }
                     }
                     OutMap::Mono => {
                         if let Some(out) = ports.output(0) {
-                            for (k, frame) in mix.chunks_exact(2).enumerate() {
-                                out[at + k] = 0.5 * (frame[0] + frame[1]);
+                            for k in 0..frames {
+                                out[at + k] = 0.5 * (mix[2 * k] + mix[2 * k + 1]);
                             }
                         }
                     }
                 }
-                let _ = frames;
             },
         );
     }
@@ -432,8 +431,8 @@ mod tests {
             let t = tone(1024, c * 1024, amp);
             let mut left = vec![0f32; 1024];
             e.run(1024, |i| (i == 2 || i == 3).then_some(&t[..]), |at, mix| {
-                for (k, f) in mix.chunks_exact(2).enumerate() {
-                    left[at + k] = f[0];
+                for k in 0..mix.len() / 2 {
+                    left[at + k] = mix[2 * k];
                 }
             });
             out.extend(left);
@@ -534,7 +533,7 @@ mod tests {
         assert!(worked(&mut e, &loud) > 0.1);
         let cycles = (RATE * SETTLE_SECONDS / 1024 + 4) as usize;
         for _ in 0..cycles {
-            assert_eq!(worked(&mut e, &silent).max(0.0) < 0.5, true);
+            assert!(worked(&mut e, &silent) < 0.5);
         }
         assert!(e.channels.iter().all(|c| c.quiet >= e.settle), "everything skipped");
         assert_eq!(worked(&mut e, &silent), 0.0);

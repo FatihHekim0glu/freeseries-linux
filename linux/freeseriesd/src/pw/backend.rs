@@ -41,6 +41,8 @@ use crate::daemon::{Daemon, Main, try_cx};
 use crate::paths::Instance;
 use crate::rt::{self, EngineDsp, OutMap};
 
+type OnState = Box<dyn Fn(State, &str)>;
+
 /// How long `open` waits for the filter and its links (plan §6.3).
 pub const OPEN_PATIENCE: Duration = Duration::from_secs(2);
 /// The ports the engine filter can have per direction (`filter::MAX_PORTS`): two per source.
@@ -53,6 +55,8 @@ const GLITCH_LOG_EVERY: Duration = Duration::from_secs(1);
 pub static SLEEP: AtomicBool = AtomicBool::new(false);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+/// Sessions that reached STREAMING (or PAUSED when sleeping) since the daemon started.
+static OPENED_TOTAL: AtomicU64 = AtomicU64::new(0);
 
 /// The PipeWire audio backend: what `Engine::start_with` is given.
 pub struct PwBackend {
@@ -137,6 +141,7 @@ struct Live {
     channels: Vec<(String, u32)>,
     map: OutMap,
     passive: bool,
+    rate: u32,
     rt: Arc<rt::Shared>,
     logged_xruns: Cell<u64>,
     logged_discont: Cell<u64>,
@@ -211,6 +216,7 @@ fn build(cx: &Rc<Daemon>, id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn
         map,
         source_ids,
         passive: sleep,
+        rate,
         rt: shared,
         logged_xruns: Cell::new(0),
         logged_discont: Cell::new(0),
@@ -238,7 +244,7 @@ fn build(cx: &Rc<Daemon>, id: u64, mix: &Mix, dsp: Arc<Dsp>, on_lost: Arc<dyn Fn
     ports.extend(map.ports().iter().map(|(n, pos)| PortSpec { dir: Dir::Out, name: n, channel: pos }));
 
     let weak = Rc::downgrade(&live);
-    let on_state: Box<dyn Fn(State, &str)> = Box::new(move |_, _| {
+    let on_state: OnState = Box::new(move |_, _| {
         if let Some(l) = weak.upgrade() {
             l.check();
         }
@@ -284,6 +290,7 @@ impl Live {
             self.refuse("the server refused one of the engine's links".into());
         } else if all_ok && (state == State::Streaming || (self.passive && state == State::Paused)) {
             self.opened.set(true);
+            OPENED_TOTAL.fetch_add(1, Ordering::Relaxed);
             if let Some(tx) = self.reply.borrow_mut().take() {
                 let _ = tx.send(Ok(()));
             }
@@ -448,21 +455,28 @@ pub fn reopen_all() {
 pub struct Stats {
     pub sessions: usize,
     pub opened: usize,
+    /// Sessions opened since the daemon started (a reopen adds one).
+    pub opened_total: u64,
     pub passive: bool,
+    /// The rate of the newest session.
+    pub rate: u32,
     pub cycles: u64,
     pub xruns: u64,
     pub discontinuities: u64,
     pub links_made: u32,
     pub links_lost: u32,
     pub rt_allocs: u64,
+    /// Built with `rt-alloc-guard`: `rt_allocs` is counted (and the first one aborts the daemon).
+    pub rt_guard: bool,
 }
 
 pub fn stats() -> Stats {
-    let mut s = Stats { rt_allocs: rt::rt_allocs(), ..Stats::default() };
+    let mut s = Stats { rt_guard: cfg!(feature = "rt-alloc-guard"), rt_allocs: rt::rt_allocs(), opened_total: OPENED_TOTAL.load(Ordering::Relaxed), ..Stats::default() };
     for l in sessions() {
         s.sessions += 1;
         s.opened += usize::from(l.opened.get());
         s.passive = l.passive;
+        s.rate = l.rate;
         s.cycles += l.rt.cycles.load(Ordering::Relaxed);
         s.xruns += l.rt.xruns.load(Ordering::Relaxed);
         s.discontinuities += l.rt.discontinuities.load(Ordering::Relaxed);
