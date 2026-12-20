@@ -1,12 +1,237 @@
-// Package page "headset": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/headset.rs fills in (app.global::<HeadsetState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Headset page (the view "plugins", titled "Plugins"): src/pages/headset.rs fills HeadsetState.
+import { Theme, Hint, Body, FsButton, FsLink, FsSwitch, Select, Group, Row, Notice, PageScroll } from "../theme.slint";
+
+export struct HeadsetSetting {
+    label: string,
+    options: [string],
+    current: int,
+}
 
 export global HeadsetState {
-    // in property <...> and callback ... for this page
+    in property <string> access: "";          // absent noPermission owner readOnly monitor
+    in property <bool> has-plugin: false;     // headset_features is not null
+    in property <string> model: "";
+    in property <string> status: "";
+    in property <bool> has-dial: false;
+    in property <bool> has-display: false;
+    in property <bool> dial: true;
+    in property <bool> show-balance: true;
+    in property <[HeadsetSetting]> settings: [];
+    in property <string> screen-mode: "stock";
+    in property <bool> shift: true;
+    in property <[string]> idle-options: ["After 1 min", "After 2 min", "After 5 min", "After 10 min", "After 30 min", "Never"];
+    in property <int> idle: 2;
+    in property <bool> taking: false;
+    in property <string> take-error: "";
+    callback set-dial(bool);
+    callback set-show-balance(bool);
+    callback pick-setting(int, int);
+    callback pick-mode(string);
+    callback set-shift(bool);
+    callback pick-idle(int);
+    callback take-over();
+}
+
+component H2 inherits Text {
+    font-size: Theme.fs-body;
+    font-weight: 600;
+    color: Theme.ink;
+}
+
+component Radio inherits Rectangle {
+    in property <bool> checked;
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.checked ? Theme.ink : Theme.line-3;
+    background: Theme.well;
+    if root.checked: Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.ink;
+    }
+}
+
+component ModeRow inherits Rectangle {
+    in property <string> mode;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> first: false;
+    min-height: 50px;
+    background: ta.has-hover ? Theme.raise : transparent;
+    accessible-role: radio-button;
+    accessible-label: root.title;
+    accessible-checked: HeadsetState.screen-mode == root.mode;
+    if !root.first: Rectangle { y: 0px; height: 1px; background: Theme.line; }
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: Theme.sp-md;
+        VerticalLayout {
+            alignment: center;
+            Radio { checked: HeadsetState.screen-mode == root.mode; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.title; font-size: Theme.fs-body; color: Theme.ink; overflow: elide; }
+            Text { text: root.detail; font-size: Theme.fs-label; color: Theme.dim; overflow: elide; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { HeadsetState.pick-mode(root.mode); } }
+}
+
+component Access inherits VerticalLayout {
+    spacing: Theme.sp-md;
+    if HeadsetState.access == "noPermission": Notice {
+        text: "FreeSeries may not open the headset: the udev rule that grants access is missing. Reinstall the freeseries package, then unplug and plug the headset in again.";
+    }
+    if HeadsetState.access == "monitor": Notice {
+        text: "This development build only listens to the headset; the installed FreeSeries drives it.";
+    }
+    if HeadsetState.access == "readOnly": Notice {
+        text: "Arctis Sound Manager holds the headset, so FreeSeries can only watch it: no dial, display or settings from here.";
+    }
+    if HeadsetState.access == "readOnly": HorizontalLayout {
+        alignment: start;
+        FsButton {
+            text: HeadsetState.taking ? "Taking over…" : "Take over";
+            enabled: !HeadsetState.taking;
+            clicked => { HeadsetState.take-over(); }
+        }
+    }
+    if HeadsetState.take-error != "" && HeadsetState.access == "readOnly": Notice { text: HeadsetState.take-error; }
 }
 
 export component HeadsetPage inherits Rectangle {
-    PageStub { title: "Plugins"; }
+    property <bool> open: false;
+    PageScroll {
+        VerticalLayout {
+            max-width: 720px;
+            spacing: Theme.sp-md;
+            alignment: start;
+            Access { }
+            // no plugin
+            if !HeadsetState.has-plugin && (HeadsetState.access == "absent" || HeadsetState.access == "owner" || HeadsetState.access == ""): Hint {
+                text: "Nothing FreeSeries has a plugin for is plugged in right now.";
+            }
+            // list
+            if HeadsetState.has-plugin && !root.open: Hint {
+                text: "Extras for the hardware you have plugged in. A plugin appears by itself when its device does.";
+            }
+            if HeadsetState.has-plugin && !root.open: Group {
+                Row {
+                    first: true;
+                    clickable: true;
+                    title: HeadsetState.model;
+                    detail: HeadsetState.status;
+                    clicked => { root.open = true; }
+                    Path {
+                        width: 12px;
+                        height: 12px;
+                        y: (parent.height - 12px) / 2;
+                        viewbox-width: 12;
+                        viewbox-height: 12;
+                        commands: "M4.5 2.5 L8 6 L4.5 9.5";
+                        stroke: Theme.dim;
+                        stroke-width: 1.4px;
+                    }
+                }
+            }
+            if HeadsetState.has-plugin && !root.open: Hint {
+                text: "Each plugin is a small table describing a device, written by someone who owns it and shipped with FreeSeries. A headset you'd like to see here can be added on GitHub.";
+            }
+            // detail
+            if HeadsetState.has-plugin && root.open: HorizontalLayout {
+                spacing: Theme.sp-sm;
+                alignment: start;
+                FsLink { text: "All plugins"; clicked => { root.open = false; } }
+                Hint { text: HeadsetState.status; vertical-alignment: center; }
+            }
+            if HeadsetState.has-plugin && root.open: H2 { text: "Controls"; }
+            if HeadsetState.has-plugin && root.open: Group {
+                if HeadsetState.has-dial: Row {
+                    first: true;
+                    title: "The ChatMix dial sets the Game and Media balance";
+                    VerticalLayout {
+                        alignment: center;
+                        FsSwitch {
+                            label: "ChatMix dial";
+                            checked: HeadsetState.dial;
+                            toggled(c) => { HeadsetState.set-dial(c); }
+                        }
+                    }
+                }
+                if HeadsetState.has-dial && HeadsetState.has-display: Row {
+                    title: "Show the balance on its display while the dial turns";
+                    opacity: HeadsetState.dial ? 1 : 0.4;
+                    VerticalLayout {
+                        alignment: center;
+                        FsSwitch {
+                            label: "Show the balance on the display";
+                            enabled: HeadsetState.dial;
+                            checked: HeadsetState.show-balance;
+                            toggled(c) => { HeadsetState.set-show-balance(c); }
+                        }
+                    }
+                }
+                for s[i] in HeadsetState.settings: Row {
+                    first: i == 0 && !HeadsetState.has-dial;
+                    title: s.label;
+                    VerticalLayout {
+                        alignment: center;
+                        Select {
+                            options: s.options;
+                            current: s.current;
+                            selected(k) => { HeadsetState.pick-setting(i, k); }
+                        }
+                    }
+                }
+            }
+            if HeadsetState.has-plugin && root.open && HeadsetState.has-dial: Hint {
+                text: "The dial needs a second channel (Mixer, Add a media channel). SteelSeries GG wants the dial for itself, so close it if the dial doesn't respond.";
+            }
+            if HeadsetState.has-plugin && root.open && HeadsetState.has-display: H2 { text: "Display"; }
+            if HeadsetState.has-plugin && root.open && HeadsetState.has-display: Group {
+                ModeRow { first: true; mode: "stock"; title: "The headset's own screen"; detail: "FreeSeries only draws on it while you turn the dial."; }
+                ModeRow { mode: "ours"; title: "FreeSeries screen"; detail: "The time, the battery and the sound you have on."; }
+                ModeRow { mode: "off"; title: "Dark"; detail: "Nothing, until you turn a knob."; }
+            }
+            if HeadsetState.has-plugin && root.open && HeadsetState.has-display: H2 { text: "Burn-in protection"; }
+            if HeadsetState.has-plugin && root.open && HeadsetState.has-display: Group {
+                Row {
+                    first: true;
+                    title: "Move the FreeSeries screen by a pixel every minute";
+                    opacity: HeadsetState.screen-mode == "ours" ? 1 : 0.4;
+                    VerticalLayout {
+                        alignment: center;
+                        FsSwitch {
+                            label: "Move the screen by a pixel";
+                            checked: HeadsetState.shift;
+                            toggled(c) => { HeadsetState.set-shift(c); }
+                        }
+                    }
+                }
+                Row {
+                    title: "Go dark when you are away from the PC";
+                    opacity: HeadsetState.screen-mode == "ours" ? 1 : 0.4;
+                    VerticalLayout {
+                        alignment: center;
+                        Select {
+                            options: HeadsetState.idle-options;
+                            current: HeadsetState.idle;
+                            selected(k) => { HeadsetState.pick-idle(k); }
+                        }
+                    }
+                }
+            }
+            if HeadsetState.has-plugin && root.open && HeadsetState.has-display: Hint {
+                text: "An OLED keeps a ghost of whatever sits still on it for months. FreeSeries can only protect the screen while it is the one drawing: with the headset's own screen selected, that is up to the headset. The dial and the volume knob show up on the FreeSeries screen; anything else you do on the headset gives it its own screen back for ten seconds, so its menu stays usable.";
+            }
+        }
+    }
 }
-
