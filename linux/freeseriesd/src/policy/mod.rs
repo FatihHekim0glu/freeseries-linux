@@ -25,7 +25,13 @@ use crate::daemon::Daemon;
 
 /// Start-up (plan §4): the policy areas the daemon owns start after the engine.
 pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
-    plan::start(cx)?;
-    tray::start(cx)?;
-    actions::start(cx)
+    // Each area starts even when an earlier one failed; the first error is reported.
+    let results = [
+        plan::start(cx),
+        tray::start(cx),
+        actions::start(cx),
+        placement::start(cx),
+        dial::start(cx),
+    ];
+    results.into_iter().collect()
 }

@@ -137,13 +137,32 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     Ok(())
 }
 
+type StateListener = Box<dyn Fn(&State) + Send + Sync>;
+
+static LISTENERS: Mutex<Vec<StateListener>> = Mutex::new(Vec::new());
+
+/// Calls `f` with the headset's masked state (see `state()`) every time it changes, on the `headset`
+/// thread: keep it small and have it post to the main loop (WP22's dial policy). Never removed.
+pub fn on_state(f: impl Fn(&State) + Send + Sync + 'static) {
+    LISTENERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(Box::new(f));
+}
+
 /// Sends the `headset` event unless the UI already has exactly this.
 fn emit_state(ui: &dyn UiBus, last: &Mutex<Option<Value>>, state: State) {
     let Ok(value) = to_json(&state) else { return };
-    let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
-    if last.as_ref() != Some(&value) {
+    {
+        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() == Some(&value) {
+            return;
+        }
         *last = Some(value.clone());
-        ui.emit("headset", value);
+    }
+    ui.emit("headset", value);
+    for f in LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        f(&state);
     }
 }
 
