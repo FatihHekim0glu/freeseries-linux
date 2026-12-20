@@ -1,0 +1,38 @@
+[package]
+name = "freeseriesd"
+version = "0.3.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "FreeSeries on Linux: the headless audio daemon (PipeWire, D-Bus, hidraw)"
+repository = "https://github.com/noxire-dev/freeseries"
+publish = false
+
+# Every dependency the daemon will ever have is declared here, up front (plan §16, §18): later work
+# packages never edit this file. Nothing else is allowed in the daemon: no tokio, zbus, hidapi, TLS,
+# font engine or alternative allocator. On other systems the crate is an empty stub, so the workspace
+# still resolves and checks there.
+[target.'cfg(target_os = "linux")'.dependencies]
+freeseries = { path = "../.." }
+# pipewire-rs has no pw_filter wrapper, so filters go through pipewire-sys; pinned because that FFI is
+# unsafe and checked against exactly this version.
+pipewire = "=0.10.1"
+pipewire-sys = "=0.10.1"
+libspa = "=0.10.1"
+libspa-sys = "=0.10.1"
+# libdbus on the PipeWire main loop (tray, notifications, portal, systemd).
+dbus = { version = "=0.9.12", default-features = false }
+dbus-crossroads = "=0.5.3"
+# ext-idle-notify-v1 for the headset screen; the pure-Rust backend (no "system" feature).
+wayland-client = "=0.31.15"
+wayland-protocols = { version = "=0.32.13", features = ["client", "staging"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: the default parser can read a number 1 ulp off, and settings.json would then drift on
+# every save (pre-work policy-eq-plan, policy-settings-tray). raw_value (no extra crate): handlers can
+# borrow `args` as `&RawValue` and `state_get` can hand stored JSON back unparsed (pre-work ipc-protocol).
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+log = "0.4"
+
+[features]
+# Test builds only: a counting allocator that panics when the PipeWire data thread allocates (§17.4).
+rt-alloc-guard = []

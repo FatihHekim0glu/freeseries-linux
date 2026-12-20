@@ -1,0 +1,2069 @@
+[
+  {
+    "id": 19,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "audio.position": "[ FL FR ]",
+        "factory.id": 15,
+        "factory.name": "support.null-audio-sink",
+        "media.class": "Audio/Sink",
+        "node.description": "Test Speakers",
+        "node.name": "test.speakers",
+        "object.serial": 19,
+        "priority.driver": 9000,
+        "priority.session": 9000
+      }
+    }
+  },
+  {
+    "id": 20,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 1,
+      "n-output-ports": 1,
+      "state": "suspended",
+      "props": {
+        "audio.position": "[ MONO ]",
+        "factory.id": 15,
+        "factory.name": "support.null-audio-sink",
+        "media.class": "Audio/Source/Virtual",
+        "node.description": "Test Microphone",
+        "node.name": "test.mic",
+        "object.serial": 20,
+        "priority.driver": 9000,
+        "priority.session": 9000
+      }
+    }
+  },
+  {
+    "id": 21,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x"
+    ],
+    "props": {
+      "metadata.name": "settings"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "clock.rate",
+        "type": "",
+        "value": 48000
+      },
+      {
+        "subject": 0,
+        "key": "clock.allowed-rates",
+        "type": "",
+        "value": "[ 48000 ]"
+      },
+      {
+        "subject": 0,
+        "key": "clock.quantum",
+        "type": "",
+        "value": 1024
+      },
+      {
+        "subject": 0,
+        "key": "clock.min-quantum",
+        "type": "",
+        "value": 32
+      },
+      {
+        "subject": 0,
+        "key": "clock.max-quantum",
+        "type": "",
+        "value": 8192
+      },
+      {
+        "subject": 0,
+        "key": "clock.force-quantum",
+        "type": "",
+        "value": 0
+      },
+      {
+        "subject": 0,
+        "key": "clock.force-rate",
+        "type": "",
+        "value": 0
+      }
+    ]
+  },
+  {
+    "id": 27,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x"
+    ],
+    "props": {
+      "metadata.name": "default"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "default.audio.sink",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "test.headphones"
+        }
+      },
+      {
+        "subject": 0,
+        "key": "default.audio.source",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "test.mic"
+        }
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 19,
+        "object.path": "test.speakers:playback_0",
+        "object.serial": 31,
+        "port.alias": "Test Speakers:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 31,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 19,
+        "object.path": "test.speakers:playback_1",
+        "object.serial": 32,
+        "port.alias": "Test Speakers:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 32,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 19,
+        "object.path": "test.speakers:monitor_0",
+        "object.serial": 33,
+        "port.alias": "Test Speakers:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 33,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 19,
+        "object.path": "test.speakers:monitor_1",
+        "object.serial": 34,
+        "port.alias": "Test Speakers:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 34,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "MONO",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 20,
+        "object.path": "test.mic:input_0",
+        "object.serial": 35,
+        "port.alias": "Test Microphone:input_MONO",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "input_MONO"
+      }
+    }
+  },
+  {
+    "id": 35,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "MONO",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 20,
+        "object.path": "test.mic:capture_0",
+        "object.serial": 36,
+        "port.alias": "Test Microphone:capture_MONO",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "capture_MONO"
+      }
+    }
+  },
+  {
+    "id": 36,
+    "type": "PipeWire:Interface:Client",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "props": {
+        "application.name": "pw-cli",
+        "module.id": 1,
+        "object.serial": 38,
+        "pipewire.protocol": "protocol-native",
+        "pipewire.sec.gid": 1000,
+        "pipewire.sec.pid": 10036,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 37,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "running",
+      "props": {
+        "audio.position": "[FL FR]",
+        "client.id": 36,
+        "factory.id": 15,
+        "factory.name": "support.null-audio-sink",
+        "media.class": "Audio/Sink",
+        "node.description": "Arctis Nova Pro Wireless",
+        "node.name": "test.headphones",
+        "object.serial": 39,
+        "priority.driver": 10000,
+        "priority.session": 10000
+      }
+    }
+  },
+  {
+    "id": 39,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 37,
+        "object.path": "test.headphones:playback_0",
+        "object.serial": 41,
+        "port.alias": "Arctis Nova Pro Wireless:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 40,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 37,
+        "object.path": "test.headphones:playback_1",
+        "object.serial": 42,
+        "port.alias": "Arctis Nova Pro Wireless:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 41,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 37,
+        "object.path": "test.headphones:monitor_0",
+        "object.serial": 43,
+        "port.alias": "Arctis Nova Pro Wireless:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 42,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 37,
+        "object.path": "test.headphones:monitor_1",
+        "object.serial": 44,
+        "port.alias": "Arctis Nova Pro Wireless:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 38,
+    "type": "PipeWire:Interface:Client",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "props": {
+        "application.name": "freeseriesd-proto",
+        "module.id": 1,
+        "object.serial": 46,
+        "pipewire.protocol": "protocol-native",
+        "pipewire.sec.gid": 1000,
+        "pipewire.sec.pid": 10038,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 43,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "running",
+      "props": {
+        "audio.position": "[ FL FR ]",
+        "client.id": 38,
+        "factory.id": 15,
+        "factory.name": "support.null-audio-sink",
+        "freeseries.role": "main",
+        "media.class": "Audio/Sink",
+        "node.description": "FreeSeries",
+        "node.name": "freeseries.main",
+        "node.nick": "FreeSeries",
+        "node.virtual": true,
+        "object.serial": 47,
+        "priority.driver": 0,
+        "priority.session": 0
+      }
+    }
+  },
+  {
+    "id": 44,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "running",
+      "props": {
+        "audio.position": "[ FL FR ]",
+        "client.id": 38,
+        "factory.id": 15,
+        "factory.name": "support.null-audio-sink",
+        "freeseries.role": "media",
+        "media.class": "Audio/Sink",
+        "node.description": "FreeSeries Media",
+        "node.name": "freeseries.media",
+        "node.nick": "FreeSeries Media",
+        "node.virtual": true,
+        "object.serial": 48,
+        "priority.driver": 0,
+        "priority.session": 0
+      }
+    }
+  },
+  {
+    "id": 45,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "running",
+      "props": {
+        "audio.position": "[ FL FR ]",
+        "client.id": 38,
+        "factory.id": 15,
+        "factory.name": "support.null-audio-sink",
+        "freeseries.role": "chat",
+        "media.class": "Audio/Sink",
+        "node.description": "FreeSeries Chat",
+        "node.name": "freeseries.chat",
+        "node.nick": "FreeSeries Chat",
+        "node.virtual": true,
+        "object.serial": 49,
+        "priority.driver": 0,
+        "priority.session": 0
+      }
+    }
+  },
+  {
+    "id": 46,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 1,
+      "n-output-ports": 1,
+      "state": "suspended",
+      "props": {
+        "audio.position": "[ MONO ]",
+        "client.id": 38,
+        "factory.id": 15,
+        "factory.name": "support.null-audio-sink",
+        "freeseries.role": "mic",
+        "media.class": "Audio/Source/Virtual",
+        "node.description": "FreeSeries Mic",
+        "node.name": "freeseries.mic",
+        "node.nick": "FreeSeries Mic",
+        "node.virtual": true,
+        "object.serial": 50,
+        "priority.driver": 0,
+        "priority.session": 0
+      }
+    }
+  },
+  {
+    "id": 47,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 4294967295,
+      "max-output-ports": 4294967295,
+      "n-input-ports": 6,
+      "n-output-ports": 2,
+      "state": "running",
+      "props": {
+        "client.id": 38,
+        "freeseries.role": "engine",
+        "media.category": "Filter",
+        "media.role": "DSP",
+        "media.type": "Audio",
+        "node.description": "freeseries.engine",
+        "node.name": "freeseries.engine",
+        "node.passive": false,
+        "object.serial": 51
+      }
+    }
+  },
+  {
+    "id": 48,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:input_0",
+        "object.serial": 52,
+        "port.alias": "freeseries.engine:main_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "main_FL"
+      }
+    }
+  },
+  {
+    "id": 49,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:input_1",
+        "object.serial": 53,
+        "port.alias": "freeseries.engine:main_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "main_FR"
+      }
+    }
+  },
+  {
+    "id": 50,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:input_2",
+        "object.serial": 54,
+        "port.alias": "freeseries.engine:media_FL",
+        "port.direction": "in",
+        "port.id": 2,
+        "port.name": "media_FL"
+      }
+    }
+  },
+  {
+    "id": 51,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:input_3",
+        "object.serial": 55,
+        "port.alias": "freeseries.engine:media_FR",
+        "port.direction": "in",
+        "port.id": 3,
+        "port.name": "media_FR"
+      }
+    }
+  },
+  {
+    "id": 52,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:input_4",
+        "object.serial": 56,
+        "port.alias": "freeseries.engine:chat_FL",
+        "port.direction": "in",
+        "port.id": 4,
+        "port.name": "chat_FL"
+      }
+    }
+  },
+  {
+    "id": 53,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:input_5",
+        "object.serial": 57,
+        "port.alias": "freeseries.engine:chat_FR",
+        "port.direction": "in",
+        "port.id": 5,
+        "port.name": "chat_FR"
+      }
+    }
+  },
+  {
+    "id": 54,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:output_0",
+        "object.serial": 58,
+        "port.alias": "freeseries.engine:out_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.name": "out_FL"
+      }
+    }
+  },
+  {
+    "id": 55,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 47,
+        "object.path": "freeseries.engine:output_1",
+        "object.serial": 59,
+        "port.alias": "freeseries.engine:out_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.name": "out_FR"
+      }
+    }
+  },
+  {
+    "id": 56,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 4294967295,
+      "max-output-ports": 4294967295,
+      "n-input-ports": 1,
+      "n-output-ports": 1,
+      "state": "suspended",
+      "props": {
+        "client.id": 38,
+        "freeseries.role": "voice",
+        "media.category": "Filter",
+        "media.role": "DSP",
+        "media.type": "Audio",
+        "node.description": "freeseries.voice",
+        "node.name": "freeseries.voice",
+        "node.passive": true,
+        "object.serial": 60
+      }
+    }
+  },
+  {
+    "id": 57,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "MONO",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 56,
+        "object.path": "freeseries.voice:input_0",
+        "object.serial": 61,
+        "port.alias": "freeseries.voice:in_MONO",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "in_MONO"
+      }
+    }
+  },
+  {
+    "id": 58,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "MONO",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 56,
+        "object.path": "freeseries.voice:output_0",
+        "object.serial": 62,
+        "port.alias": "freeseries.voice:out_MONO",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.name": "out_MONO"
+      }
+    }
+  },
+  {
+    "id": 59,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 47,
+      "output-port-id": 54,
+      "input-node-id": 37,
+      "input-port-id": 39,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 37,
+        "link.input.port": 39,
+        "link.output.node": 47,
+        "link.output.port": 54,
+        "object.serial": 63
+      }
+    }
+  },
+  {
+    "id": 60,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 47,
+      "output-port-id": 55,
+      "input-node-id": 37,
+      "input-port-id": 40,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 37,
+        "link.input.port": 40,
+        "link.output.node": 47,
+        "link.output.port": 55,
+        "object.serial": 64
+      }
+    }
+  },
+  {
+    "id": 61,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 20,
+      "output-port-id": 35,
+      "input-node-id": 56,
+      "input-port-id": 57,
+      "state": "paused",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 56,
+        "link.input.port": 57,
+        "link.output.node": 20,
+        "link.output.port": 35,
+        "link.passive": true,
+        "object.serial": 65
+      }
+    }
+  },
+  {
+    "id": 63,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 43,
+        "object.path": "freeseries.main:playback_0",
+        "object.serial": 67,
+        "port.alias": "FreeSeries:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 64,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 43,
+        "object.path": "freeseries.main:playback_1",
+        "object.serial": 68,
+        "port.alias": "FreeSeries:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 65,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 43,
+        "object.path": "freeseries.main:monitor_0",
+        "object.serial": 69,
+        "port.alias": "FreeSeries:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 66,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 43,
+        "object.path": "freeseries.main:monitor_1",
+        "object.serial": 70,
+        "port.alias": "FreeSeries:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 62,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 43,
+      "output-port-id": 65,
+      "input-node-id": 47,
+      "input-port-id": 48,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 47,
+        "link.input.port": 48,
+        "link.output.node": 43,
+        "link.output.port": 65,
+        "object.serial": 71
+      }
+    }
+  },
+  {
+    "id": 67,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 43,
+      "output-port-id": 66,
+      "input-node-id": 47,
+      "input-port-id": 49,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 47,
+        "link.input.port": 49,
+        "link.output.node": 43,
+        "link.output.port": 66,
+        "object.serial": 72
+      }
+    }
+  },
+  {
+    "id": 68,
+    "type": "PipeWire:Interface:Client",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "props": {
+        "application.name": "pipewire",
+        "module.id": 1,
+        "object.serial": 73,
+        "pipewire.protocol": "protocol-native",
+        "pipewire.sec.gid": 1000,
+        "pipewire.sec.pid": 10068,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 69,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 129,
+      "max-output-ports": 0,
+      "n-input-ports": 8,
+      "n-output-ports": 8,
+      "state": "running",
+      "props": {
+        "audio.channels": 8,
+        "audio.position": "[ FL FR FC LFE RL RR SL SR ]",
+        "client.id": 68,
+        "factory.id": 6,
+        "media.class": "Audio/Sink",
+        "node.description": "Virtual Surround Sink",
+        "node.group": "filter-chain-1984283-7",
+        "node.link-group": "filter-chain-1984283-7",
+        "node.name": "effect_input.virtual-surround-7.1-test",
+        "node.virtual": true,
+        "object.serial": 74,
+        "stream.is-live": true
+      }
+    }
+  },
+  {
+    "id": 70,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x",
+      "m"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 129,
+      "n-input-ports": 0,
+      "n-output-ports": 2,
+      "state": "running",
+      "props": {
+        "audio.channels": 2,
+        "audio.position": "[ FL FR ]",
+        "client.id": 68,
+        "factory.id": 6,
+        "media.class": "Stream/Output/Audio",
+        "node.description": "Virtual Surround Sink",
+        "node.group": "filter-chain-1984283-7",
+        "node.link-group": "filter-chain-1984283-7",
+        "node.name": "effect_output.virtual-surround-7.1-test",
+        "node.passive": true,
+        "node.virtual": true,
+        "object.serial": 75,
+        "stream.is-live": true
+      }
+    }
+  },
+  {
+    "id": 71,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 44,
+        "object.path": "freeseries.media:playback_0",
+        "object.serial": 76,
+        "port.alias": "FreeSeries Media:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 72,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 44,
+        "object.path": "freeseries.media:playback_1",
+        "object.serial": 77,
+        "port.alias": "FreeSeries Media:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 73,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 44,
+        "object.path": "freeseries.media:monitor_0",
+        "object.serial": 78,
+        "port.alias": "FreeSeries Media:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 74,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 44,
+        "object.path": "freeseries.media:monitor_1",
+        "object.serial": 79,
+        "port.alias": "FreeSeries Media:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 75,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 44,
+      "output-port-id": 73,
+      "input-node-id": 47,
+      "input-port-id": 50,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 47,
+        "link.input.port": 50,
+        "link.output.node": 44,
+        "link.output.port": 73,
+        "object.serial": 80
+      }
+    }
+  },
+  {
+    "id": 76,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 44,
+      "output-port-id": 74,
+      "input-node-id": 47,
+      "input-port-id": 51,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 47,
+        "link.input.port": 51,
+        "link.output.node": 44,
+        "link.output.port": 74,
+        "object.serial": 81
+      }
+    }
+  },
+  {
+    "id": 77,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 45,
+        "object.path": "freeseries.chat:playback_0",
+        "object.serial": 82,
+        "port.alias": "FreeSeries Chat:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 78,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 45,
+        "object.path": "freeseries.chat:playback_1",
+        "object.serial": 83,
+        "port.alias": "FreeSeries Chat:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 79,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 45,
+        "object.path": "freeseries.chat:monitor_0",
+        "object.serial": 84,
+        "port.alias": "FreeSeries Chat:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 80,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 45,
+        "object.path": "freeseries.chat:monitor_1",
+        "object.serial": 85,
+        "port.alias": "FreeSeries Chat:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 81,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 45,
+      "output-port-id": 79,
+      "input-node-id": 47,
+      "input-port-id": 52,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 47,
+        "link.input.port": 52,
+        "link.output.node": 45,
+        "link.output.port": 79,
+        "object.serial": 86
+      }
+    }
+  },
+  {
+    "id": 82,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 45,
+      "output-port-id": 80,
+      "input-node-id": 47,
+      "input-port-id": 53,
+      "state": "active",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 47,
+        "link.input.port": 53,
+        "link.output.node": 45,
+        "link.output.port": 80,
+        "object.serial": 87
+      }
+    }
+  },
+  {
+    "id": 83,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "MONO",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 46,
+        "object.path": "freeseries.mic:input_0",
+        "object.serial": 88,
+        "port.alias": "FreeSeries Mic:input_MONO",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "input_MONO"
+      }
+    }
+  },
+  {
+    "id": 84,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "MONO",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 46,
+        "object.path": "freeseries.mic:capture_0",
+        "object.serial": 89,
+        "port.alias": "FreeSeries Mic:capture_MONO",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "capture_MONO"
+      }
+    }
+  },
+  {
+    "id": 85,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 56,
+      "output-port-id": 58,
+      "input-node-id": 46,
+      "input-port-id": 83,
+      "state": "paused",
+      "props": {
+        "client.id": 38,
+        "factory.id": 17,
+        "link.input.node": 46,
+        "link.input.port": 83,
+        "link.output.node": 56,
+        "link.output.port": 58,
+        "link.passive": true,
+        "object.serial": 90
+      }
+    }
+  },
+  {
+    "id": 86,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_0",
+        "object.serial": 91,
+        "port.alias": "Virtual Surround Sink:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 87,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_1",
+        "object.serial": 92,
+        "port.alias": "Virtual Surround Sink:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 88,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FC",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_2",
+        "object.serial": 93,
+        "port.alias": "Virtual Surround Sink:playback_FC",
+        "port.direction": "in",
+        "port.id": 2,
+        "port.name": "playback_FC"
+      }
+    }
+  },
+  {
+    "id": 89,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "LFE",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_3",
+        "object.serial": 94,
+        "port.alias": "Virtual Surround Sink:playback_LFE",
+        "port.direction": "in",
+        "port.id": 3,
+        "port.name": "playback_LFE"
+      }
+    }
+  },
+  {
+    "id": 90,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "RL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_4",
+        "object.serial": 95,
+        "port.alias": "Virtual Surround Sink:playback_RL",
+        "port.direction": "in",
+        "port.id": 4,
+        "port.name": "playback_RL"
+      }
+    }
+  },
+  {
+    "id": 91,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "RR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_5",
+        "object.serial": 96,
+        "port.alias": "Virtual Surround Sink:playback_RR",
+        "port.direction": "in",
+        "port.id": 5,
+        "port.name": "playback_RR"
+      }
+    }
+  },
+  {
+    "id": 92,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "SL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_6",
+        "object.serial": 97,
+        "port.alias": "Virtual Surround Sink:playback_SL",
+        "port.direction": "in",
+        "port.id": 6,
+        "port.name": "playback_SL"
+      }
+    }
+  },
+  {
+    "id": 93,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "SR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:playback_7",
+        "object.serial": 98,
+        "port.alias": "Virtual Surround Sink:playback_SR",
+        "port.direction": "in",
+        "port.id": 7,
+        "port.name": "playback_SR"
+      }
+    }
+  },
+  {
+    "id": 94,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_0",
+        "object.serial": 99,
+        "port.alias": "Virtual Surround Sink:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 95,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_1",
+        "object.serial": 100,
+        "port.alias": "Virtual Surround Sink:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  },
+  {
+    "id": 96,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FC",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_2",
+        "object.serial": 101,
+        "port.alias": "Virtual Surround Sink:monitor_FC",
+        "port.direction": "out",
+        "port.id": 2,
+        "port.monitor": true,
+        "port.name": "monitor_FC"
+      }
+    }
+  },
+  {
+    "id": 97,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "LFE",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_3",
+        "object.serial": 102,
+        "port.alias": "Virtual Surround Sink:monitor_LFE",
+        "port.direction": "out",
+        "port.id": 3,
+        "port.monitor": true,
+        "port.name": "monitor_LFE"
+      }
+    }
+  },
+  {
+    "id": 98,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "RL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_4",
+        "object.serial": 103,
+        "port.alias": "Virtual Surround Sink:monitor_RL",
+        "port.direction": "out",
+        "port.id": 4,
+        "port.monitor": true,
+        "port.name": "monitor_RL"
+      }
+    }
+  },
+  {
+    "id": 99,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "RR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_5",
+        "object.serial": 104,
+        "port.alias": "Virtual Surround Sink:monitor_RR",
+        "port.direction": "out",
+        "port.id": 5,
+        "port.monitor": true,
+        "port.name": "monitor_RR"
+      }
+    }
+  },
+  {
+    "id": 100,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "SL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_6",
+        "object.serial": 105,
+        "port.alias": "Virtual Surround Sink:monitor_SL",
+        "port.direction": "out",
+        "port.id": 6,
+        "port.monitor": true,
+        "port.name": "monitor_SL"
+      }
+    }
+  },
+  {
+    "id": 101,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "SR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 69,
+        "object.path": "effect_input.virtual-surround-7.1-test:monitor_7",
+        "object.serial": 106,
+        "port.alias": "Virtual Surround Sink:monitor_SR",
+        "port.direction": "out",
+        "port.id": 7,
+        "port.monitor": true,
+        "port.name": "monitor_SR"
+      }
+    }
+  },
+  {
+    "id": 102,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 70,
+        "object.path": "effect_output.virtual-surround-7.1-test:output_0",
+        "object.serial": 107,
+        "port.alias": "Virtual Surround Sink:output_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.name": "output_FL"
+      }
+    }
+  },
+  {
+    "id": 103,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x",
+      "m"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 70,
+        "object.path": "effect_output.virtual-surround-7.1-test:output_1",
+        "object.serial": 108,
+        "port.alias": "Virtual Surround Sink:output_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.name": "output_FR"
+      }
+    }
+  },
+  {
+    "id": 105,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 70,
+      "output-port-id": 102,
+      "input-node-id": 43,
+      "input-port-id": 63,
+      "state": "active",
+      "props": {
+        "factory.id": 17,
+        "link.input.node": 43,
+        "link.input.port": 63,
+        "link.output.node": 70,
+        "link.output.port": 102,
+        "link.passive": true,
+        "object.serial": 112
+      }
+    }
+  },
+  {
+    "id": 106,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "output-node-id": 70,
+      "output-port-id": 103,
+      "input-node-id": 43,
+      "input-port-id": 64,
+      "state": "active",
+      "props": {
+        "factory.id": 17,
+        "link.input.node": 43,
+        "link.input.port": 64,
+        "link.output.node": 70,
+        "link.output.port": 103,
+        "link.passive": true,
+        "object.serial": 114
+      }
+    }
+  }
+]

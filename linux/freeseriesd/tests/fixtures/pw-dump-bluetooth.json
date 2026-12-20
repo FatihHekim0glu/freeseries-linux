@@ -1,0 +1,243 @@
+[
+  {
+    "id": 31,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x"
+    ],
+    "props": {
+      "metadata.name": "settings"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "clock.rate",
+        "type": "",
+        "value": 44100
+      },
+      {
+        "subject": 0,
+        "key": "clock.allowed-rates",
+        "type": "",
+        "value": "[ 44100 48000 ]"
+      },
+      {
+        "subject": 0,
+        "key": "clock.force-rate",
+        "type": "",
+        "value": 0
+      }
+    ]
+  },
+  {
+    "id": 54,
+    "type": "PipeWire:Interface:Client",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "props": {
+        "application.name": "WirePlumber [client]",
+        "module.id": 2,
+        "object.serial": 54,
+        "pipewire.protocol": "protocol-native",
+        "pipewire.sec.gid": 1000,
+        "pipewire.sec.pid": 10054,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 47,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "permissions": [
+      "r",
+      "w",
+      "x"
+    ],
+    "props": {
+      "metadata.name": "default"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "default.audio.sink",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "bluez_output.XX_XX_XX_XX_XX_XX.1"
+        }
+      },
+      {
+        "subject": 0,
+        "key": "default.configured.audio.sink",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "bluez_output.XX_XX_XX_XX_XX_XX.1"
+        }
+      }
+    ]
+  },
+  {
+    "id": 84,
+    "type": "PipeWire:Interface:Device",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "props": {
+        "api.bluez5.address": "XX:XX:XX:XX:XX:XX",
+        "client.id": 54,
+        "device.api": "bluez5",
+        "device.bus": "bluetooth",
+        "device.description": "Arctis Nova Pro Wireless",
+        "device.form-factor": "headset",
+        "device.icon-name": "audio-headset-bluetooth",
+        "device.name": "bluez_card.XX_XX_XX_XX_XX_XX",
+        "device.nick": "Arctis Nova Pro Wireless",
+        "device.product.id": "0x12e0",
+        "device.string": "XX:XX:XX:XX:XX:XX",
+        "device.vendor.id": "bluetooth:1038",
+        "factory.id": 15,
+        "media.class": "Audio/Device",
+        "object.path": "bluez5:XX:XX:XX:XX:XX:XX",
+        "object.serial": 1205
+      }
+    }
+  },
+  {
+    "id": 91,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "max-input-ports": 0,
+      "max-output-ports": 0,
+      "n-input-ports": 2,
+      "n-output-ports": 2,
+      "state": "suspended",
+      "props": {
+        "api.bluez5.address": "XX:XX:XX:XX:XX:XX",
+        "api.bluez5.codec": "aac",
+        "api.bluez5.profile": "a2dp-sink",
+        "client.id": 54,
+        "device.api": "bluez5",
+        "device.id": 84,
+        "factory.id": 11,
+        "factory.name": "api.bluez5.a2dp.sink",
+        "media.class": "Audio/Sink",
+        "node.description": "Arctis Nova Pro Wireless",
+        "node.name": "bluez_output.XX_XX_XX_XX_XX_XX.1",
+        "node.nick": "Arctis Nova Pro Wireless",
+        "object.path": "bluez5:XX:XX:XX:XX:XX:XX:a2dp-sink",
+        "object.serial": 1207,
+        "priority.driver": 1010,
+        "priority.session": 1010
+      }
+    }
+  },
+  {
+    "id": 92,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 91,
+        "object.path": "bluez5:XX:XX:XX:XX:XX:XX:a2dp-sink:playback_0",
+        "object.serial": 1208,
+        "port.alias": "Arctis Nova Pro Wireless:playback_FL",
+        "port.direction": "in",
+        "port.id": 0,
+        "port.name": "playback_FL"
+      }
+    }
+  },
+  {
+    "id": 93,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "direction": "input",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 91,
+        "object.path": "bluez5:XX:XX:XX:XX:XX:XX:a2dp-sink:playback_1",
+        "object.serial": 1209,
+        "port.alias": "Arctis Nova Pro Wireless:playback_FR",
+        "port.direction": "in",
+        "port.id": 1,
+        "port.name": "playback_FR"
+      }
+    }
+  },
+  {
+    "id": 94,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FL",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 91,
+        "object.path": "bluez5:XX:XX:XX:XX:XX:XX:a2dp-sink:monitor_0",
+        "object.serial": 1210,
+        "port.alias": "Arctis Nova Pro Wireless:monitor_FL",
+        "port.direction": "out",
+        "port.id": 0,
+        "port.monitor": true,
+        "port.name": "monitor_FL"
+      }
+    }
+  },
+  {
+    "id": 95,
+    "type": "PipeWire:Interface:Port",
+    "version": 3,
+    "permissions": [
+      "r",
+      "x"
+    ],
+    "info": {
+      "direction": "output",
+      "props": {
+        "audio.channel": "FR",
+        "format.dsp": "32 bit float mono audio",
+        "node.id": 91,
+        "object.path": "bluez5:XX:XX:XX:XX:XX:XX:a2dp-sink:monitor_1",
+        "object.serial": 1211,
+        "port.alias": "Arctis Nova Pro Wireless:monitor_FR",
+        "port.direction": "out",
+        "port.id": 1,
+        "port.monitor": true,
+        "port.name": "monitor_FR"
+      }
+    }
+  }
+]
