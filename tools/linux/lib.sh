@@ -44,7 +44,8 @@ fs_target_up() {
   env -u FREESERIES_INSTANCE -u JOURNAL_STREAM "$FS_DAEMON" run >"$SANDBOX_DIR/freeseriesd.log" 2>&1 </dev/null & FS_DPID=$!
   local i; for i in $(seq 100); do fs_ctl snapshot >/dev/null 2>&1 && break; sleep 0.1; done
   fs_ctl snapshot >/dev/null 2>&1 || { echo "the daemon did not answer" >&2; tail -5 "$SANDBOX_DIR/freeseriesd.log" >&2; exit 2; }
-  fs_ctl install_device >/dev/null; fs_ctl add_channel_device >/dev/null; fs_ctl add_channel_device >/dev/null
+  # a second daemon in the same sandbox finds the nodes of the first one in its settings: "already exist" is fine
+  fs_ctl install_device >/dev/null || true; fs_ctl add_channel_device >/dev/null || true; fs_ctl add_channel_device >/dev/null || true
   fs_set_plan "${outs[@]}"
   for i in $(seq 100); do [ "$(fs_ctl snapshot | jq -r .status.state)" = running ] && break; sleep 0.1; done
   [ "$(fs_ctl snapshot | jq -r .status.state)" = running ] || { echo "the engine did not reach running" >&2; exit 2; }
@@ -59,10 +60,11 @@ fs_set_plan() {
 }
 FS_PRESET=$(jq -nc '{preampDb:-3.0, bands:[range(10)|{kind:(["peak","lowShelf","highShelf"][.%3]), fc:(60.0*pow(1.6;.)), gainDb:(if .%2==0 then 2.0 else -2.0 end), q:0.9}]}')
 fs_target_down() {
-  [ "${OWN:-}" = standin ] && "$FS_LIN/standin.sh" stop
+  if [ "${OWN:-}" = standin ]; then "$FS_LIN/standin.sh" stop || true; fi
   if [ "${OWN:-}" = daemon ] && [ -n "${FS_DPID:-}" ]; then
-    kill -TERM "$FS_DPID" 2>/dev/null; for _ in $(seq 40); do kill -0 "$FS_DPID" 2>/dev/null || break; sleep 0.1; done
-    kill -KILL "$FS_DPID" 2>/dev/null; wait "$FS_DPID" 2>/dev/null; FS_DPID=""
+    # every command may fail (the daemon is usually gone after SIGTERM) and `set -e` of the caller must not turn that into its exit status
+    kill -TERM "$FS_DPID" 2>/dev/null || true; for _ in $(seq 40); do kill -0 "$FS_DPID" 2>/dev/null || break; sleep 0.1; done
+    kill -KILL "$FS_DPID" 2>/dev/null || true; wait "$FS_DPID" 2>/dev/null || true; FS_DPID=""
   fi
   return 0
 }
