@@ -2,7 +2,7 @@
 # tools/linux/budget-assert.sh: fails when a process exceeds the section 13 limits of docs/linux-port.md.
 # A policy layer over tools/budget.sh (which measures and only knows KEY=MAX), so the numbers live in ONE place.
 #
-#   budget-assert.sh state <S0|S1|S2> <pid> [--secs 30] [--quantum 1024] [--agent] [--oled] [--headset] [--silence] [--allow-missing]
+#   budget-assert.sh state <S0|S1|S2> <pid> [--secs 30] [--quantum 1024] [--agent] [--oled] [--headset] [--silence] [--allow-missing] [--median N]
 #                    [--main-comm freeseriesd] [--engine-comm engine] [--headset-comm headset] [--budget PATH]
 #       RSS / PSS / Private_Dirty / threads of the daemon in that state, plus wakeups per thread and CPU over --secs:
 #         S0: main <= 1 per 10 s, engine 0, headset 0, CPU <= 0.1 %   S1: engine 1 per 30 s, main as S0, data-loop.0 at quantum
@@ -11,6 +11,8 @@
 #         which are stable to about 20 kB from run to run, where PSS moves by 400 kB with the libraries other
 #         processes share. The S1/S2 numbers are the measured dist build plus about 15 %; S0 (940 kB) is tight, about 3 % above the measured
 #         900-920 kB, on purpose so the untrimmed base (960 kB) fails. A different libpipewire/glibc may need it raised.
+#         --median N measures N windows of --secs and judges that tight Private_Dirty limit on their median (S0 runs 3 x 10 s);
+#         every other row must hold in every window.
 #         S2: S1 limits for threads/wakeups, RSS 15.5 MB, Private_Dirty 5 MB; section 13 gives S2 no PSS and no CPU figure,
 #         so those two are printed, not asserted. CPU = sum of /proc/<pid>/task/*/schedstat run time over the window.
 #       The named threads (main, engine, headset, and data-loop.0 outside S0) must exist, else their wakeup limit would pass
@@ -48,7 +50,7 @@ case $cmd in
     while [ $# -gt 0 ]; do case $1 in
       --secs) secs=$2; shift 2;; --quantum) quantum=$2; shift 2;; --agent) agent=1; shift;; --oled) oled=1; shift;; --headset) headset=1; shift;;
       --main-comm) mc=$2; shift 2;; --engine-comm) ec=$2; shift 2;; --headset-comm) hc=$2; shift 2;; --budget) budget=$2; shift 2;;
-      --silence) silence=1; shift;; --allow-missing) allow_missing=1; shift;; *) usage;; esac; done
+      --silence) silence=1; shift;; --median) median=$2; shift 2;; --allow-missing) allow_missing=1; shift;; *) usage;; esac; done
     [ -d /proc/$pid ] || { echo "no such pid $pid" >&2; exit 2; }
     case $st in # cpu limit in thousandths of a percent of one core ("" = not in section 13)
       S0) rss=12288; pss=5120; pd=3072; thr=4; cpu=100; tpd=940; tsh=64 ;;
@@ -66,16 +68,33 @@ case $cmd in
     # S2 runs the mic voice in a second graph (its driver is the microphone's, the engine's is the output's): one
     # data-loop wakeup per quantum for each. Measured by WP26: 94/s at quantum 1024 in S2, 47/s in S1.
     graphs=1; [ "$st" = S2 ] && graphs=2
-    chk=(rss_kb=$rss ${pss:+pss_kb=$pss} private_dirty_kb=$pd private_dirty_kb=$tpd pss_shmem_kb=$tsh threads=$thr "wakeups.$mc=$(ceil_div "$secs" 10)")
+    # --median N: the tight Private_Dirty limit (the trim gate) is judged on the median of N windows, not on each
+    # one (a run now and then reads a few hundred kB high right after a start or a rebuild, host paging); every
+    # other row, and the loose section 13 Private_Dirty limit, must hold in every window.
+    median=${median:-1}; [[ $median =~ ^[1-9][0-9]*$ ]] || { echo "bad --median '$median'" >&2; exit 2; }
+    tight=private_dirty_kb=$tpd; [ "$median" -gt 1 ] && tight=""
+    chk=(rss_kb=$rss ${pss:+pss_kb=$pss} private_dirty_kb=$pd ${tight:+$tight} pss_shmem_kb=$tsh threads=$thr "wakeups.$mc=$(ceil_div "$secs" 10)")
     if [ $st = S0 ]; then chk+=("wakeups.$ec=0"); else chk+=("wakeups.$ec=$(ceil_div "$secs" 30)" "wakeups.data-loop.0=$(( (48000 * secs / quantum) * graphs * 11 / 10 + 2 ))"); fi
     if [ $headset = 1 ]; then chk+=("wakeups.$hc=$(( secs * 11 / 20 + 1 ))"); else chk+=("wakeups.$hc=0"); fi # 0.5/s + 10 % + 1
     echo "== budget $st for pid $pid ($(tr -d '\n' < /proc/$pid/comm)), window ${secs}s, quantum $quantum, limits: ${chk[*]}${cpu:+ cpu_pct=$((cpu/1000)).$(printf %03d $((cpu%1000)))}"
     cpu_ns() { local s=0 a t; for t in /proc/$1/task/*/schedstat; do read -r a _ < "$t" 2>/dev/null && s=$((s + a)); done; echo $s; }
-    c0=$(cpu_ns "$pid"); w0=$(date +%s%N)
-    out=$("$budget" "$pid" "$secs" --check "${chk[@]}") && brc=0 || brc=$?
+    c0=$(cpu_ns "$pid"); w0=$(date +%s%N); pds=(); allout=""; brc=0
+    for w in $(seq "$median"); do
+      out=$("$budget" "$pid" "$secs" --check "${chk[@]}") && r=0 || r=$?
+      [ "$r" -le "$brc" ] || brc=$r
+      [ "$r" -le 1 ] || { grep -v '^BUDGET' <<<"$out" || true; exit "$r"; }
+      pds+=("$(sed -n 's/^BUDGET private_dirty_kb=//p' <<<"$out")")
+      [ "$median" -eq 1 ] || echo "window $w of $median: Private_Dirty ${pds[-1]} kB"
+      grep -v '^BUDGET' <<<"$out" || true
+      allout+="$out"$'\n'
+    done
     c1=$(cpu_ns "$pid"); w1=$(date +%s%N)
-    grep -v '^BUDGET' <<<"$out" || true
-    [ "$brc" -le 1 ] || exit "$brc"
+    out=$allout
+    if [ "$median" -gt 1 ]; then
+      mid=$(printf '%s\n' "${pds[@]}" | sort -n | sed -n "$(( (median + 1) / 2 ))p")
+      if [ "$mid" -gt "$tpd" ]; then echo "FAIL private_dirty_kb median of $median = $mid > $tpd (${pds[*]})"; brc=1
+      else echo "ok   private_dirty_kb median of $median = $mid <= $tpd (${pds[*]})"; fi
+    fi
     need=("$mc" "$ec" "$hc"); [ "$st" = S0 ] || need+=(data-loop.0)
     for t in "${need[@]}"; do grep -qF "BUDGET wakeups.$t." <<<"$out" && continue
       if [ "${allow_missing:-0}" = 1 ]; then echo "warn thread '$t' not found: its wakeup limit was not tested"
