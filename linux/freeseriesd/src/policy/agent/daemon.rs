@@ -27,7 +27,8 @@ use crate::{headset_host, ui_launch};
 /// App.tsx: the analyser runs for 1.5 s after the last tool that looked at it, unless a page keeps it on.
 const ANALYSER_LINGER: Duration = Duration::from_millis(1500);
 
-/// A measurement the correction tool asked AutoEq for (one at a time; a new name replaces it).
+/// A measurement the correction tool asked AutoEq for (one per name, so parallel calls for different
+/// headphones do not replace each other).
 struct Fetch {
     name: String,
     result: Rc<RefCell<Option<Result<Preset, String>>>>,
@@ -42,7 +43,7 @@ struct Analysers {
 
 pub struct DaemonHost {
     cx: Rc<Daemon>,
-    fetch: Option<Fetch>,
+    fetch: Vec<Fetch>,
     analysers: Rc<Analysers>,
 }
 
@@ -68,7 +69,7 @@ impl DaemonHost {
         });
         DaemonHost {
             cx: cx.clone(),
-            fetch: None,
+            fetch: Vec::new(),
             analysers,
         }
     }
@@ -105,24 +106,24 @@ fn spatial(d: Option<&DeviceInfo>) -> Option<bool> {
     d.map(|d| d.spatial)
 }
 
+/// Back to what the window itself last asked for (nothing, when no window is there).
 fn off_engine() {
     if let Some(cx) = crate::daemon::try_cx()
-        && !cx.ui.present()
         && let Some(e) = cx.engine()
     {
-        e.dsp().set_analysing(false);
-        // The rings and FFT scratch were just freed: hand the pages back (§13).
-        // SAFETY: malloc_trim only returns free heap pages to the system.
-        unsafe { libc::malloc_trim(0) };
+        let want = super::ui_wants(false);
+        e.dsp().set_analysing(want);
+        if !want {
+            // The rings and FFT scratch were just freed: hand the pages back (§13).
+            // SAFETY: malloc_trim only returns free heap pages to the system.
+            unsafe { libc::malloc_trim(0) };
+        }
     }
 }
 
 fn off_mic() {
-    if let Some(cx) = crate::daemon::try_cx()
-        && !cx.ui.present()
-        && let Some(m) = crate::pw::mic::get()
-    {
-        m.set_analysing(false);
+    if let Some(m) = crate::pw::mic::get() {
+        m.set_analysing(super::ui_wants(true));
     }
 }
 
@@ -130,28 +131,7 @@ fn to_json<T: serde::Serialize>(v: &T) -> Json {
     Json::parse(&to_js_string(v)).unwrap_or(Json::Null)
 }
 
-/// A daemon-side settings patch, told to the window as `settings-changed` with the effective values of
-/// the keys it names (what `settings_patch` does for the window's own patches).
-fn patch_and_announce(patch: &Json) -> Result<bool, String> {
-    let changed = settings::patch(patch)?;
-    if changed
-        && let Json::Obj(keys) = patch
-        && let Some(ui) = crate::ipc::ui_client()
-        && let Some(Json::Obj(mut now)) =
-            settings::with(|s| s.to_json()).and_then(|j| Json::parse(&j))
-    {
-        let mut out = OrdMap::new();
-        for (k, _) in keys.iter() {
-            if let Some(v) = now.remove(k) {
-                out.insert(k.to_owned(), v);
-            }
-        }
-        if let Ok(raw) = serde_json::value::RawValue::from_string(to_js_string(&Json::Obj(out))) {
-            crate::ipc::send_event_raw(ui, "settings-changed", &raw);
-        }
-    }
-    Ok(changed)
-}
+use crate::policy::placement::patch_and_announce;
 
 /// `Math.random()`: from the C library's entropy; only the A/B order depends on it.
 fn random() -> f64 {
@@ -320,10 +300,14 @@ impl AgentHost for DaemonHost {
     }
 
     fn use_preset(&mut self, channel: &str, name: &str) -> bool {
-        let Some(found) = self
-            .saved(|s| plan::find_sound(&s.library, name).cloned())
-            .flatten()
-        else {
+        // App.tsx: `name === "Flat" ? FLAT : findSound(sounds, name)`; BUILTIN has no "Flat".
+        let found = if name == "Flat" {
+            Some(Preset::default())
+        } else {
+            self.saved(|s| plan::find_sound(&s.library, name).cloned())
+                .flatten()
+        };
+        let Some(found) = found else {
             return false;
         };
         self.replace(channel, name, found);
@@ -397,16 +381,16 @@ impl AgentHost for DaemonHost {
             autoeq::Index::Ready => {}
         }
         // A measurement that arrived for this name (or failed) is used up here.
-        if let Some(f) = self.fetch.as_ref().filter(|f| f.name == name) {
-            let done = f.result.borrow_mut().take();
+        if let Some(i) = self.fetch.iter().position(|f| f.name == name) {
+            let done = self.fetch[i].result.borrow_mut().take();
             match done {
                 Some(Ok(preset)) => {
-                    self.fetch = None;
+                    self.fetch.remove(i);
                     self.set_correction(&output, Some(named(name, &preset)));
                     return Later::Ready(Ok(true));
                 }
                 Some(Err(e)) => {
-                    self.fetch = None;
+                    self.fetch.remove(i);
                     return Later::Ready(Err(e));
                 }
                 None => return Later::Pending, // still downloading
@@ -420,7 +404,7 @@ impl AgentHost for DaemonHost {
         let result = Rc::new(RefCell::new(None));
         let slot = result.clone();
         autoeq::fetch_preset(&self.cx, &entry, move |r| *slot.borrow_mut() = Some(r));
-        self.fetch = Some(Fetch {
+        self.fetch.push(Fetch {
             name: name.to_owned(),
             result: result.clone(),
         });
@@ -564,6 +548,12 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     if !super::enabled() {
         return Ok(());
     }
+    // A window that goes takes its wishes for the analysers with it.
+    crate::ipc::on_disconnect(|_, peer| {
+        if peer == crate::ipc::Peer::Ui {
+            super::ui_gone();
+        }
+    });
     crate::mcp::set_handler(Box::new(super::Agent::new(
         DaemonHost::new(cx),
         crate::VERSION,

@@ -28,8 +28,37 @@ pub const OWNED: bool = false;
 /// Environment switch that runs the area in the daemon although [`OWNED`] is false (the sandbox tests).
 pub const FORCE_ENV: &str = "FREESERIES_AGENT_FORCE";
 
+/// The tools patch the settings, comparisons live in the plan area's RT state and settings reach the engine
+/// through it: flipping this needs `plan::OWNED` too.
+const _: () = assert!(
+    !OWNED || super::plan::OWNED,
+    "the agent acts through the plan area"
+);
+
 pub(crate) fn enabled() -> bool {
-    OWNED || std::env::var_os(FORCE_ENV).is_some()
+    (OWNED || std::env::var_os(FORCE_ENV).is_some())
+        && (super::plan::OWNED || std::env::var_os(super::plan::FORCE_ENV).is_some())
+}
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static UI_ENGINE: AtomicBool = AtomicBool::new(false);
+static UI_MIC: AtomicBool = AtomicBool::new(false);
+
+/// What the window last asked of an analyser (`set_analysing`, `set_mic_analysing`): the agent's `listen`
+/// lingers on top of it and goes back to it, never below. Called by the RPC handlers.
+pub fn ui_analysing(mic: bool, on: bool) {
+    (if mic { &UI_MIC } else { &UI_ENGINE }).store(on, Ordering::Relaxed);
+}
+
+/// The window is gone: it no longer wants either analyser.
+pub(crate) fn ui_gone() {
+    ui_analysing(false, false);
+    ui_analysing(true, false);
+}
+
+pub(crate) fn ui_wants(mic: bool) -> bool {
+    (if mic { &UI_MIC } else { &UI_ENGINE }).load(Ordering::Relaxed)
 }
 
 pub use daemon::start;

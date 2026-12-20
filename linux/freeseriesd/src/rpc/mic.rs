@@ -39,7 +39,10 @@ pub fn handle(call: &Call) -> Handled {
         "set_mic_eq" => set_mic_eq(call),
         "set_mic_analysing" => call
             .get::<bool>("on")
-            .and_then(|on| mic().map(|m| m.set_analysing(on)))
+            .and_then(|on| {
+                crate::policy::agent::ui_analysing(true, on);
+                mic().map(|m| m.set_analysing(on))
+            })
             .map(|()| Value::Null),
         "mic_spectrum" => call
             .get::<usize>("bands")

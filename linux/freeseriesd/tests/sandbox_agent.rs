@@ -168,18 +168,21 @@ fn settings_file() -> PathBuf {
 /// A `file://` AutoEq tree with one headphone.
 fn autoeq_tree() -> String {
     let root = sandbox().join("autoeq");
-    let dir = root.join("oratory1990/over-ear/Sennheiser HD 650");
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("INDEX.md"),
-        "# index\n- [Sennheiser HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990\n",
+        "# index\n- [Sennheiser HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990\n- [Sennheiser HD 600](./oratory1990/over-ear/Sennheiser%20HD%20600) by oratory1990\n",
     )
     .unwrap();
-    std::fs::write(
-        dir.join("Sennheiser HD 650 ParametricEQ.txt"),
-        "Preamp: -4.0 dB\nFilter 1: ON PK Fc 105 Hz Gain 2.5 dB Q 0.70\nFilter 2: ON PK Fc 2000 Hz Gain -3.0 dB Q 2.00\n",
-    )
-    .unwrap();
+    for name in ["Sennheiser HD 650", "Sennheiser HD 600"] {
+        let dir = root.join("oratory1990/over-ear").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{name} ParametricEQ.txt")),
+            "Preamp: -4.0 dB\nFilter 1: ON PK Fc 105 Hz Gain 2.5 dB Q 0.70\nFilter 2: ON PK Fc 2000 Hz Gain -3.0 dB Q 2.00\n",
+        )
+        .unwrap();
+    }
     format!("file://{}", root.display())
 }
 
@@ -340,6 +343,23 @@ fn the_tools_answer_from_the_daemon_with_no_ui() {
         "{state}"
     );
     assert!(good("use_headphone_correction", json!({}))["headphone_correction"].is_null());
+    // Two calls at once for different headphones both finish (neither replaces the other's download).
+    let a = std::thread::spawn(|| {
+        tool(
+            "use_headphone_correction",
+            json!({"name": "Sennheiser HD 650"}),
+        )
+    });
+    let b = std::thread::spawn(|| {
+        tool(
+            "use_headphone_correction",
+            json!({"name": "Sennheiser HD 600"}),
+        )
+    });
+    for r in [a.join().unwrap(), b.join().unwrap()] {
+        assert!(!r.0, "{}", r.1);
+    }
+    good("use_headphone_correction", json!({}));
 
     // The recorder: the ear test and a blind comparison start the UI on their pages.
     // Start-up may have started the window itself; the tools have asked for no page yet.
@@ -352,14 +372,71 @@ fn the_tools_answer_from_the_daemon_with_no_ui() {
         "compare_presets",
         json!({"channel": "main", "a": "Flat", "b": "Bass boost"}),
     );
-    assert!(started["started"].as_bool().unwrap_or(true), "{started}");
+    let said = started["started"].as_str().unwrap();
+    assert!(
+        said.contains("Flat") && said.contains("Bass boost"),
+        "{started}"
+    );
     wait_for("the compare page opens", Duration::from_secs(5), || {
         launches(&ui_log).contains("--page compare")
     });
     assert!(good("get_state", json!({}))["comparison"].is_object());
     let ended = good("end_comparison", json!({"keep": 1}));
-    assert!(ended.is_object() || ended.is_string(), "{ended}");
-    assert!(good("get_state", json!({}))["comparison"].is_null());
+    let kept = ended["kept"].as_str().unwrap();
+    assert!(kept == "Flat" || kept == "Bass boost", "{ended}");
+    assert_eq!(ended[if ended["1"] == kept { "1" } else { "2" }], kept);
+    let state = good("get_state", json!({}));
+    assert!(state["comparison"].is_null());
+    assert_eq!(sound_of(&state, "main"), kept, "{state}");
+
+    // "Flat" is the way to reset a channel; it is not in the library (agent.ts special-cases it).
+    good("use_preset", json!({"channel": "media", "name": "Flat"}));
+    assert_eq!(sound_of(&good("get_state", json!({})), "media"), "Flat");
+
+    // A rule for the playing output: use_preset-able names only, and the rule shows in the state.
+    let rule = good(
+        "set_device_preset",
+        json!({"channel": "media", "name": "Bass boost"}),
+    );
+    assert!(
+        rule["rule"].as_str().unwrap().contains("Bass boost"),
+        "{rule}"
+    );
+    let stored = d.ok("state_get", json!({}));
+    assert!(stored.to_string().contains("Bass boost"), "{stored}");
+
+    // listen_mic samples the (passive) mic path and lets go again.
+    let (err, text) = tool("listen_mic", json!({"seconds": 1}));
+    assert!(!err || text.contains("mic"), "{text}");
+
+    // Analysers: the agent's listen lingers 1.5 s and then goes back to what the window asked for. A window
+    // on another page that never asked must not keep it on, with or without a window connected.
+    let spectrum_on = |d: &mut Daemon| !d.ok("spectrum", json!({"bands": 32})).is_null();
+    good("listen", json!({"seconds": 1}));
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(
+        !spectrum_on(&mut d),
+        "analyser off after the linger (no UI)"
+    );
+    let (mut ui, _) = Client::connect(&socket()).unwrap();
+    ui.call("hello", json!({"client": "ui", "pid": 1})).unwrap();
+    good("listen", json!({"seconds": 1}));
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(
+        !spectrum_on(&mut d),
+        "analyser off after the linger (window that never asked)"
+    );
+    // A window that did ask keeps it on; once it goes, a later listen leaves nothing behind.
+    ui.call("set_analysing", json!({"on": true})).unwrap();
+    good("listen", json!({"seconds": 1}));
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(spectrum_on(&mut d), "the window's own request stays");
+    drop(ui);
+    std::thread::sleep(Duration::from_millis(300));
+    d.ok("set_analysing", json!({"on": false}));
+    good("listen", json!({"seconds": 1}));
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!spectrum_on(&mut d), "off once the window is gone");
 }
 
 fn good_ping() -> Duration {
