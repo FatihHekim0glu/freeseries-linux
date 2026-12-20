@@ -1,0 +1,76 @@
+# Linux build and checks. The Windows workflow (build.yml) is separate and untouched.
+# An Arch container, not ubuntu-latest: Ubuntu ships WirePlumber 0.4, the plan targets 0.5.
+# Everything runs in tools/ci-linux.sh so that a local run and CI are the same thing.
+name: linux
+on:
+  push:
+    branches: [linux-port]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: archlinux:latest
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      # makepkg runs as the unprivileged user below; keep its caches inside the workspace mount.
+      CARGO_HOME: /home/builder/.cargo
+      RUSTUP_HOME: /home/builder/.rustup
+    steps:
+      - name: Install system packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git sudo rustup nodejs npm clang pkgconf \
+            pipewire libpipewire wireplumber dbus curl jq namcap \
+            webkit2gtk-4.1 gtk3 libsoup3 librsvg
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the Windows guard diffs against origin/master
+
+      # target/ci is excluded: makepkg -C wipes its srcdir (with the cargo target dirs) every run.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /home/builder/.cargo/registry
+            /home/builder/.cargo/git
+            target
+            !target/ci
+            app/src-tauri/target
+          key: linux-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: linux-cargo-
+
+      - name: Hand the checkout and caches to the build user
+        run: |
+          mkdir -p /home/builder/.cargo
+          chown -R builder:builder "$GITHUB_WORKSPACE" /home/builder
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Rust toolchain
+        run: sudo -u builder -H bash -c 'rustup default stable && rustup component add clippy && rustup target add x86_64-pc-windows-gnu'
+
+      - name: Lint, test, clippy, sandbox, UI, client, Windows check, package
+        run: sudo -u builder -H --preserve-env=CARGO_TERM_COLOR,CARGO_INCREMENTAL,CARGO_HOME,RUSTUP_HOME,GITHUB_WORKSPACE bash -c 'cd "$GITHUB_WORKSPACE" && tools/ci-linux.sh'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: freeseries-linux-packages
+          path: |
+            target/ci/pkg/*.pkg.tar.*
+            target/ci/pkg/SHA256SUMS
+            target/ci/namcap.log
+          if-no-files-found: ignore
