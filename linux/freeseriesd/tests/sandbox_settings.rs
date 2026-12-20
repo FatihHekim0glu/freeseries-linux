@@ -234,10 +234,10 @@ fn throttled_writes_under_a_burst() {
             let mut inodes = Vec::new();
             let end = Instant::now() + Duration::from_millis(4600);
             while Instant::now() < end {
-                if let Ok(m) = std::fs::metadata(&file) {
-                    if inodes.last() != Some(&m.ino()) {
-                        inodes.push(m.ino());
-                    }
+                if let Ok(m) = std::fs::metadata(&file)
+                    && inodes.last() != Some(&m.ino())
+                {
+                    inodes.push(m.ino());
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }

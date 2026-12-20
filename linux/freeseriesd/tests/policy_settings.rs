@@ -237,7 +237,7 @@ fn writer_child() {
         return;
     };
     let pad = "x".repeat(20_000);
-    for n in 1u64.. {
+    for n in 1u64..=u64::MAX {
         let body = format!("{{\"n\":{n},\"pad\":\"{pad}\"}}");
         write_atomic(Path::new(&path), body.as_bytes()).expect("write");
     }

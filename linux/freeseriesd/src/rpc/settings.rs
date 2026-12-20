@@ -37,10 +37,10 @@ fn settings_patch(call: &Call) -> Result<Value, String> {
         return Err("bad args for settings_patch: patch must be an object".into());
     }
     let parsed = Json::deserialize(patch).map_err(|e| format!("settings_patch: {e}"))?;
-    if settings::patch(&parsed)? {
-        if let Some(ui) = ipc::ui_client().filter(|ui| *ui != call.client) {
-            ipc::send_event(ui, "settings-changed", patch);
-        }
+    if settings::patch(&parsed)?
+        && let Some(ui) = ipc::ui_client().filter(|ui| *ui != call.client)
+    {
+        ipc::send_event(ui, "settings-changed", patch);
     }
     Ok(Value::Null)
 }
