@@ -45,3 +45,15 @@ Caveats: nodes are not linked or running (no graph traffic); no pulse clients ar
   `default.audio.source` itself, so tests need no manual `pw-metadata` default. FreeSeries virtual nodes are
   `Audio/Sink` and `Audio/Source/Virtual`, which are not affected.
 - `pw-dump` prints harmless `enum params ... Latency/Tag failed` errors on stderr for null sinks.
+
+## Server delta with the real `freeseries.*` nodes (WP07, sandbox)
+
+`SANDBOX_PULSE=1 tools/pw-sandbox/run.sh <script>`: the dist `freeseriesd`, then `ctl install_device` (main + mic) and two `ctl add_channel_device` (media, chat): 4 adapter nodes with ports, the daemon's one client, no links yet (links arrive with WP08/WP09, so this is the node floor). Two runs:
+
+| Process | Delta Rss | Delta Pss | Budget (soft) |
+|---|---|---|---|
+| pipewire | +800 / +820 kB | +800 / +821 kB | <= +3 MB |
+| wireplumber | +220 / +220 kB | +220 / +221 kB | <= +1.5 MB |
+| pipewire-pulse | 0 / 0 kB | 0 / +1 kB | <= +1 MB |
+
+Within budget. The delta includes the daemon's own client object. Links, the engine filter and the voice filter are measured by WP09/WP12/WP30 (pre-work pw-filter C6: later starts cost more than the first).
