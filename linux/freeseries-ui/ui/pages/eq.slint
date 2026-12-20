@@ -1,15 +1,546 @@
-// Package page "eq": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/eq.rs fills in (app.global::<EqState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Package page "eq" (S1): the channel page. EqGraph.tsx + the Equalizer view of views.tsx + the toolbar's EQ on / Bypass and
+// Headroom / Loud. The graph is two Rust-drawn images (live analyser, curve and handles) under Slint text labels, with one
+// TouchArea whose events Rust turns into band edits (src/pages/eq.rs); the band table is Slint.
+import { Theme, Cap, Hint, FsButton, FsLink, IconButton } from "../theme.slint";
+import { Shell } from "../shell.slint";
+
+export struct BandRow {
+    kind: int,        // 0 low shelf, 1 peak, 2 high shelf
+    fc: string, fc-raw: string,
+    gain: string, gain-raw: string,
+    q: string, q-raw: string,
+}
+struct Tick { hz: float, label: string }
 
 export global EqState {
-    // in property <...> and callback ... for this page
+    in property <bool> has-output: false;      // a saved output exists (else: "Add the headphones ...")
+    in property <bool> bypass: false;
+    in property <bool> loud: false;
+    in property <color> accent: #ff6a3d;
+    in property <image> graph;                 // grid, curves, handles (Rust)
+    in property <image> spectrum;              // live analyser over the plot area (Rust)
+    in property <[BandRow]> bands;
+    in property <int> selected: -1;
+    in property <string> preamp: "0.0 dB";
+    in property <string> preamp-raw: "0";
+    in property <string> notice;               // headroom notice text, "" for none
+    in property <string> notice-action;        // "Lower preamp to -3.2 dB"
+    in property <bool> empty: true;
+    in property <bool> readout-shown: false;
+    in property <length> readout-x: 0px;       // centre, in the graph's own coordinates
+    in property <length> readout-y: 0px;       // the band's y
+    in property <bool> readout-below: false;
+    in property <string> readout-n;
+    in property <string> readout-hz;
+    in property <string> readout-db;
+    in property <string> readout-q;
+
+    callback page-shown();
+    callback graph-resized(length, length);
+    callback g-press(length, length);
+    callback g-move(length, length);
+    callback g-release();
+    callback g-double(length, length);
+    callback g-wheel(length, length, length) -> bool;      // x, y, delta-y; true when over a handle
+    callback g-key(int, bool) -> bool;                      // 1 up 2 down 3 right 4 left 5 delete; shift
+    callback pick(int);
+    callback remove(int);
+    callback add-band();
+    callback set-kind(int, int);
+    callback cell-edited(int, int, string);                 // band, column (0 freq 1 gain 2 q), text
+    callback cell-step(int, int, int, bool) -> string;      // band, column, direction, shift -> the new draft
+    callback preamp-edited(string);
+    callback preamp-step(int, bool) -> string;
+    callback lower-preamp();
+    callback set-bypass(bool);
+    callback set-loud(bool);
+}
+
+// A radiogroup that follows state (Segmented of theme.slint keeps its own selection, which hides outside changes).
+component EqSeg inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    height: 34px;
+    border-radius: Theme.r-well;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.well;
+    min-width: row.preferred-width + 6px;
+    row := HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for opt[i] in root.options: Rectangle {
+            height: 28px;
+            min-width: t.preferred-width + 24px;
+            border-radius: Theme.r-control;
+            background: i == root.current ? Theme.line-2 : transparent;
+            accessible-role: radio-button;
+            accessible-label: opt;
+            accessible-checked: i == root.current;
+            t := Text {
+                text: opt;
+                font-size: Theme.fs-label;
+                font-weight: 500;
+                color: i == root.current || ta.has-hover ? Theme.ink : Theme.dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ta := TouchArea { clicked => { root.picked(i); } }
+        }
+    }
+}
+
+// Toolbar of the channel page: EQ on / Bypass, Headroom / Loud.
+export component EqHeader inherits Rectangle {
+    width: row.preferred-width;
+    row := HorizontalLayout {
+        y: (parent.height - 34px) / 2;
+        height: 34px;
+        spacing: Theme.sp-md;
+        EqSeg { options: ["EQ on", "Bypass"]; current: EqState.bypass ? 1 : 0; picked(i) => { EqState.set-bypass(i == 1); } }
+        EqSeg { options: ["Headroom", "Loud"]; current: EqState.loud ? 1 : 0; picked(i) => { EqState.set-loud(i == 1); } }
+    }
+}
+
+// .cell: a value you can type into. Reads like the graph's readout, edits as a plain number (draft while focused).
+component NumCell inherits Rectangle {
+    in property <string> display;
+    in property <string> raw;
+    in property <bool> sel;
+    in property <bool> title-only: false;
+    callback edited(string);
+    callback step(int, bool) -> string;
+    callback focused();
+    width: 92px;
+    height: 28px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink : root.sel ? EqState.accent.with-alpha(0.45) : ta.has-hover ? Theme.line-3 : Theme.line;
+    background: Theme.well;
+    ta := TouchArea { mouse-cursor: text; }
+    if !input.has-focus: Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.display;
+        font-size: Theme.fs-body;
+        color: root.sel ? EqState.accent : Theme.ink;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        font-size: Theme.fs-body;
+        color: root.sel ? EqState.accent : Theme.ink;
+        selection-background-color: Theme.selection;
+        selection-foreground-color: #ffffff;
+        vertical-alignment: center;
+        single-line: true;
+        opacity: self.has-focus ? 1 : 0;
+        changed has-focus => {
+            if (self.has-focus) {
+                self.text = root.raw;
+                self.select-all();
+                root.focused();
+            }
+        }
+        edited => { root.edited(self.text); }
+        accepted => { self.clear-focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                self.clear-focus();
+                return accept;
+            }
+            if (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                self.text = root.step(e.text == Key.UpArrow ? 1 : -1, e.modifiers.shift);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// <select class="cell">: 28 px, 12 px text, chevron, options in a popover.
+component TypeCell inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback selected(int);
+    width: 92px;
+    height: 28px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.line-3 : Theme.line;
+    background: Theme.well;
+    accessible-role: combobox;
+    accessible-label: root.options[root.current];
+    Text {
+        x: 8px;
+        width: parent.width - 30px;
+        height: parent.height;
+        text: root.options[root.current];
+        color: Theme.ink;
+        font-size: Theme.fs-label;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Path {
+        x: parent.width - 20px;
+        y: (parent.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M2.5 4.5 L6 8 L9.5 4.5";
+        stroke: Theme.dim;
+        stroke-width: 1.4px;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { pop.show(); } }
+    pop := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: 140px;
+        height: root.options.length * 31px + 8px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #1c1d20;
+            border-radius: Theme.r-control;
+            border-width: 1px;
+            border-color: Theme.line-2;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 1px;
+                for opt[i] in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: Theme.r-mark;
+                    background: i == root.current ? Theme.line-2 : item.has-hover ? Theme.raise : transparent;
+                    Text { x: 10px; width: parent.width - 20px; text: opt; font-size: Theme.fs-label; font-weight: i == root.current ? 600 : 400; color: Theme.ink; vertical-alignment: center; }
+                    item := TouchArea { clicked => { root.selected(i); pop.close(); } }
+                }
+            }
+        }
+    }
+}
+
+component TableRow inherits Rectangle {
+    in property <bool> last: false;
+    height: 38px;
+    if !root.last: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
+component PreampSlot inherits Rectangle {
+    width: 110px;
+    Rectangle { x: 0px; width: 1px; background: Theme.line; }
 }
 
 export component EqPage inherits Rectangle {
-    PageStub { title: "Equalizer"; }
-}
-export component EqHeader inherits Rectangle {
-    // Toolbar content of the channel page (EQ on / Bypass, Headroom / Loud). Placed in the header by app.slint.
-    width: 0px;
+    init => { EqState.page-shown(); }
+    property <[Tick]> xticks: [
+        { hz: 20, label: "20" }, { hz: 50, label: "50" }, { hz: 100, label: "100" }, { hz: 200, label: "200" }, { hz: 500, label: "500" },
+        { hz: 1000, label: "1k" }, { hz: 2000, label: "2k" }, { hz: 5000, label: "5k" }, { hz: 10000, label: "10k" }, { hz: 20000, label: "20k" },
+    ];
+    property <[Tick]> yticks: [{ hz: 12, label: "+12" }, { hz: 6, label: "+6" }, { hz: 0, label: "0" }, { hz: -6, label: "-6" }, { hz: -12, label: "-12" }];
+
+    if !EqState.has-output: VerticalLayout {
+        padding: 24px;
+        padding-left: Theme.sp-xxl;
+        spacing: 16px;
+        alignment: start;
+        Hint { text: "Add the headphones or speakers you listen on, then come back to tune them."; }
+        HorizontalLayout {
+            alignment: start;
+            FsButton { text: "Open Devices"; kind: "primary"; clicked => { Shell.navigate("devices", ""); } }
+        }
+    }
+    if EqState.has-output: Rectangle {
+        x: 0px;
+        width: Math.min(parent.width, 1040px);
+        height: parent.height;
+        VerticalLayout {
+            padding-left: Theme.sp-xxl;
+            padding-right: Theme.sp-xxl;
+            padding-top: 20px;
+            padding-bottom: 18px;
+            // ---- graph ----
+            graph := Rectangle {
+                vertical-stretch: 1;
+                min-height: 120px;
+                background: Theme.surface;
+                border-radius: Theme.r-panel;
+                clip: true;
+                changed width => { EqState.graph-resized(self.width, self.height); }
+                changed height => { EqState.graph-resized(self.width, self.height); }
+                Image {
+                    x: 36px;
+                    y: 14px;
+                    width: parent.width - 50px;
+                    height: parent.height - 38px;
+                    source: EqState.spectrum;
+                    opacity: EqState.bypass ? 0.5 : 1;
+                }
+                Image { width: parent.width; height: parent.height; source: EqState.graph; }
+                for t in root.xticks: Text {
+                    property <length> px: 36px + Math.log(t.hz / 20, 1000) * (graph.width - 50px);
+                    x: t.hz == 20 ? px : t.hz == 20000 ? px - 40px : px - 20px;
+                    y: graph.height - 19px;
+                    width: 40px;
+                    height: 14px;
+                    text: t.label;
+                    font-size: Theme.fs-note;
+                    color: Theme.faint;
+                    horizontal-alignment: t.hz == 20 ? left : t.hz == 20000 ? right : center;
+                    vertical-alignment: center;
+                }
+                for t in root.yticks: Text {
+                    x: 0px;
+                    width: 28px;
+                    height: 14px;
+                    y: 14px + (0.5 - t.hz / 36) * (graph.height - 38px) - 7px;
+                    text: t.label;
+                    font-size: Theme.fs-note;
+                    color: Theme.faint;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                if EqState.readout-shown: Rectangle {
+                    width: ro.preferred-width + 20px;
+                    height: 26px;
+                    x: EqState.readout-x - self.width / 2;
+                    y: EqState.readout-below ? EqState.readout-y + 20px : EqState.readout-y - 20px - self.height;
+                    border-radius: Theme.r-control;
+                    border-width: 1px;
+                    border-color: Theme.line-2;
+                    background: Theme.raise;
+                    ro := HorizontalLayout {
+                        x: 10px;
+                        spacing: 12px;
+                        Text { text: EqState.readout-n; font-size: Theme.fs-label; font-weight: 600; color: EqState.accent; vertical-alignment: center; }
+                        Text { text: EqState.readout-hz; font-size: Theme.fs-label; color: Theme.ink; vertical-alignment: center; }
+                        Text { text: EqState.readout-db; font-size: Theme.fs-label; color: Theme.dim; vertical-alignment: center; }
+                        Text { text: EqState.readout-q; font-size: Theme.fs-label; color: Theme.dim; vertical-alignment: center; }
+                    }
+                }
+                if EqState.empty: Rectangle {
+                    x: graph.width - self.width - 12px;
+                    y: 10px;
+                    width: emp.preferred-width + 20px;
+                    height: 26px;
+                    border-radius: Theme.r-control;
+                    background: Theme.surface;
+                    emp := Text {
+                        x: 10px;
+                        text: "Flat \u{b7} double-click the graph to add a band";
+                        font-size: Theme.fs-label;
+                        color: Theme.dim;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                }
+                fs := FocusScope {
+                    key-pressed(e) => {
+                        if (EqState.g-key(e.text == Key.UpArrow ? 1 : e.text == Key.DownArrow ? 2 : e.text == Key.RightArrow ? 3 : e.text == Key.LeftArrow ? 4 : (e.text == Key.Delete || e.text == Key.Backspace) ? 5 : 0, e.modifiers.shift)) {
+                            return accept;
+                        }
+                        reject
+                    }
+                    ta := TouchArea {
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                fs.focus();
+                                EqState.g-press(self.mouse-x, self.mouse-y);
+                            } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                                EqState.g-release();
+                            }
+                        }
+                        moved => { EqState.g-move(self.mouse-x, self.mouse-y); }
+                        double-clicked => { EqState.g-double(self.mouse-x, self.mouse-y); }
+                        scroll-event(e) => {
+                            if (EqState.g-wheel(self.mouse-x, self.mouse-y, e.delta-y)) { return accept; }
+                            reject
+                        }
+                    }
+                }
+                Rectangle { border-radius: Theme.r-panel; border-width: 1px; border-color: Theme.line; }
+            }
+            // ---- headroom notice (always takes its row so the graph does not resize under the pointer) ----
+            Rectangle {
+                height: 44px;
+                if EqState.notice != "": Rectangle {
+                    y: 8px;
+                    height: 36px;
+                    border-radius: Theme.r-well;
+                    border-width: 1px;
+                    border-color: Theme.amber-line;
+                    background: Theme.amber-wash;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        Text { text: EqState.notice; font-size: Theme.fs-body; color: Theme.amber-text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        FsLink { text: EqState.notice-action; y: (parent.height - self.height) / 2; clicked => { EqState.lower-preamp(); } }
+                    }
+                }
+            }
+            // ---- bands ----
+            panel := Rectangle {
+                height: (EqState.empty ? 2 : 5) * 38px + 6px;
+                background: Theme.surface;
+                border-radius: Theme.r-panel;
+                border-width: 1px;
+                border-color: Theme.line;
+                clip: true;
+                Flickable {
+                    x: 14px;
+                    y: 2px;
+                    width: parent.width - 28px;
+                    height: parent.height - 4px;
+                    content-width: Math.max(tab.preferred-width, self.width);
+                    tab := VerticalLayout {
+                        width: parent.content-width;
+                        // header: pick + remove per band, Add band, Preamp
+                        TableRow {
+                            last: false;
+                            HorizontalLayout {
+                                Cap { width: 56px; text: "Band"; }
+                                for b[i] in EqState.bands: Rectangle {
+                                    width: 98px;
+                                    pick := Rectangle {
+                                        x: 0px;
+                                        y: 5px;
+                                        width: 28px;
+                                        height: 28px;
+                                        Text { text: i + 1; font-size: Theme.fs-body; font-weight: 600; color: EqState.selected == i ? EqState.accent : pt.has-hover ? Theme.ink : Theme.dim; vertical-alignment: center; }
+                                        accessible-role: button;
+                                        accessible-label: "Select band " + (i + 1);
+                                        pt := TouchArea { clicked => { EqState.pick(i); } }
+                                    }
+                                    IconButton {
+                                        x: 98px - 6px - self.width;
+                                        y: 5px;
+                                        glyph: "M3 3 L9 9 M9 3 L3 9";
+                                        danger: true;
+                                        label: "Remove band " + (i + 1);
+                                        opacity: EqState.selected == i ? 1 : 0.4;
+                                        clicked => { EqState.remove(i); }
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Rectangle {
+                                    width: 100px;
+                                    FsButton { x: 5px; y: 3px; text: "Add band"; clicked => { EqState.add-band(); } }
+                                }
+                                PreampSlot { Cap { x: 14px; text: "Preamp"; } }
+                            }
+                        }
+                        if !EqState.empty: TableRow {
+                            HorizontalLayout {
+                                Cap { width: 56px; text: "Type"; }
+                                for b[i] in EqState.bands: Rectangle {
+                                    width: 98px;
+                                    TypeCell {
+                                        x: 0px;
+                                        y: 5px;
+                                        options: ["Low shelf", "Peak", "High shelf"];
+                                        current: b.kind;
+                                        selected(k) => { EqState.set-kind(i, k); }
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Rectangle { width: 100px; }
+                                PreampSlot { }
+                            }
+                        }
+                        if !EqState.empty: TableRow {
+                            HorizontalLayout {
+                                Cap { width: 56px; text: "Freq"; }
+                                for b[i] in EqState.bands: Rectangle {
+                                    width: 98px;
+                                    NumCell {
+                                        x: 0px;
+                                        y: 5px;
+                                        display: b.fc;
+                                        raw: b.fc-raw;
+                                        sel: EqState.selected == i;
+                                        focused => { EqState.pick(i); }
+                                        edited(t) => { EqState.cell-edited(i, 0, t); }
+                                        step(d, s) => { return EqState.cell-step(i, 0, d, s); }
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Rectangle { width: 100px; }
+                                PreampSlot { }
+                            }
+                        }
+                        TableRow {
+                            last: EqState.empty;
+                            HorizontalLayout {
+                                Cap { width: 56px; text: "Gain"; }
+                                for b[i] in EqState.bands: Rectangle {
+                                    width: 98px;
+                                    NumCell {
+                                        x: 0px;
+                                        y: 5px;
+                                        display: b.gain;
+                                        raw: b.gain-raw;
+                                        sel: EqState.selected == i;
+                                        focused => { EqState.pick(i); }
+                                        edited(t) => { EqState.cell-edited(i, 1, t); }
+                                        step(d, s) => { return EqState.cell-step(i, 1, d, s); }
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Rectangle { width: 100px; }
+                                PreampSlot {
+                                    NumCell {
+                                        x: 14px;
+                                        y: 5px;
+                                        width: 92px;
+                                        display: EqState.preamp;
+                                        raw: EqState.preamp-raw;
+                                        edited(t) => { EqState.preamp-edited(t); }
+                                        step(d, s) => { return EqState.preamp-step(d, s); }
+                                    }
+                                }
+                            }
+                        }
+                        if !EqState.empty: TableRow {
+                            last: true;
+                            HorizontalLayout {
+                                Cap { width: 56px; text: "Q"; }
+                                for b[i] in EqState.bands: Rectangle {
+                                    width: 98px;
+                                    NumCell {
+                                        x: 0px;
+                                        y: 5px;
+                                        display: b.q;
+                                        raw: b.q-raw;
+                                        sel: EqState.selected == i;
+                                        focused => { EqState.pick(i); }
+                                        edited(t) => { EqState.cell-edited(i, 2, t); }
+                                        step(d, s) => { return EqState.cell-step(i, 2, d, s); }
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Rectangle { width: 100px; }
+                                PreampSlot { }
+                            }
+                        }
+                    }
+                }
+            }
+            if !EqState.empty: Rectangle {
+                height: 40px;
+                Text {
+                    y: 10px;
+                    width: parent.width;
+                    text: "Drag a point to move a band, scroll over it to change its width, double-click it to remove it. Double-click empty space to add one there.";
+                    font-size: Theme.fs-label;
+                    color: Theme.faint;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
 }
