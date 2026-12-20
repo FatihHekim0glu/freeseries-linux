@@ -22,8 +22,9 @@
 //!   allocates, pre-work correction 4).
 //! - **Loss** (`on_lost`): the source node going away, the voice filter erroring, or a rate change makes
 //!   the session end. A source that is not there returns `NotPresent` ("the microphone isn't plugged in"),
-//!   and the open is tried again every `RETRY` (2 s), and at once when a node or port appears. One loop
-//!   timer serves the retry and the meter lease; it is armed only while one of them is due.
+//!   and the open waits for a node or port to appear (no timer). Any other failure is retried on a timer
+//!   that doubles from `RETRY` (2 s) to `RETRY_MAX` (60 s). One loop timer serves the retry and the
+//!   meter lease; it is armed only while one of them is due.
 //! - **Hold at unity**: a Props listener on `freeseries.mic` puts `channelVolumes` (and `volume`) back to
 //!   1.0 when an app's automatic gain control lowers them, and logs that once. Mute is respected.
 //!
@@ -63,6 +64,8 @@ pub static SKIP_WARM_UP: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 
 /// How long a failed open waits before it tries again.
 pub const RETRY: Duration = Duration::from_secs(2);
+/// The longest wait of the backed-off retry.
+pub const RETRY_MAX: Duration = Duration::from_secs(60);
 /// A `mic_level` or `mic_spectrum` call keeps the voice active (meters) for this long.
 pub const METER_LEASE: Duration = Duration::from_secs(3);
 /// After a node or port appears while the mic waits for its source, the open is tried this soon.
@@ -234,6 +237,9 @@ pub struct MicPath {
     inner: RefCell<Inner>,
     /// The next open attempt, if one is due.
     retry_at: Cell<Option<Instant>>,
+    /// The wait before the next timed retry of a failure that is not "source absent": 2 s, doubling to
+    /// `RETRY_MAX`; back to `RETRY` after an open succeeds.
+    backoff: Cell<Duration>,
     /// While set and in the future, a meter user keeps the voice active.
     meter_until: Cell<Option<Instant>>,
     /// The voice filter reported an error (set from its state callback, handled on the timer).
@@ -374,6 +380,7 @@ impl MicPath {
                 settings: Arc::new(Settings::default()),
                 inner: RefCell::default(),
                 retry_at: Cell::new(None),
+                backoff: Cell::new(RETRY),
                 meter_until: Cell::new(None),
                 failed: RefCell::new(None),
                 waker: Arc::new(Waker::new(
@@ -502,10 +509,11 @@ impl MicPath {
 
     /// `set_mic`: `from` a microphone (or a sink, for measurement mode) and, to hear yourself,
     /// `monitor` a sink. `None` stops the path. `Err(NotPresent)` when the source is not there; the
-    /// route stays and the open is tried again every `RETRY`.
+    /// route stays and the open is tried again when a node or port appears (no timer).
     pub fn set_route(&self, route: Option<Route>) -> Result<(), MicError> {
         self.close();
         self.retry_at.set(None);
+        self.backoff.set(RETRY);
         let on = route.is_some();
         {
             let mut i = self.inner.borrow_mut();
@@ -651,19 +659,17 @@ impl MicPath {
             Ok(()) => {
                 self.inner.borrow_mut().error = None;
                 self.retry_at.set(None);
+                self.backoff.set(RETRY);
             }
             Err(e) => {
                 let text = e.to_string();
                 let mut i = self.inner.borrow_mut();
                 if i.error.as_ref() != Some(&text) {
-                    log::warn!(
-                        "mic: {text} (tried again every {} s, said once)",
-                        RETRY.as_secs()
-                    );
+                    log::warn!("mic: {text} (said once)");
                 }
                 i.error = Some(text);
                 drop(i);
-                self.retry_at.set(route.then(|| Instant::now() + RETRY));
+                self.schedule_retry(route, *e == MicError::NotPresent);
             }
         }
         result
@@ -900,6 +906,18 @@ impl MicPath {
         self.rearm();
     }
 
+    /// The next attempt after a failure. A source that is not there waits for a node or port to appear
+    /// (`poke`), with no timer; any other failure retries on a timer with a doubling wait.
+    fn schedule_retry(&self, route: bool, not_present: bool) {
+        if !route || not_present {
+            self.retry_at.set(None);
+            return;
+        }
+        let wait = self.backoff.get();
+        self.retry_at.set(Some(Instant::now() + wait));
+        self.backoff.set((wait * 2).min(RETRY_MAX));
+    }
+
     /// The source went away, or the filter failed: the session ends and the open is tried again.
     /// `error` is what `mic_snapshot` tells the user.
     fn on_lost(&self, why: &str, error: &str) {
@@ -910,14 +928,11 @@ impl MicPath {
             return;
         }
         if had {
-            log::warn!(
-                "mic: {why}: the path is closed and tried again every {} s",
-                RETRY.as_secs()
-            );
+            log::warn!("mic: {why}: the path is closed");
         }
         i.error = Some(error.to_string());
         drop(i);
-        self.retry_at.set(Some(Instant::now() + RETRY));
+        self.schedule_retry(true, error == NOT_PRESENT);
         self.rearm();
     }
 
@@ -964,13 +979,19 @@ impl MicPath {
 
     /// A node or port appeared while the mic waits for its source: try soon.
     fn poke(&self) {
-        if let Some(due) = self.retry_at.get() {
-            let soon = Instant::now() + POKE;
-            if due > soon {
-                self.retry_at.set(Some(soon));
-                self.rearm();
+        let soon = Instant::now() + POKE;
+        match self.retry_at.get() {
+            Some(due) if due > soon => {}
+            Some(_) => return,
+            None => {
+                let i = self.inner.borrow();
+                if i.route.is_none() || i.session.is_some() {
+                    return;
+                }
             }
         }
+        self.retry_at.set(Some(soon));
+        self.rearm();
     }
 
     /// The data thread saw another graph rate than the session was opened at (it signals once through

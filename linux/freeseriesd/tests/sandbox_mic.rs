@@ -1064,17 +1064,17 @@ fn lost_source_retries_and_not_present() {
         "absent",
         "the voice filter is gone with the session"
     );
-    // set_mic with the source absent says NotPresent, keeps the route and retries about every 2 s.
+    // set_mic with the source absent says NotPresent, keeps the route and does not retry on a timer.
     assert_eq!(env.open("test.mic", None), Err(MicError::NotPresent));
     let n0 = env.mic.open_attempts();
     env.pump(Duration::from_millis(4600));
     let tried = env.mic.open_attempts() - n0;
     assert!(
-        (2..=3).contains(&tried),
-        "retries every 2 s: {tried} attempts in 4.6 s"
+        tried <= 1,
+        "no timed retry for an absent source: {tried} attempts in 4.6 s"
     );
     assert!(env.mic.route().is_some());
-    // The source comes back: reopened within one retry, earlier when its ports show up.
+    // The source comes back: the node and port events poke the open.
     run(
         "pw-cli",
         &[
