@@ -481,6 +481,12 @@ fn merge_changed(changed: Vec<(String, String)>) {
 
 /// The `hotkeys` event: what is bound (with the real `trigger_description`) and what is refused.
 fn announce() {
+    crate::ipc::emit("hotkeys", &state());
+}
+
+/// The payload of the `hotkeys` event as of now (`hotkeys_state`): a window that opens after the bind
+/// never saw the event. Built from the same state `announce` reads, so it is always the last announced.
+pub fn state() -> Value {
     let (bound, refused, hint) = with(|h| {
         let bound: Vec<Value> = h
             .bound
@@ -493,7 +499,7 @@ fn announce() {
     if hint {
         data["hint"] = json!(HINT);
     }
-    crate::ipc::emit("hotkeys", &data);
+    data
 }
 
 /// The flow ended: answer every waiting `set_hotkeys(true)` with the refused labels.

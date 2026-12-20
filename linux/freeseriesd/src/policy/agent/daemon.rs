@@ -134,7 +134,7 @@ fn to_json<T: serde::Serialize>(v: &T) -> Json {
 use crate::policy::placement::patch_and_announce;
 
 /// `Math.random()`: from the C library's entropy; only the A/B order depends on it.
-fn random() -> f64 {
+pub(crate) fn random() -> f64 {
     let mut b = [0u8; 8];
     // SAFETY: a valid buffer of the length given; the flags only ask for the non-blocking pool.
     let n = unsafe { libc::getrandom(b.as_mut_ptr().cast(), b.len(), libc::GRND_NONBLOCK) };
@@ -258,11 +258,14 @@ impl AgentHost for DaemonHost {
             log::warn!("agent: {e}");
             return;
         }
+        crate::rpc::compare::announce();
         ui_launch::open(Some("compare"), None);
     }
 
     fn end_comparison(&mut self, keep: Option<u8>) -> Option<Ended> {
-        match plan::finish_comparison(keep.map(|k| usize::from(k) - 1)) {
+        let ended = plan::finish_comparison(keep.map(|k| usize::from(k) - 1));
+        crate::rpc::compare::announce();
+        match ended {
             Ok(r) => r.map(|r| Ended {
                 one: r.one,
                 two: r.two,
@@ -558,5 +561,7 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         DaemonHost::new(cx),
         crate::VERSION,
     )));
+    // Stage 2: nobody calls `set_agent`; the endpoint follows `settings.agent` and `agentToken`.
+    crate::rpc::agent::follow_settings();
     Ok(())
 }

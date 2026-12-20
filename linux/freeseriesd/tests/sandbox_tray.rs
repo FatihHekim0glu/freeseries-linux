@@ -386,6 +386,20 @@ fn the_tray_and_the_hotkeys_work_with_no_ui() {
                 .any(|l| l == "BindShortcuts previous-sound,next-sound,bypass"))
         .then_some(())
     });
+    // A window that opens after the bind asks for what the `hotkeys` event said (G1.4).
+    let state = wait("hotkeys_state lists the bound triggers", || {
+        let s = ctl("hotkeys_state", json!({})).unwrap();
+        (s["bound"].as_array().is_some_and(|b| b.len() == 3)).then_some(s)
+    });
+    let ids: Vec<&str> = state["bound"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["previous-sound", "next-sound", "bypass"], "{state}");
+    assert!(state["bound"][0]["trigger"].is_string(), "{state}");
+    assert_eq!(state["refused"], json!([]), "{state}");
     // Real hotkeys, as the portal sends them: next and previous sound, and bypass back off.
     portal.fire("next-sound");
     wait("next sound", || {

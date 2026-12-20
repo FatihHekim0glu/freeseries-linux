@@ -254,7 +254,7 @@ fn install_creates_the_nodes_and_they_die_with_the_daemon() {
         .iter()
         .filter_map(|o| o["role"].as_str())
         .collect();
-    assert_eq!(roles, ["main", "media", "chat"], "{outs:#}");
+    assert_eq!(roles, ["main", "media", "chat", "micFeed"], "{outs:#}");
 
     // state.json records it.
     let state: Value = serde_json::from_slice(&std::fs::read(d.state_file()).unwrap()).unwrap();
@@ -593,5 +593,48 @@ fn setup_recreates_a_destroyed_node() {
         );
         assert!(node(&name).is_some(), "{name} is back");
     }
+    drop(d);
+}
+
+/// G1.1: after `install_device`, `list_outputs` has the cable's input (`freeseries-dev.mic` as role `micFeed`),
+/// which is what lets the window (and the plan area) derive the mic route; `set_mic` with it runs the path.
+#[test]
+#[ignore]
+fn list_outputs_has_the_mic_feed_and_set_mic_runs() {
+    let d = start(Some("dev"));
+    let feeds = |d: &Daemon| -> Vec<String> {
+        d.ctl("list_outputs", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["role"] == "micFeed")
+            .map(|o| o["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(feeds(&d).is_empty(), "no mic node yet");
+    d.ctl("install_device", json!({})).unwrap();
+    wait_for("the micFeed output", Duration::from_secs(5), || {
+        feeds(&d).len() == 1
+    });
+    let feed = feeds(&d);
+    assert_eq!(feed, ["pw:freeseries-dev.mic"], "exactly one micFeed");
+    let outputs = d.ctl("list_outputs", json!({})).unwrap();
+    let ids: Vec<&str> = outputs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&"pw:test.speakers") && ids.contains(&"pw:test.headphones"),
+        "{ids:?}"
+    );
+    d.ctl("set_mic", json!({ "from": "pw:test.mic", "into": feed[0] }))
+        .unwrap();
+    wait_for("the mic path running", Duration::from_secs(8), || {
+        d.ctl("mic_snapshot", json!({}))
+            .is_ok_and(|s| s["running"] == true)
+    });
     drop(d);
 }

@@ -458,3 +458,50 @@ fn sound_of(state: &Value, key: &str) -> Value {
         .unwrap();
     c["sound"].clone()
 }
+
+/// G1.3: in Stage 2 the endpoint follows `settings.agent` and `agentToken`; no `set_agent` is ever sent.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn the_endpoint_follows_the_settings() {
+    let (ui, _log) = fake_ui();
+    let autoeq = autoeq_tree();
+    let mut d = start_daemon(&ui, &autoeq);
+    let off = json!({ "url": null, "error": null });
+    assert_eq!(d.ok("agent_status", json!({})), off);
+    assert!(curl_refused());
+
+    // A token that is too short is not accepted: nothing opens, and the status says why.
+    d.ok(
+        "settings_patch",
+        json!({ "patch": { "agent": true, "agentToken": "short" } }),
+    );
+    assert!(curl_refused());
+    assert_eq!(
+        d.ok("agent_status", json!({}))["error"],
+        "agent access needs a token"
+    );
+
+    d.ok(
+        "settings_patch",
+        json!({ "patch": { "agent": true, "agentToken": TOKEN } }),
+    );
+    assert_eq!(
+        d.ok("agent_status", json!({})),
+        json!({ "url": format!("http://127.0.0.1:{PORT}/mcp"), "error": null })
+    );
+    let (code, body) = curl(
+        Some(TOKEN),
+        &rpc("initialize", json!({"protocolVersion": "2025-11-25"})),
+    );
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(curl(None, &rpc("ping", json!({}))).0, 401);
+
+    // A settings change that leaves the agent keys alone does not touch the open endpoint.
+    assert_eq!(curl(Some(TOKEN), &rpc("ping", json!({}))).0, 200);
+    d.ok("settings_patch", json!({ "patch": { "bypass": false } }));
+    assert_eq!(curl(Some(TOKEN), &rpc("ping", json!({}))).0, 200);
+
+    d.ok("settings_patch", json!({ "patch": { "agent": false } }));
+    wait_for("the port closes", Duration::from_secs(3), curl_refused);
+    assert_eq!(d.ok("agent_status", json!({})), off);
+}

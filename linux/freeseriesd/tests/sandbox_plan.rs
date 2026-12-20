@@ -357,3 +357,122 @@ fn settings_file_alone_plays_with_the_expected_gains() {
         d.status()["state"] == "stopped"
     });
 }
+
+/// What a window connected as `ui` hears: the lines the daemon sends it, read without blocking for long.
+struct Window {
+    r: std::io::BufReader<std::os::unix::net::UnixStream>,
+}
+
+impl Window {
+    fn connect() -> Window {
+        use std::io::Write;
+        let mut s =
+            std::os::unix::net::UnixStream::connect(runtime().join("freeseries/daemon.sock"))
+                .unwrap();
+        s.set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        s.write_all(b"{\"id\":1,\"cmd\":\"hello\",\"args\":{\"client\":\"ui\"}}\n")
+            .unwrap();
+        let mut w = Window {
+            r: std::io::BufReader::new(s),
+        };
+        w.lines(); // the hello reply
+        w
+    }
+
+    /// Every line that arrives within a short while.
+    fn lines(&mut self) -> Vec<Value> {
+        use std::io::BufRead;
+        let mut out = Vec::new();
+        let mut buf = String::new();
+        loop {
+            buf.clear();
+            match self.r.read_line(&mut buf) {
+                Ok(n) if n > 0 => out.push(serde_json::from_str(&buf).unwrap()),
+                _ => return out,
+            }
+        }
+    }
+
+    /// The data of the `comparison` events so far.
+    fn comparisons(&mut self) -> Vec<Value> {
+        self.lines()
+            .into_iter()
+            .filter(|l| l["event"] == "comparison")
+            .map(|l| l["data"].clone())
+            .collect()
+    }
+}
+
+/// G1.2: the comparison RPCs drive the plan area; the engine plays `presets[playing]` (level-matched), keeping
+/// one loads it into the channel, and the window is told after every change.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn comparison_rpcs_drive_the_channel_eq() {
+    {
+        let mut d = start_daemon();
+        d.ok("install_device", json!({}));
+        d.ok("add_channel_device", json!({}));
+        d.ok("add_channel_device", json!({}));
+    }
+    let file = settings_file();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, settings(channel(1.0, false, flat())).to_string()).unwrap();
+    let mut d = start_daemon();
+    d.wait_running(HEADPHONES, Duration::from_secs(8));
+    let mut window = Window::connect();
+    wait_for("flat media plays at unity", Duration::from_secs(8), || {
+        (media_level("flat.wav") - -20.0).abs() < 0.3
+    });
+
+    let a = json!({ "name": "Peaky", "preset": { "preampDb": 0.0,
+        "bands": [{ "kind": "peak", "fc": 1000.0, "gainDb": 6.0, "q": 1.0 }] } });
+    let b = json!({ "name": "Plain", "preset": flat() });
+    // `random` 0.0 keeps the order: presets[0] is A.
+    let c = d.ok(
+        "begin_comparison",
+        json!({ "channel": "media", "a": a, "b": b, "random": 0.0 }),
+    );
+    assert_eq!(c["channel"], "media");
+    assert_eq!(c["playing"], 0);
+    assert_eq!(c["revealed"], false);
+    assert_eq!(c["presets"][0]["name"], "Peaky");
+    assert_eq!(c["presets"][1]["name"], "Plain");
+    assert_eq!(d.ok("comparison", json!({})), c);
+    wait_for("preset 0 plays", Duration::from_secs(5), || {
+        media_level("p0.wav") > -19.0
+    });
+    let at0 = media_level("p0b.wav");
+    assert_eq!(
+        d.ok("update_comparison", json!({ "playing": 1 })),
+        Value::Null
+    );
+    wait_for("preset 1 plays", Duration::from_secs(5), || {
+        (media_level("p1.wav") - -20.0).abs() < 0.3
+    });
+    assert!(at0 > -20.0 + 1.5, "the peak plays louder at 1 kHz: {at0}");
+    // Keeping 1 (as heard) loads "Plain" into the channel.
+    let r = d.ok("finish_comparison", json!({ "keep": 1 }));
+    assert_eq!(
+        r,
+        json!({ "one": "Peaky", "two": "Plain", "kept": "Plain" })
+    );
+    assert_eq!(d.ok("comparison", json!({})), Value::Null);
+    assert_eq!(
+        d.ok("finish_comparison", json!({ "keep": null })),
+        Value::Null
+    );
+    let st: Value = serde_json::from_str(&d.ok("state_get", json!({})).to_string()).unwrap();
+    assert_eq!(st["channels"]["media"]["presetName"], "Plain");
+    close("kept sound", media_level("kept.wav"), -20.0, 0.3);
+
+    let events = window.comparisons();
+    assert!(events.len() >= 2, "{events:?}");
+    assert_eq!(events[0]["presets"][0]["name"], "Peaky");
+    assert_eq!(events[1]["playing"], 1, "{events:?}");
+    assert_eq!(events.last().unwrap(), &Value::Null, "{events:?}");
+    assert!(
+        d.call("begin_comparison", json!({ "channel": "media" }))
+            .is_err()
+    );
+}

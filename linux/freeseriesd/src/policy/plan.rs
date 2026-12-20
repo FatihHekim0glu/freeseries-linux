@@ -31,7 +31,7 @@ pub const OWNED: bool = false;
 /// tests; `hello.owns` is not changed by it).
 pub const FORCE_ENV: &str = "FREESERIES_PLAN_FORCE";
 
-fn enabled() -> bool {
+pub(crate) fn enabled() -> bool {
     OWNED || std::env::var_os(FORCE_ENV).is_some()
 }
 
@@ -964,14 +964,7 @@ fn round(cx: &Rc<Daemon>) {
     let Some(engine) = cx.engine() else { return };
     let devices = {
         let g = lock(&cx.pw.graph);
-        let mut d = loopguard::outputs(&g);
-        // Plan §9: `list_outputs` shows `freeseries.mic` once more as the cable's input (role
-        // `micFeed`), which is what the route derivation looks for.
-        d.extend(mic::own_mic_in(&g, cx.instance).map(|mut m| {
-            m.role = Some(DeviceRole::MicFeed);
-            m
-        }));
-        d
+        loopguard::outputs_with_mic_feed(&g, cx.instance)
     };
     let path = mic::get();
     let mics = path.as_ref().map(|m| m.list_mics()).unwrap_or_default();
