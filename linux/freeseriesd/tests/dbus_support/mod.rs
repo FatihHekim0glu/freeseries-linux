@@ -14,8 +14,8 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -35,9 +35,15 @@ pub const SYSTEMD: &str = "org.freedesktop.systemd1";
 pub fn sandbox() -> PathBuf {
     let dir = std::env::var_os("SANDBOX_DIR").expect("run inside tools/pw-sandbox/run.sh");
     let run = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
-    assert!(!run.starts_with("/run/user"), "refusing to run against the live session");
+    assert!(
+        !run.starts_with("/run/user"),
+        "refusing to run against the live session"
+    );
     let bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("a private session bus");
-    assert!(!bus.contains("/run/user/"), "refusing to run on the live session bus: {bus}");
+    assert!(
+        !bus.contains("/run/user/"),
+        "refusing to run on the live session bus: {bus}"
+    );
     PathBuf::from(dir)
 }
 
@@ -57,7 +63,10 @@ impl Log {
     }
     /// The lines that start with `prefix`.
     pub fn with(&self, prefix: &str) -> Vec<String> {
-        self.lines().into_iter().filter(|l| l.starts_with(prefix)).collect()
+        self.lines()
+            .into_iter()
+            .filter(|l| l.starts_with(prefix))
+            .collect()
     }
     pub fn count(&self, prefix: &str) -> usize {
         self.with(prefix).len()
@@ -71,7 +80,10 @@ impl Log {
                 return got;
             }
             if Instant::now() > until {
-                panic!("waited {limit:?} for {n} x {prefix:?}; log so far:\n{}", self.lines().join("\n"));
+                panic!(
+                    "waited {limit:?} for {n} x {prefix:?}; log so far:\n{}",
+                    self.lines().join("\n")
+                );
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -103,11 +115,33 @@ struct Sd {
     children: Vec<Child>,
 }
 
-type UnitRow = (String, String, String, String, String, String, dbus::Path<'static>, u32, String, dbus::Path<'static>);
+type UnitRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    dbus::Path<'static>,
+    u32,
+    String,
+    dbus::Path<'static>,
+);
 
 impl Sd {
     fn row(u: &Unit) -> UnitRow {
-        (u.name.clone(), String::new(), u.load.clone(), u.active.clone(), "running".into(), String::new(), "/".into(), 0, String::new(), "/".into())
+        (
+            u.name.clone(),
+            String::new(),
+            u.load.clone(),
+            u.active.clone(),
+            "running".into(),
+            String::new(),
+            "/".into(),
+            0,
+            String::new(),
+            "/".into(),
+        )
     }
 }
 
@@ -121,8 +155,17 @@ pub struct Mocks {
 fn connect(names: &[&str]) -> Channel {
     let ch = Channel::get_private(BusType::Session).expect("session bus");
     for name in names {
-        let m = Message::new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName").unwrap().append2(*name, 4u32);
-        let r = ch.send_with_reply_and_block(m, Duration::from_secs(5)).expect("RequestName");
+        let m = Message::new_method_call(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "RequestName",
+        )
+        .unwrap()
+        .append2(*name, 4u32);
+        let r = ch
+            .send_with_reply_and_block(m, Duration::from_secs(5))
+            .expect("RequestName");
         assert_eq!(r.read1::<u32>().unwrap(), 1, "could not own {name}");
     }
     ch
@@ -144,8 +187,19 @@ impl Mocks {
     pub fn start(units: &[(&str, &str, &str, &str)], run: bool, env: &[(&str, &str)]) -> Mocks {
         let log = Log::default();
         let (tx, rx) = mpsc::channel::<String>();
-        let units: Vec<Unit> = units.iter().map(|(n, l, a, f)| Unit { name: n.to_string(), load: l.to_string(), active: a.to_string(), file: f.to_string() }).collect();
-        let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let units: Vec<Unit> = units
+            .iter()
+            .map(|(n, l, a, f)| Unit {
+                name: n.to_string(),
+                load: l.to_string(),
+                active: a.to_string(),
+                file: f.to_string(),
+            })
+            .collect();
+        let env: Vec<(String, String)> = env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         let (ready_tx, ready_rx) = mpsc::channel();
         let l = log.clone();
         let thread = std::thread::spawn(move || {
@@ -153,18 +207,32 @@ impl Mocks {
             let mut cr = Crossroads::new();
 
             let watcher = cr.register(WATCHER, |b: &mut IfaceBuilder<Watcher>| {
-                b.method("RegisterStatusNotifierItem", ("service",), (), |ctx, w: &mut Watcher, (service,): (String,)| {
-                    w.log.push(format!("watcher Register {service}"));
-                    w.items.push(service.clone());
-                    ctx.push_msg(ctx.make_signal("StatusNotifierItemRegistered", (service,)));
-                    Ok(())
-                });
-                b.property("RegisteredStatusNotifierItems").get(|_, w: &mut Watcher| Ok(w.items.clone()));
+                b.method(
+                    "RegisterStatusNotifierItem",
+                    ("service",),
+                    (),
+                    |ctx, w: &mut Watcher, (service,): (String,)| {
+                        w.log.push(format!("watcher Register {service}"));
+                        w.items.push(service.clone());
+                        ctx.push_msg(ctx.make_signal("StatusNotifierItemRegistered", (service,)));
+                        Ok(())
+                    },
+                );
+                b.property("RegisteredStatusNotifierItems")
+                    .get(|_, w: &mut Watcher| Ok(w.items.clone()));
                 // KDE's watcher says true even with no host (pre-work).
-                b.property("IsStatusNotifierHostRegistered").get(|_, _| Ok(true));
+                b.property("IsStatusNotifierHostRegistered")
+                    .get(|_, _| Ok(true));
                 b.property("ProtocolVersion").get(|_, _| Ok(0i32));
             });
-            cr.insert("/StatusNotifierWatcher", &[watcher], Watcher { items: vec![], log: l.clone() });
+            cr.insert(
+                "/StatusNotifierWatcher",
+                &[watcher],
+                Watcher {
+                    items: vec![],
+                    log: l.clone(),
+                },
+            );
 
             let notify = cr.register(NOTIFY, |b: &mut IfaceBuilder<(u32, Log)>| {
                 b.method(
@@ -181,7 +249,11 @@ impl Mocks {
                 );
                 b.method("GetCapabilities", (), ("caps",), |_, _: &mut (u32, Log), ()| Ok((vec!["body".to_string()],)));
             });
-            cr.insert("/org/freedesktop/Notifications", &[notify], (0u32, l.clone()));
+            cr.insert(
+                "/org/freedesktop/Notifications",
+                &[notify],
+                (0u32, l.clone()),
+            );
 
             let mgr = cr.register("org.freedesktop.systemd1.Manager", |b: &mut IfaceBuilder<Sd>| {
                 b.method("ListUnitsByNames", ("names",), ("units",), |_, sd: &mut Sd, (names,): (Vec<String>,)| {
@@ -287,7 +359,15 @@ impl Mocks {
             cr.insert(
                 "/org/freedesktop/systemd1",
                 &[mgr],
-                Sd { units, log: l.clone(), run, fail_transient: false, transient: Vec::new(), env, children: Vec::new() },
+                Sd {
+                    units,
+                    log: l.clone(),
+                    run,
+                    fail_transient: false,
+                    transient: Vec::new(),
+                    env,
+                    children: Vec::new(),
+                },
             );
 
             ready_tx.send(()).unwrap();
@@ -304,30 +384,74 @@ impl Mocks {
                     let words: Vec<&str> = cmd.split(' ').collect();
                     match words.as_slice() {
                         ["exit"] => {
-                            for c in cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into()).unwrap().children.iter_mut() {
+                            for c in cr
+                                .data_mut::<Sd>(&"/org/freedesktop/systemd1".into())
+                                .unwrap()
+                                .children
+                                .iter_mut()
+                            {
                                 let _ = c.kill();
                                 let _ = c.wait();
                             }
                             return;
                         }
                         ["watcher", "stop"] => {
-                            cr.data_mut::<Watcher>(&"/StatusNotifierWatcher".into()).unwrap().items.clear();
-                            let m = Message::new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName").unwrap().append1(WATCHER);
+                            cr.data_mut::<Watcher>(&"/StatusNotifierWatcher".into())
+                                .unwrap()
+                                .items
+                                .clear();
+                            let m = Message::new_method_call(
+                                "org.freedesktop.DBus",
+                                "/org/freedesktop/DBus",
+                                "org.freedesktop.DBus",
+                                "ReleaseName",
+                            )
+                            .unwrap()
+                            .append1(WATCHER);
                             let _ = ch.send_with_reply_and_block(m, Duration::from_secs(5));
                         }
                         ["watcher", "start"] => {
-                            let m = Message::new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName").unwrap().append2(WATCHER, 4u32);
+                            let m = Message::new_method_call(
+                                "org.freedesktop.DBus",
+                                "/org/freedesktop/DBus",
+                                "org.freedesktop.DBus",
+                                "RequestName",
+                            )
+                            .unwrap()
+                            .append2(WATCHER, 4u32);
                             let _ = ch.send_with_reply_and_block(m, Duration::from_secs(5));
                         }
-                        ["transient", "fail"] => cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into()).unwrap().fail_transient = true,
-                        ["transient", "add", name] => cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into()).unwrap().transient.push(name.to_string()),
-                        ["transient", "ok"] => cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into()).unwrap().fail_transient = false,
+                        ["transient", "fail"] => {
+                            cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into())
+                                .unwrap()
+                                .fail_transient = true
+                        }
+                        ["transient", "add", name] => cr
+                            .data_mut::<Sd>(&"/org/freedesktop/systemd1".into())
+                            .unwrap()
+                            .transient
+                            .push(name.to_string()),
+                        ["transient", "ok"] => {
+                            cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into())
+                                .unwrap()
+                                .fail_transient = false
+                        }
                         ["unit", name, load, active, file] => {
-                            let sd = cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into()).unwrap();
+                            let sd = cr
+                                .data_mut::<Sd>(&"/org/freedesktop/systemd1".into())
+                                .unwrap();
                             let file = if *file == "-" { "" } else { file };
                             match sd.units.iter_mut().find(|u| u.name == *name) {
-                                Some(u) => (u.load, u.active, u.file) = (load.to_string(), active.to_string(), file.to_string()),
-                                None => sd.units.push(Unit { name: name.to_string(), load: load.to_string(), active: active.to_string(), file: file.to_string() }),
+                                Some(u) => {
+                                    (u.load, u.active, u.file) =
+                                        (load.to_string(), active.to_string(), file.to_string())
+                                }
+                                None => sd.units.push(Unit {
+                                    name: name.to_string(),
+                                    load: load.to_string(),
+                                    active: active.to_string(),
+                                    file: file.to_string(),
+                                }),
                             }
                         }
                         _ => panic!("unknown mock command {cmd:?}"),
@@ -337,7 +461,11 @@ impl Mocks {
             }
         });
         ready_rx.recv().expect("the mock services did not start");
-        Mocks { log, tx, thread: Some(thread) }
+        Mocks {
+            log,
+            tx,
+            thread: Some(thread),
+        }
     }
 
     pub fn cmd(&self, c: &str) {
@@ -374,7 +502,11 @@ pub fn recorded(rec: &Path, runs: usize, limit: Duration) -> Vec<String> {
         if lines.len() >= runs * 5 {
             return lines;
         }
-        assert!(Instant::now() < until, "the fake UI ran {} times in {limit:?}, wanted {runs}: {lines:?}", lines.len() / 5);
+        assert!(
+            Instant::now() < until,
+            "the fake UI ran {} times in {limit:?}, wanted {runs}: {lines:?}",
+            lines.len() / 5
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -399,6 +531,17 @@ impl Daemon {
 
 /// Starts the daemon binary with the fake UI, its stderr in `$SANDBOX_DIR/<log>`, and waits until it answers.
 pub fn start_daemon(log: &str, ui: &Path, rec: &Path, extra_env: &[(&str, &str)]) -> Daemon {
+    start_daemon_without(log, ui, rec, extra_env, &[])
+}
+
+/// Like `start_daemon`, with the environment variables in `unset` removed (`DBUS_SESSION_BUS_ADDRESS`: no bus).
+pub fn start_daemon_without(
+    log: &str,
+    ui: &Path,
+    rec: &Path,
+    extra_env: &[(&str, &str)],
+    unset: &[&str],
+) -> Daemon {
     let logf = std::fs::File::create(sandbox().join(log)).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_freeseriesd"));
     cmd.arg("run")
@@ -413,6 +556,9 @@ pub fn start_daemon(log: &str, ui: &Path, rec: &Path, extra_env: &[(&str, &str)]
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
+    for k in unset {
+        cmd.env_remove(k);
+    }
     let d = Daemon(cmd.spawn().unwrap());
     let until = Instant::now() + Duration::from_secs(10);
     while Instant::now() < until {
@@ -421,12 +567,16 @@ pub fn start_daemon(log: &str, ui: &Path, rec: &Path, extra_env: &[(&str, &str)]
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    panic!("the daemon did not answer within 10 s; log:\n{}", std::fs::read_to_string(sandbox().join(log)).unwrap_or_default());
+    panic!(
+        "the daemon did not answer within 10 s; log:\n{}",
+        std::fs::read_to_string(sandbox().join(log)).unwrap_or_default()
+    );
 }
 
 /// One request over the socket, as `freeseriesd ctl` does.
 pub fn ctl(cmd: &str, args: Value) -> Result<Value, String> {
-    let (mut c, _) = freeseriesd::ipc::client::Client::connect(&socket()).map_err(|e| e.text().to_string())?;
+    let (mut c, _) =
+        freeseriesd::ipc::client::Client::connect(&socket()).map_err(|e| e.text().to_string())?;
     c.call(cmd, args).map_err(|e| e.text().to_string())
 }
 
@@ -437,9 +587,17 @@ impl Window {
     /// Connects and says `hello` as the UI.
     pub fn open() -> Window {
         let s = UnixStream::connect(socket()).unwrap();
-        s.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        s.set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
         let mut w = Window(BufReader::new(s.try_clone().unwrap()), s);
-        w.1.write_all(format!("{}\n", json!({ "id": 0, "cmd": "hello", "args": { "client": "ui" } })).as_bytes()).unwrap();
+        w.1.write_all(
+            format!(
+                "{}\n",
+                json!({ "id": 0, "cmd": "hello", "args": { "client": "ui" } })
+            )
+            .as_bytes(),
+        )
+        .unwrap();
         let hello = w.wait(|v| v["id"] == 0, Duration::from_secs(5));
         assert!(hello.get("ok").is_some(), "{hello}");
         w
@@ -463,7 +621,9 @@ impl Window {
                         return v;
                     }
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut => {}
                 Err(e) => panic!("{e}"),
             }
         }
@@ -509,7 +669,10 @@ pub struct MenuNode {
 impl Host {
     pub fn new(service: &str) -> Host {
         let ch = Channel::get_private(BusType::Session).unwrap();
-        Host { ch, service: service.to_string() }
+        Host {
+            ch,
+            service: service.to_string(),
+        }
     }
 
     fn call(&self, path: &str, iface: &str, member: &str) -> Message {
@@ -522,7 +685,13 @@ impl Host {
 
     /// `Properties.Get` of one property of the item as a debug string.
     pub fn item_prop(&self, name: &str) -> String {
-        let m = self.call("/StatusNotifierItem", "org.freedesktop.DBus.Properties", "Get").append2("org.kde.StatusNotifierItem", name);
+        let m = self
+            .call(
+                "/StatusNotifierItem",
+                "org.freedesktop.DBus.Properties",
+                "Get",
+            )
+            .append2("org.kde.StatusNotifierItem", name);
         let r = self.block(m).unwrap_or_else(|e| panic!("Get {name}: {e}"));
         let v: Variant<Box<dyn RefArg>> = r.read1().unwrap();
         let mut leaves = Vec::new();
@@ -535,8 +704,31 @@ impl Host {
         self.block(m).unwrap_or_else(|e| panic!("{member}: {e}"));
     }
 
+    /// A method call on the menu object, for the cases `menu_layout` and `menu_click` do not cover.
+    pub fn menu_msg(&self, member: &str) -> Message {
+        self.call("/MenuBar", "com.canonical.dbusmenu", member)
+    }
+
+    /// Every property of the item (`GetAll`), by name.
+    pub fn item_props(&self) -> Vec<String> {
+        let m = self
+            .call(
+                "/StatusNotifierItem",
+                "org.freedesktop.DBus.Properties",
+                "GetAll",
+            )
+            .append1("org.kde.StatusNotifierItem");
+        let r = self.block(m).expect("GetAll");
+        let dict: HashMap<String, Variant<Box<dyn RefArg>>> = r.read1().unwrap();
+        let mut names: Vec<String> = dict.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
     pub fn menu_layout(&self) -> (u32, MenuNode) {
-        let m = self.call("/MenuBar", "com.canonical.dbusmenu", "GetLayout").append3(0i32, -1i32, Vec::<String>::new());
+        let m = self
+            .call("/MenuBar", "com.canonical.dbusmenu", "GetLayout")
+            .append3(0i32, -1i32, Vec::<String>::new());
         let r = self.block(m).unwrap_or_else(|e| panic!("GetLayout: {e}"));
         let mut it = r.iter_init();
         let rev: u32 = it.read().unwrap();
@@ -545,7 +737,10 @@ impl Host {
     }
 
     pub fn menu_click(&self, id: i32) {
-        let m = self.call("/MenuBar", "com.canonical.dbusmenu", "Event").append3(id, "clicked", Variant(0i32)).append1(0u32);
+        let m = self
+            .call("/MenuBar", "com.canonical.dbusmenu", "Event")
+            .append3(id, "clicked", Variant(0i32))
+            .append1(0u32);
         self.block(m).unwrap_or_else(|e| panic!("Event: {e}"));
     }
 
@@ -556,7 +751,14 @@ impl Host {
 
     /// Starts collecting signals of one interface (before the thing that causes them).
     pub fn listen(&self, rule: &str) {
-        let m = Message::new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch").unwrap().append1(rule);
+        let m = Message::new_method_call(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "AddMatch",
+        )
+        .unwrap()
+        .append1(rule);
         self.block(m).unwrap();
     }
 
@@ -567,7 +769,9 @@ impl Host {
         while Instant::now() < until {
             let _ = self.ch.read_write(Some(Duration::from_millis(20)));
             while let Some(m) = self.ch.pop_message() {
-                if m.msg_type() == dbus::MessageType::Signal && m.interface().as_deref() != Some("org.freedesktop.DBus") {
+                if m.msg_type() == dbus::MessageType::Signal
+                    && m.interface().as_deref() != Some("org.freedesktop.DBus")
+                {
                     got.push(m.member().map(|m| m.to_string()).unwrap_or_default());
                 }
             }
@@ -606,7 +810,11 @@ fn node(a: &dyn RefArg) -> MenuNode {
         label: map.get("label").cloned().unwrap_or_default(),
         kind: map.get("type").cloned().unwrap_or_default(),
         toggle: map.get("toggle-state").and_then(|s| s.parse().ok()),
-        children: kids.as_iter().unwrap().map(|k| node(k.as_iter().unwrap().next().unwrap())).collect(),
+        children: kids
+            .as_iter()
+            .unwrap()
+            .map(|k| node(k.as_iter().unwrap().next().unwrap()))
+            .collect(),
     }
 }
 
@@ -620,7 +828,11 @@ impl MenuNode {
                 Some(_) => " [ ]",
                 None => "",
             };
-            out.push(if c.kind == "separator" { "-".to_string() } else { format!("{}{mark}", c.label) });
+            out.push(if c.kind == "separator" {
+                "-".to_string()
+            } else {
+                format!("{}{mark}", c.label)
+            });
             for l in c.outline() {
                 out.push(format!("  {l}"));
             }
@@ -629,6 +841,12 @@ impl MenuNode {
     }
 
     pub fn find(&self, label: &str) -> Option<&MenuNode> {
-        self.children.iter().find_map(|c| if c.label == label { Some(c) } else { c.find(label) })
+        self.children.iter().find_map(|c| {
+            if c.label == label {
+                Some(c)
+            } else {
+                c.find(label)
+            }
+        })
     }
 }

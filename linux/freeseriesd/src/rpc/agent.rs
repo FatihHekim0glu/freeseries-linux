@@ -21,10 +21,18 @@ pub struct Bridge;
 impl Handler for Bridge {
     fn handle(&mut self, ticket: Ticket, message: String, _now: u64) -> Step {
         let sent = ipc::ui_client().is_some_and(|ui| {
-            ipc::send_event(ui, "agent-request", &json!({ "id": ticket, "message": message }));
+            ipc::send_event(
+                ui,
+                "agent-request",
+                &json!({ "id": ticket, "message": message }),
+            );
             true
         });
-        if sent { Step::Wait(None) } else { Step::Done(Reply::Unavailable) }
+        if sent {
+            Step::Wait(None)
+        } else {
+            Step::Done(Reply::Unavailable)
+        }
     }
 
     fn ui_left(&mut self) -> bool {
@@ -58,7 +66,8 @@ fn set_agent(call: &Call) -> Result<Value, String> {
         // Nothing changed: leave the requests in flight alone, as Windows' detached threads do.
         return Ok(Value::String(format!("http://127.0.0.1:{port}/mcp")));
     }
-    let url = mcp::enable(&cx, port, token, Box::new(Bridge)).map_err(|e| format!("Couldn't open port {port} for agents: {e}"))?;
+    let url = mcp::enable(&cx, port, token, Box::new(Bridge))
+        .map_err(|e| format!("Couldn't open port {port} for agents: {e}"))?;
     log::info!("agent access on at {url}");
     Ok(Value::String(url))
 }
@@ -67,6 +76,13 @@ fn set_agent(call: &Call) -> Result<Value, String> {
 fn agent_reply(call: &Call) -> Result<Value, String> {
     let id: Ticket = call.get("id")?;
     let message: Option<String> = call.get("message")?;
-    mcp::complete(id, if let Some(json) = message { Reply::Json(json) } else { Reply::Accepted });
+    mcp::complete(
+        id,
+        if let Some(json) = message {
+            Reply::Json(json)
+        } else {
+            Reply::Accepted
+        },
+    );
     Ok(Value::Null)
 }

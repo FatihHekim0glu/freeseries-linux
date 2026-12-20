@@ -77,8 +77,16 @@ pub fn tooltip_body(lines: &[String]) -> String {
     if lines.len() <= 1 {
         return lines.first().cloned().unwrap_or_default();
     }
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    lines.iter().map(|l| esc(l)).collect::<Vec<_>>().join("<br/>")
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    lines
+        .iter()
+        .map(|l| esc(l))
+        .collect::<Vec<_>>()
+        .join("<br/>")
 }
 
 /// `DesktopSink::tooltip` lines to (title, body, status): the first line is the title ("FreeSeries"), the
@@ -87,51 +95,124 @@ pub fn tooltip_parts(product: &str, lines: &[String]) -> (String, String, Status
     match lines.split_first() {
         None => (product.to_string(), String::new(), Status::Active),
         Some((title, [])) => (title.clone(), String::new(), Status::Active),
-        Some((title, problems)) => (title.clone(), tooltip_body(problems), Status::NeedsAttention),
+        Some((title, problems)) => (
+            title.clone(),
+            tooltip_body(problems),
+            Status::NeedsAttention,
+        ),
     }
 }
 
 pub fn register_iface(cr: &mut Crossroads) -> IfaceToken<Item> {
     cr.register(ITEM_IFACE, |b: &mut IfaceBuilder<Item>| {
-        b.property("Category").get(|_, _| Ok("ApplicationStatus".to_string())).emits_changed_false();
-        b.property("Id").get(|_, i| Ok(i.id.clone())).emits_changed_const();
-        b.property("Title").get(|_, i| Ok(i.title.clone())).emits_changed_false();
-        b.property("Status").get(|_, i| Ok(i.status.as_str().to_string())).emits_changed_false();
-        b.property("WindowId").get(|_, _| Ok(0i32)).emits_changed_false();
-        b.property("IconThemePath").get(|_, i| Ok(i.icon_theme_path.clone())).emits_changed_false();
-        b.property("Menu").get(|_, i| Ok(::dbus::Path::from(i.menu_path))).emits_changed_const();
-        b.property("ItemIsMenu").get(|_, _| Ok(false)).emits_changed_const();
-        b.property("IconName").get(|_, i| Ok(i.icon.clone())).emits_changed_false();
-        b.property("IconPixmap").get(|_, _| Ok(Pixmaps::new())).emits_changed_false();
-        b.property("OverlayIconName").get(|_, _| Ok(String::new())).emits_changed_false();
-        b.property("OverlayIconPixmap").get(|_, _| Ok(Pixmaps::new())).emits_changed_false();
-        b.property("AttentionIconName").get(|_, i| Ok(i.icon.clone())).emits_changed_false();
-        b.property("AttentionIconPixmap").get(|_, _| Ok(Pixmaps::new())).emits_changed_false();
-        b.property("AttentionMovieName").get(|_, _| Ok(String::new())).emits_changed_false();
+        b.property("Category")
+            .get(|_, _| Ok("ApplicationStatus".to_string()))
+            .emits_changed_false();
+        b.property("Id")
+            .get(|_, i| Ok(i.id.clone()))
+            .emits_changed_const();
+        b.property("Title")
+            .get(|_, i| Ok(i.title.clone()))
+            .emits_changed_false();
+        b.property("Status")
+            .get(|_, i| Ok(i.status.as_str().to_string()))
+            .emits_changed_false();
+        b.property("WindowId")
+            .get(|_, _| Ok(0i32))
+            .emits_changed_false();
+        b.property("IconThemePath")
+            .get(|_, i| Ok(i.icon_theme_path.clone()))
+            .emits_changed_false();
+        b.property("Menu")
+            .get(|_, i| Ok(::dbus::Path::from(i.menu_path)))
+            .emits_changed_const();
+        b.property("ItemIsMenu")
+            .get(|_, _| Ok(false))
+            .emits_changed_const();
+        b.property("IconName")
+            .get(|_, i| Ok(i.icon.clone()))
+            .emits_changed_false();
+        b.property("IconPixmap")
+            .get(|_, _| Ok(Pixmaps::new()))
+            .emits_changed_false();
+        b.property("OverlayIconName")
+            .get(|_, _| Ok(String::new()))
+            .emits_changed_false();
+        b.property("OverlayIconPixmap")
+            .get(|_, _| Ok(Pixmaps::new()))
+            .emits_changed_false();
+        b.property("AttentionIconName")
+            .get(|_, i| Ok(i.icon.clone()))
+            .emits_changed_false();
+        b.property("AttentionIconPixmap")
+            .get(|_, _| Ok(Pixmaps::new()))
+            .emits_changed_false();
+        b.property("AttentionMovieName")
+            .get(|_, _| Ok(String::new()))
+            .emits_changed_false();
         b.property("ToolTip")
-            .get(|_, i| Ok((i.icon.clone(), Pixmaps::new(), i.tip_title.clone(), i.tip_body.clone())))
+            .get(|_, i| {
+                Ok((
+                    i.icon.clone(),
+                    Pixmaps::new(),
+                    i.tip_title.clone(),
+                    i.tip_body.clone(),
+                ))
+            })
             .emits_changed_false();
 
-        b.method("Activate", ("x", "y"), (), |_, i: &mut Item, (_x, _y): (i32, i32)| {
-            i.actions.push(ItemAction::Activate);
-            Ok(())
-        });
-        b.method("SecondaryActivate", ("x", "y"), (), |_, i: &mut Item, (_x, _y): (i32, i32)| {
-            i.actions.push(ItemAction::SecondaryActivate);
-            Ok(())
-        });
+        b.method(
+            "Activate",
+            ("x", "y"),
+            (),
+            |_, i: &mut Item, (_x, _y): (i32, i32)| {
+                i.actions.push(ItemAction::Activate);
+                Ok(())
+            },
+        );
+        b.method(
+            "SecondaryActivate",
+            ("x", "y"),
+            (),
+            |_, i: &mut Item, (_x, _y): (i32, i32)| {
+                i.actions.push(ItemAction::SecondaryActivate);
+                Ok(())
+            },
+        );
         // The host shows our dbusmenu itself; nothing to do.
-        b.method("ContextMenu", ("x", "y"), (), |_, _: &mut Item, (_x, _y): (i32, i32)| Ok(()));
-        b.method("Scroll", ("delta", "orientation"), (), |_, i: &mut Item, (d, o): (i32, String)| {
-            i.actions.push(ItemAction::Scroll(d, o));
-            Ok(())
-        });
-        b.method("ProvideXdgActivationToken", ("token",), (), |_, i: &mut Item, (t,): (String,)| {
-            i.actions.push(ItemAction::Token(t));
-            Ok(())
-        });
+        b.method(
+            "ContextMenu",
+            ("x", "y"),
+            (),
+            |_, _: &mut Item, (_x, _y): (i32, i32)| Ok(()),
+        );
+        b.method(
+            "Scroll",
+            ("delta", "orientation"),
+            (),
+            |_, i: &mut Item, (d, o): (i32, String)| {
+                i.actions.push(ItemAction::Scroll(d, o));
+                Ok(())
+            },
+        );
+        b.method(
+            "ProvideXdgActivationToken",
+            ("token",),
+            (),
+            |_, i: &mut Item, (t,): (String,)| {
+                i.actions.push(ItemAction::Token(t));
+                Ok(())
+            },
+        );
 
-        for name in ["NewTitle", "NewIcon", "NewAttentionIcon", "NewOverlayIcon", "NewMenu", "NewToolTip"] {
+        for name in [
+            "NewTitle",
+            "NewIcon",
+            "NewAttentionIcon",
+            "NewOverlayIcon",
+            "NewMenu",
+            "NewToolTip",
+        ] {
             b.signal::<(), _>(name, ());
         }
         b.signal::<(String,), _>("NewStatus", ("status",));
@@ -158,7 +239,11 @@ pub fn register_with_watcher(service: &str) -> Message {
 
 /// "FreeSeries", or "FreeSeries dev" for the development instance running next to the installed one.
 pub fn product(instance: Instance) -> &'static str {
-    if instance.is_dev() { "FreeSeries dev" } else { "FreeSeries" }
+    if instance.is_dev() {
+        "FreeSeries dev"
+    } else {
+        "FreeSeries"
+    }
 }
 
 type PickHandler = Box<dyn FnMut(&str) -> bool>;
@@ -185,7 +270,11 @@ fn with_tray<R>(f: impl FnOnce(&mut Tray) -> R) -> Option<R> {
 /// Exports the item and the menu, takes the SNI name, registers with the watcher and keeps doing so.
 pub(super) fn start(conn: &Conn, instance: Instance) {
     let product = product(instance);
-    let id = if instance.is_dev() { "freeseries-dev" } else { "freeseries" };
+    let id = if instance.is_dev() {
+        "freeseries-dev"
+    } else {
+        "freeseries"
+    };
     let service = service_name(std::process::id(), 1);
     conn.with_crossroads(|cr| {
         let item_iface = register_iface(cr);
@@ -204,7 +293,15 @@ pub(super) fn start(conn: &Conn, instance: Instance) {
         cr.insert(ITEM_PATH, &[item_iface], item);
         cr.insert(menu::MENU_PATH, &[menu_iface], Menu::new(product));
     });
-    TRAY.with(|t| *t.borrow_mut() = Some(Tray { product, service: service.clone(), verdict: false, token: None, pick: None }));
+    TRAY.with(|t| {
+        *t.borrow_mut() = Some(Tray {
+            product,
+            service: service.clone(),
+            verdict: false,
+            token: None,
+            pick: None,
+        })
+    });
 
     // The match rule goes first: the bus handles our messages in order, so no owner change slips between
     // it and the registration below.
@@ -229,14 +326,19 @@ pub(super) fn start(conn: &Conn, instance: Instance) {
 
 /// `RegisterStatusNotifierItem`; again whenever the watcher is replaced.
 fn register() {
-    let (Some(conn), Some(service)) = (conn(), with_tray(|t| t.service.clone())) else { return };
+    let (Some(conn), Some(service)) = (conn(), with_tray(|t| t.service.clone())) else {
+        return;
+    };
     conn.call(register_with_watcher(&service), |r| match r {
         Ok(_) => {
             log::info!("tray: registered with the watcher");
             verdict(true);
         }
         Err(e) => {
-            log::info!("tray: no watcher ({}); the window opens at start instead", err_text(&e));
+            log::info!(
+                "tray: no watcher ({}); the window opens at start instead",
+                err_text(&e)
+            );
             verdict(false);
         }
     });
@@ -253,8 +355,14 @@ fn verdict(host: bool) {
 pub(super) fn after_dispatch() {
     let Some(conn) = conn() else { return };
     let (actions, clicks) = conn.with_crossroads(|cr| {
-        let actions = cr.data_mut::<Item>(&ITEM_PATH.into()).map(|i| std::mem::take(&mut i.actions)).unwrap_or_default();
-        let clicks = cr.data_mut::<Menu>(&menu::MENU_PATH.into()).map(|m| std::mem::take(&mut m.clicked)).unwrap_or_default();
+        let actions = cr
+            .data_mut::<Item>(&ITEM_PATH.into())
+            .map(|i| std::mem::take(&mut i.actions))
+            .unwrap_or_default();
+        let clicks = cr
+            .data_mut::<Menu>(&menu::MENU_PATH.into())
+            .map(|m| std::mem::take(&mut m.clicked))
+            .unwrap_or_default();
         (actions, clicks)
     });
     for a in actions {
@@ -310,7 +418,9 @@ pub fn set_pick_handler(f: impl FnMut(&str) -> bool + 'static) {
 /// Replaces the middle of the tray menu (`set_tray_menu`; Stage 2: `policy/tray.rs`). "Open FreeSeries"
 /// stays on top and "Quit" at the bottom. Sends nothing when nothing changed.
 pub fn set_menu(items: &[TrayItem]) {
-    let (Some(conn), Some(product)) = (conn(), with_tray(|t| t.product)) else { return };
+    let (Some(conn), Some(product)) = (conn(), with_tray(|t| t.product)) else {
+        return;
+    };
     let sig = conn.with_crossroads(|cr| {
         let m = cr.data_mut::<Menu>(&menu::MENU_PATH.into())?;
         let change: Change = m.set(product, items);
@@ -323,10 +433,14 @@ pub fn set_menu(items: &[TrayItem]) {
 
 /// `DesktopSink::tooltip`.
 pub fn set_tooltip(lines: &[String]) {
-    let (Some(conn), Some(product)) = (conn(), with_tray(|t| t.product)) else { return };
+    let (Some(conn), Some(product)) = (conn(), with_tray(|t| t.product)) else {
+        return;
+    };
     let (title, body, status) = tooltip_parts(product, lines);
     let (tip_changed, status_changed) = conn.with_crossroads(|cr| {
-        let Some(item) = cr.data_mut::<Item>(&ITEM_PATH.into()) else { return (false, false) };
+        let Some(item) = cr.data_mut::<Item>(&ITEM_PATH.into()) else {
+            return (false, false);
+        };
         let tip = item.tip_title != title || item.tip_body != body;
         let st = item.status != status;
         item.tip_title = title;
@@ -344,10 +458,14 @@ pub fn set_tooltip(lines: &[String]) {
 
 /// The tooltip, status and registration as the host sees them (`ctl tray_state`, tests).
 pub fn state() -> Value {
-    let Some(conn) = conn() else { return json!({ "tray": false }) };
+    let Some(conn) = conn() else {
+        return json!({ "tray": false });
+    };
     let service = with_tray(|t| t.service.clone());
     conn.with_crossroads(|cr| {
-        let item = cr.data_mut::<Item>(&ITEM_PATH.into()).map(|i| json!({ "title": i.tip_title, "body": i.tip_body, "status": i.status.as_str() }));
+        let item = cr.data_mut::<Item>(&ITEM_PATH.into()).map(
+            |i| json!({ "title": i.tip_title, "body": i.tip_body, "status": i.status.as_str() }),
+        );
         json!({ "tray": item.is_some(), "item": item, "service": service })
     })
 }
@@ -362,13 +480,26 @@ mod tests {
 
     #[test]
     fn tooltip_is_the_name_then_the_problems() {
-        assert_eq!(tooltip_parts("FreeSeries", &[]), ("FreeSeries".into(), String::new(), Status::Active));
-        assert_eq!(tooltip_parts("FreeSeries", &lines(&["FreeSeries"])), ("FreeSeries".into(), String::new(), Status::Active));
+        assert_eq!(
+            tooltip_parts("FreeSeries", &[]),
+            ("FreeSeries".into(), String::new(), Status::Active)
+        );
+        assert_eq!(
+            tooltip_parts("FreeSeries", &lines(&["FreeSeries"])),
+            ("FreeSeries".into(), String::new(), Status::Active)
+        );
         assert_eq!(
             tooltip_parts("FreeSeries", &lines(&["FreeSeries", "No sound: gone"])),
-            ("FreeSeries".into(), "No sound: gone".into(), Status::NeedsAttention)
+            (
+                "FreeSeries".into(),
+                "No sound: gone".into(),
+                Status::NeedsAttention
+            )
         );
-        let (_, body, st) = tooltip_parts("FreeSeries", &lines(&["FreeSeries", "No sound: <x> & y", "Mic off: z"]));
+        let (_, body, st) = tooltip_parts(
+            "FreeSeries",
+            &lines(&["FreeSeries", "No sound: <x> & y", "Mic off: z"]),
+        );
         assert_eq!(body, "No sound: &lt;x&gt; &amp; y<br/>Mic off: z");
         assert_eq!(st, Status::NeedsAttention);
     }

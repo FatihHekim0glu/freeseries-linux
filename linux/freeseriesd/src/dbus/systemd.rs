@@ -10,16 +10,20 @@ use ::dbus::Message;
 use ::dbus::arg::{IterAppend, Variant};
 use ::dbus::strings::Signature;
 
-use super::conn::{Reply, conn, err_text, mcall};
 #[cfg(test)]
 use super::conn::signature_of;
+use super::conn::{Reply, conn, err_text, mcall};
 
 pub const DEST: &str = "org.freedesktop.systemd1";
 pub const PATH: &str = "/org/freedesktop/systemd1";
 pub const MGR: &str = "org.freedesktop.systemd1.Manager";
 
 /// ASM's user units, in the order they are stopped (plan §12).
-pub const ASM_UNITS: [&str; 3] = ["arctis-manager.service", "arctis-video-router.service", "arctis-stream-guard.service"];
+pub const ASM_UNITS: [&str; 3] = [
+    "arctis-manager.service",
+    "arctis-video-router.service",
+    "arctis-stream-guard.service",
+];
 /// HeSuVi's filter-chain: only with "also stop its virtual surround".
 pub const SURROUND_UNIT: &str = "filter-chain.service";
 pub const OUR_UNIT: &str = "freeseriesd.service";
@@ -74,12 +78,33 @@ pub struct UnitInfo {
     pub file: String,
 }
 
-type UnitRow<'a> = (String, String, String, String, String, String, ::dbus::Path<'a>, u32, String, ::dbus::Path<'a>);
+type UnitRow<'a> = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    ::dbus::Path<'a>,
+    u32,
+    String,
+    ::dbus::Path<'a>,
+);
 
 /// `a(ssssssouso)` to name, load and active state.
 pub fn parse_units(msg: &Message) -> Result<Vec<UnitInfo>, ::dbus::Error> {
-    let rows: Vec<UnitRow<'_>> = msg.read1().map_err(|e| ::dbus::Error::new_custom("org.freedesktop.DBus.Error.InvalidArgs", &e.to_string()))?;
-    Ok(rows.into_iter().map(|r| UnitInfo { name: r.0, load: r.2, active: r.3, file: String::new() }).collect())
+    let rows: Vec<UnitRow<'_>> = msg.read1().map_err(|e| {
+        ::dbus::Error::new_custom("org.freedesktop.DBus.Error.InvalidArgs", &e.to_string())
+    })?;
+    Ok(rows
+        .into_iter()
+        .map(|r| UnitInfo {
+            name: r.0,
+            load: r.2,
+            active: r.3,
+            file: String::new(),
+        })
+        .collect())
 }
 
 /// `StartTransientUnit(name, "fail", props, [])` for the UI (§11.4): its own cgroup and app id
@@ -126,7 +151,10 @@ pub fn start_transient(unit: &str, exe: &str, argv: &[&str], env: &[String]) -> 
 pub fn call(msg: Message, cb: impl FnOnce(Reply) + 'static) {
     match conn() {
         Some(c) => c.call(msg, cb),
-        None => cb(Err(::dbus::Error::new_custom("org.freedesktop.DBus.Error.Disconnected", "no session bus"))),
+        None => cb(Err(::dbus::Error::new_custom(
+            "org.freedesktop.DBus.Error.Disconnected",
+            "no session bus",
+        ))),
     }
 }
 
@@ -135,7 +163,12 @@ pub fn autostart(cb: impl FnOnce(Result<bool, String>) + 'static) {
     call(unit_file_state(OUR_UNIT), move |r| {
         cb(match r {
             Ok(m) => Ok(m.read1::<&str>().is_ok_and(|s| s == "enabled")),
-            Err(e) if e.name() == Some("org.freedesktop.systemd1.NoSuchUnit") || e.name() == Some("org.freedesktop.DBus.Error.FileNotFound") => Ok(false),
+            Err(e)
+                if e.name() == Some("org.freedesktop.systemd1.NoSuchUnit")
+                    || e.name() == Some("org.freedesktop.DBus.Error.FileNotFound") =>
+            {
+                Ok(false)
+            }
             Err(e) => Err(err_text(&e)),
         })
     });
@@ -143,19 +176,30 @@ pub fn autostart(cb: impl FnOnce(Result<bool, String>) + 'static) {
 
 /// `EnableUnitFiles` or `DisableUnitFiles` for our own unit, then `Reload`.
 pub fn set_autostart(on: bool, cb: impl FnOnce(Result<(), String>) + 'static) {
-    let msg = if on { enable(&[OUR_UNIT]) } else { disable(&[OUR_UNIT]) };
+    let msg = if on {
+        enable(&[OUR_UNIT])
+    } else {
+        disable(&[OUR_UNIT])
+    };
     call(msg, move |r| match r {
         Err(e) => cb(Err(err_text(&e))),
-        Ok(_) => call(reload(), move |r| cb(r.map(|_| ()).map_err(|e| err_text(&e)))),
+        Ok(_) => call(reload(), move |r| {
+            cb(r.map(|_| ()).map_err(|e| err_text(&e)))
+        }),
     });
 }
 
 /// `ListUnitsByNames`, then `GetUnitFileState` for each (`file` stays empty for a unit with no file).
-pub fn units_with_files(names: Vec<String>, cb: impl FnOnce(Result<Vec<UnitInfo>, String>) + 'static) {
+pub fn units_with_files(
+    names: Vec<String>,
+    cb: impl FnOnce(Result<Vec<UnitInfo>, String>) + 'static,
+) {
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    call(list_units_by_names(&refs), move |r| match r.and_then(|m| parse_units(&m)) {
-        Err(e) => cb(Err(err_text(&e))),
-        Ok(infos) => file_states(infos, 0, Box::new(cb)),
+    call(list_units_by_names(&refs), move |r| {
+        match r.and_then(|m| parse_units(&m)) {
+            Err(e) => cb(Err(err_text(&e))),
+            Ok(infos) => file_states(infos, 0, Box::new(cb)),
+        }
     });
 }
 
@@ -166,7 +210,10 @@ fn file_states(infos: Vec<UnitInfo>, i: usize, cb: Box<dyn FnOnce(Result<Vec<Uni
     let name = infos[i].name.clone();
     call(unit_file_state(&name), move |r| {
         let mut infos = infos;
-        infos[i].file = r.ok().and_then(|m| m.read1::<String>().ok()).unwrap_or_default();
+        infos[i].file = r
+            .ok()
+            .and_then(|m| m.read1::<String>().ok())
+            .unwrap_or_default();
         file_states(infos, i + 1, cb);
     });
 }
@@ -181,7 +228,12 @@ pub fn start_each(names: Vec<String>, cb: impl FnOnce(Result<(), String>) + 'sta
     each(names, 0, start_unit, Box::new(cb));
 }
 
-fn each(names: Vec<String>, i: usize, build: fn(&str) -> Message, cb: Box<dyn FnOnce(Result<(), String>)>) {
+fn each(
+    names: Vec<String>,
+    i: usize,
+    build: fn(&str) -> Message,
+    cb: Box<dyn FnOnce(Result<(), String>)>,
+) {
     if i == names.len() {
         return cb(Ok(()));
     }
@@ -201,7 +253,9 @@ pub fn set_enabled(files: Vec<String>, on: bool, cb: impl FnOnce(Result<(), Stri
     let msg = if on { enable(&refs) } else { disable(&refs) };
     call(msg, move |r| match r {
         Err(e) => cb(Err(err_text(&e))),
-        Ok(_) => call(reload(), move |r| cb(r.map(|_| ()).map_err(|e| err_text(&e)))),
+        Ok(_) => call(reload(), move |r| {
+            cb(r.map(|_| ()).map_err(|e| err_text(&e)))
+        }),
     });
 }
 
@@ -214,8 +268,16 @@ mod tests {
         assert_eq!(signature_of(&start_unit("a.service")), "ss");
         assert_eq!(signature_of(&enable(&["a.service"])), "asbb");
         assert_eq!(signature_of(&disable(&["a.service"])), "asb");
-        assert_eq!(signature_of(&list_units_by_patterns(&["active"], &["x@*.service"])), "asas");
-        let m = start_transient("app-dev.freeseries.app@1x1.service", "/usr/bin/freeseries", &["/usr/bin/freeseries", "--minimized"], &["A=b".into()]);
+        assert_eq!(
+            signature_of(&list_units_by_patterns(&["active"], &["x@*.service"])),
+            "asas"
+        );
+        let m = start_transient(
+            "app-dev.freeseries.app@1x1.service",
+            "/usr/bin/freeseries",
+            &["/usr/bin/freeseries", "--minimized"],
+            &["A=b".into()],
+        );
         assert_eq!(signature_of(&m), "ssa(sv)a(sa(sv))");
     }
 }

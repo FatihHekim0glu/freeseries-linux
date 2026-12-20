@@ -38,7 +38,9 @@ pub fn handle(call: &Call) -> Handled {
 }
 
 fn desktop() -> Result<std::rc::Rc<dyn crate::DesktopSink>, String> {
-    crate::daemon::cx().desktop().ok_or_else(|| "there is no session bus: no tray and no notifications".to_string())
+    crate::daemon::cx()
+        .desktop()
+        .ok_or_else(|| "there is no session bus: no tray and no notifications".to_string())
 }
 
 /// The commands only `freeseriesd ctl` may send (the window has no use for them).
@@ -73,8 +75,14 @@ fn set_starts_with_windows(call: &Call) -> Handled {
         Ok(v) => v,
         Err(e) => return Handled::Now(Err(e)),
     };
-    if autostart_refused(cfg!(debug_assertions), crate::daemon::cx().instance.is_dev(), std::env::var_os("FREESERIES_ALLOW_AUTOSTART").is_some()) {
-        return Handled::Now(Err("Start on login only works in the installed app, not in a development build.".into()));
+    if autostart_refused(
+        cfg!(debug_assertions),
+        crate::daemon::cx().instance.is_dev(),
+        std::env::var_os("FREESERIES_ALLOW_AUTOSTART").is_some(),
+    ) {
+        return Handled::Now(Err(
+            "Start on login only works in the installed app, not in a development build.".into(),
+        ));
     }
     let reply = call.later();
     systemd::set_autostart(enabled, move |r| reply.send(r.map(|()| Value::Null)));
@@ -97,9 +105,18 @@ mod tests {
 
     #[test]
     fn a_development_build_does_not_touch_the_installed_unit() {
-        assert!(!autostart_refused(false, false, false), "the installed app may");
-        assert!(autostart_refused(true, false, false), "a debug build refuses, as on Windows");
-        assert!(autostart_refused(false, true, false), "so does the dev instance");
+        assert!(
+            !autostart_refused(false, false, false),
+            "the installed app may"
+        );
+        assert!(
+            autostart_refused(true, false, false),
+            "a debug build refuses, as on Windows"
+        );
+        assert!(
+            autostart_refused(false, true, false),
+            "so does the dev instance"
+        );
         assert!(!autostart_refused(true, true, true), "tests opt in");
     }
 }

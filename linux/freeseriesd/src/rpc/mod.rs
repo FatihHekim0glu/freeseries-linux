@@ -73,13 +73,22 @@ pub fn camel(name: &str) -> String {
 
 impl<'a> Call<'a> {
     pub fn new(cmd: &'a str, args: &'a Value, client: ClientId, id: &'a Value) -> Call<'a> {
-        Call { cmd, args, client, id }
+        Call {
+            cmd,
+            args,
+            client,
+            id,
+        }
     }
 
     /// An argument by its Rust name, looked up as Tauri's camelCase form of it (`after_eq` finds
     /// `afterEq`; a snake_case key sent by a client is not an alias). `null` counts as absent.
     pub fn arg(&self, name: &str) -> Option<&'a Value> {
-        let v = if name.contains('_') { self.args.get(camel(name)) } else { self.args.get(name) };
+        let v = if name.contains('_') {
+            self.args.get(camel(name))
+        } else {
+            self.args.get(name)
+        };
         v.filter(|v| !v.is_null())
     }
 
@@ -98,7 +107,12 @@ impl<'a> Call<'a> {
     /// down its side meanwhile still gets the reply (it stays until every `Responder` has answered).
     pub fn later(&self) -> Responder {
         ipc::owe(self.client);
-        Responder { main: cx().main.clone(), client: self.client, id: self.id.clone(), sent: false }
+        Responder {
+            main: cx().main.clone(),
+            client: self.client,
+            id: self.id.clone(),
+            sent: false,
+        }
     }
 }
 
@@ -265,11 +279,23 @@ mod tests {
         assert_eq!(call.arg("after_eq"), Some(&json!(true)));
         assert_eq!(call.arg("id"), Some(&json!("x")));
         assert_eq!(call.arg("gone"), None);
-        assert_eq!(call.arg("both_ways"), Some(&json!(2)), "the camelCase key is the argument");
-        assert_eq!(call.arg("snake_only"), None, "a snake_case key is refused (WP18 contract)");
+        assert_eq!(
+            call.arg("both_ways"),
+            Some(&json!(2)),
+            "the camelCase key is the argument"
+        );
+        assert_eq!(
+            call.arg("snake_only"),
+            None,
+            "a snake_case key is refused (WP18 contract)"
+        );
         assert_eq!(call.get::<bool>("after_eq"), Ok(true));
         assert_eq!(call.get::<Option<u32>>("missing"), Ok(None));
-        assert!(call.get::<u32>("missing").unwrap_err().contains("argument missing"));
+        assert!(
+            call.get::<u32>("missing")
+                .unwrap_err()
+                .contains("argument missing")
+        );
         let none = Value::Null;
         assert_eq!(Call::new("x", &none, 1, &id).arg("a"), None);
     }

@@ -163,16 +163,22 @@ fn with_server<R>(f: impl FnOnce(&mut Server) -> R) -> Option<R> {
 /// Creates the runtime directory (0700) and binds the socket (0600). A socket file that still accepts
 /// connections means this instance already runs; one that refuses them is left from a crash and replaced.
 pub fn bind(paths: &Paths) -> Result<UnixListener, String> {
-    ensure_private_dir(&paths.runtime).map_err(|e| format!("cannot create {}: {e}", paths.runtime.display()))?;
+    ensure_private_dir(&paths.runtime)
+        .map_err(|e| format!("cannot create {}: {e}", paths.runtime.display()))?;
     let path = paths.socket();
     if std::fs::symlink_metadata(&path).is_ok() {
         if UnixStream::connect(&path).is_ok() {
-            return Err(format!("freeseriesd is already running ({} answers)", path.display()));
+            return Err(format!(
+                "freeseriesd is already running ({} answers)",
+                path.display()
+            ));
         }
         let _ = std::fs::remove_file(&path);
     }
-    let listener = UnixListener::bind(&path).map_err(|e| format!("cannot listen on {}: {e}", path.display()))?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))?;
+    let listener = UnixListener::bind(&path)
+        .map_err(|e| format!("cannot listen on {}: {e}", path.display()))?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     Ok(listener)
 }
@@ -184,7 +190,9 @@ pub fn unbind(paths: &Paths) {
 
 /// Starts accepting clients; registers the reaper, the coalesced graph events and the exit hook.
 pub fn start(cx: &Rc<Daemon>, listener: UnixListener) {
-    let src = cx.lp.add_io(Fd(listener.as_raw_fd()), IoFlags::IN, |_| accept_all());
+    let src = cx
+        .lp
+        .add_io(Fd(listener.as_raw_fd()), IoFlags::IN, |_| accept_all());
     SERVER.with(|s| {
         *s.borrow_mut() = Some(Server {
             src: Some(src),
@@ -262,13 +270,22 @@ fn accept_all() {
         let stream = match accepted {
             Some(Ok((stream, _))) => stream,
             Some(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => return,
-            Some(Err(e)) if matches!(e.kind(), io::ErrorKind::Interrupted | io::ErrorKind::ConnectionAborted) => continue,
+            Some(Err(e))
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                continue;
+            }
             Some(Err(e)) => {
                 // EMFILE, ENFILE, ENOBUFS...: the connection stays in the backlog and the listener stays
                 // readable. Wait instead of spinning, and say it once.
                 with_server(|s| {
                     if !std::mem::replace(&mut s.accept_said, true) {
-                        log::warn!("ui socket: accept failed: {e}; retrying when a client leaves or in {ACCEPT_RETRY:?}");
+                        log::warn!(
+                            "ui socket: accept failed: {e}; retrying when a client leaves or in {ACCEPT_RETRY:?}"
+                        );
                     }
                     s.pause_accept();
                 });
@@ -279,7 +296,9 @@ fn accept_all() {
         let full = with_server(|s| {
             let full = s.clients.len() >= MAX_CLIENTS;
             if full && !std::mem::replace(&mut s.accept_said, true) {
-                log::warn!("ui socket: {MAX_CLIENTS} clients connected; closing new connections until one leaves");
+                log::warn!(
+                    "ui socket: {MAX_CLIENTS} clients connected; closing new connections until one leaves"
+                );
             }
             full
         });
@@ -309,7 +328,9 @@ fn accept_all() {
         }) else {
             return;
         };
-        let src = cx().lp.add_io(Fd(stream.as_raw_fd()), IoFlags::IN, move |_| on_ready(id));
+        let src = cx()
+            .lp
+            .add_io(Fd(stream.as_raw_fd()), IoFlags::IN, move |_| on_ready(id));
         with_server(|s| {
             s.clients.insert(
                 id,
@@ -334,11 +355,27 @@ fn accept_all() {
 
 /// `SO_PEERCRED` of a connected Unix socket.
 pub fn peer_cred(stream: &UnixStream) -> io::Result<libc::ucred> {
-    let mut cred: libc::ucred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut cred: libc::ucred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: cred and len are valid for getsockopt to write.
-    let r = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, &mut cred as *mut _ as *mut libc::c_void, &mut len) };
-    if r == 0 { Ok(cred) } else { Err(io::Error::last_os_error()) }
+    let r = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            &mut cred as *mut _ as *mut libc::c_void,
+            &mut len,
+        )
+    };
+    if r == 0 {
+        Ok(cred)
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// The client's socket is readable, writable or hung up.
@@ -411,13 +448,19 @@ fn on_ready(id: ClientId) {
     let too_long = too_long.get();
     if too_long {
         log::warn!("ui socket: client {id} sent a line over {MAX_LINE} bytes; closing it");
-        reply(id, &Value::Null, Err(format!("protocol: a line is longer than {MAX_LINE} bytes")));
+        reply(
+            id,
+            &Value::Null,
+            Err(format!("protocol: a line is longer than {MAX_LINE} bytes")),
+        );
     }
     if eof || too_long {
         data = Vec::new();
     }
     with_server(|s| {
-        let Some(c) = s.clients.get_mut(&id).filter(|c| !c.dead) else { return };
+        let Some(c) = s.clients.get_mut(&id).filter(|c| !c.dead) else {
+            return;
+        };
         if data.capacity() > 4 * READ_CHUNK && data.len() <= READ_CHUNK {
             data.shrink_to(READ_CHUNK); // a burst does not keep its buffer
         }
@@ -433,7 +476,9 @@ fn on_ready(id: ClientId) {
 /// Calls `f` for every complete line at the front of `buf` (without its `\n`; blank lines skipped) and
 /// returns how many bytes they take; the rest is an unfinished line.
 pub fn complete_lines(buf: &[u8], mut f: impl FnMut(&[u8])) -> usize {
-    let Some(last) = buf.iter().rposition(|&b| b == b'\n') else { return 0 };
+    let Some(last) = buf.iter().rposition(|&b| b == b'\n') else {
+        return 0;
+    };
     for line in buf[..last].split(|&b| b == b'\n') {
         if !line.iter().all(u8::is_ascii_whitespace) {
             f(line);
@@ -467,7 +512,13 @@ fn flush(c: &mut Client) {
 fn send(id: ClientId, mut line: Vec<u8>) {
     line.push(b'\n');
     with_server(|s| {
-        let Some(c) = s.clients.get_mut(&id).filter(|c| !c.dead && !c.write_closed) else { return };
+        let Some(c) = s
+            .clients
+            .get_mut(&id)
+            .filter(|c| !c.dead && !c.write_closed)
+        else {
+            return;
+        };
         c.out.extend_from_slice(&line);
         if c.out.len() > MAX_QUEUED {
             log::warn!("ui socket: client {id} is not reading; dropped");
@@ -528,7 +579,14 @@ pub fn send_event(client: ClientId, event: &str, data: &Value) {
 
 /// The connected window, if any.
 pub fn ui_client() -> Option<ClientId> {
-    with_server(|s| s.ui.filter(|id| s.clients.get(id).is_some_and(|c| !c.dead && !c.write_closed))).flatten()
+    with_server(|s| {
+        s.ui.filter(|id| {
+            s.clients
+                .get(id)
+                .is_some_and(|c| !c.dead && !c.write_closed)
+        })
+    })
+    .flatten()
 }
 
 /// What a client said it is, and its pid (from `SO_PEERCRED`).
@@ -541,7 +599,9 @@ pub fn peer(client: ClientId) -> Option<(Peer, u32)> {
 pub fn set_peer(client: ClientId, peer: Peer) -> Result<(), ClientId> {
     let r = with_server(|s| {
         if peer == Peer::Ui
-            && let Some(other) = s.ui.filter(|u| *u != client && s.clients.get(u).is_some_and(|c| !c.dead && !c.write_closed))
+            && let Some(other) = s.ui.filter(|u| {
+                *u != client && s.clients.get(u).is_some_and(|c| !c.dead && !c.write_closed)
+            })
         {
             return Err(other);
         }
@@ -582,7 +642,12 @@ fn reap() {
         if !s.clients.values().any(|c| c.dead) {
             return None;
         }
-        let dead: Vec<ClientId> = s.clients.iter().filter(|(_, c)| c.dead).map(|(id, _)| *id).collect();
+        let dead: Vec<ClientId> = s
+            .clients
+            .iter()
+            .filter(|(_, c)| c.dead)
+            .map(|(id, _)| *id)
+            .collect();
         let mut gone = Vec::with_capacity(dead.len());
         let mut slot_freed = false;
         for id in dead {
@@ -601,7 +666,9 @@ fn reap() {
         Some((gone, slot_freed, s.on_disconnect.clone()))
     })
     .flatten();
-    let Some((gone, slot_freed, hooks)) = gone else { return };
+    let Some((gone, slot_freed, hooks)) = gone else {
+        return;
+    };
     let cx = cx();
     if slot_freed {
         // Only when the window that left still held the slot: a new window's `hello` handled in the same
@@ -626,7 +693,12 @@ pub struct Bus {
 
 impl Bus {
     pub fn new(main: Main) -> Bus {
-        Bus { main, present: AtomicBool::new(false), next: AtomicU64::new(1), pending: Mutex::new(HashMap::new()) }
+        Bus {
+            main,
+            present: AtomicBool::new(false),
+            next: AtomicU64::new(1),
+            pending: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Whether a window is connected now.
@@ -666,9 +738,15 @@ impl UiBus for Bus {
         let (tx, rx) = mpsc::sync_channel(1);
         // Registered before the presence check: a window that leaves after the check fails this request
         // at once (`fail_pending` drops its sender) instead of letting it wait out `timeout`.
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, tx);
         if !self.present() {
-            self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            self.pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
             return Err(Unavailable::NoUi);
         }
         let data = match data {
@@ -681,7 +759,10 @@ impl UiBus for Bus {
         };
         self.emit(event, data);
         let r = rx.recv_timeout(timeout);
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
         r.map_err(|e| match e {
             mpsc::RecvTimeoutError::Timeout => Unavailable::Timeout,
             mpsc::RecvTimeoutError::Disconnected => Unavailable::NoUi,
@@ -689,7 +770,12 @@ impl UiBus for Bus {
     }
 
     fn answer(&self, id: u64, value: Value) {
-        if let Some(tx) = self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
+        if let Some(tx) = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id)
+        {
             let _ = tx.try_send(value);
         }
     }

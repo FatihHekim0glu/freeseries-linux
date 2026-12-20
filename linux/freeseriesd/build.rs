@@ -2,9 +2,12 @@
 // build.rs. `FREESERIES_COMMIT` in the environment wins (a packaged build from a tarball has no git).
 fn main() {
     println!("cargo:rerun-if-env-changed=FREESERIES_COMMIT");
-    let commit = std::env::var("FREESERIES_COMMIT").ok().filter(|c| !c.is_empty()).unwrap_or_else(|| {
-        git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".into())
-    });
+    let commit = std::env::var("FREESERIES_COMMIT")
+        .ok()
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| {
+            git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".into())
+        });
     println!("cargo:rustc-env=FREESERIES_COMMIT={commit}");
     // A worktree keeps HEAD and its log in its own git dir; a commit or checkout rewrites logs/HEAD.
     if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]) {
@@ -14,6 +17,10 @@ fn main() {
 }
 
 fn git(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git").args(args).output().ok().filter(|o| o.status.success())?;
+    let out = std::process::Command::new("git")
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }

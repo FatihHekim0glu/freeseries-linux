@@ -30,7 +30,9 @@ use crate::dbus::systemd;
 use crate::paths::Instance;
 
 /// Stage 1: the UI runs the policy, so it starts with the daemon, hidden. WP26 turns this off when the
-/// daemon owns every area (Stage 2: the UI starts on demand only).
+/// daemon owns every area (Stage 2: the UI starts on demand only). It gates ONLY the hidden launch: with
+/// no session bus or no StatusNotifierWatcher the window still opens at start (plan §11.3, the app is
+/// never invisible), whatever this says.
 pub const LAUNCH_AT_START: bool = true;
 
 /// How long start-up waits for the tray's answer (is there a StatusNotifierWatcher?) before it launches
@@ -57,7 +59,11 @@ pub fn ui_args(exe: &str, page: Option<&str>, minimized: bool) -> Vec<String> {
 
 /// The unit name prefix: the app id the compositor and systemd see, per instance.
 pub fn unit_prefix(instance: Instance) -> &'static str {
-    if instance.is_dev() { "app-dev.freeseries.dev" } else { "app-dev.freeseries.app" }
+    if instance.is_dev() {
+        "app-dev.freeseries.dev"
+    } else {
+        "app-dev.freeseries.app"
+    }
 }
 
 /// Unique per launch and per daemon run (a restarted daemon must not collide with a UI unit that is
@@ -89,8 +95,13 @@ pub fn spawn_detached(argv: &[String], token: Option<&str>) -> std::io::Result<l
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     use std::ptr::null_mut;
-    let cstr = |b: &[u8]| CString::new(b).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput));
-    let args: Vec<CString> = argv.iter().map(|a| cstr(a.as_bytes())).collect::<Result<_, _>>()?;
+    let cstr = |b: &[u8]| {
+        CString::new(b).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+    };
+    let args: Vec<CString> = argv
+        .iter()
+        .map(|a| cstr(a.as_bytes()))
+        .collect::<Result<_, _>>()?;
     let mut env: Vec<CString> = std::env::vars_os()
         .filter(|(k, _)| k.as_bytes() != b"XDG_ACTIVATION_TOKEN")
         .map(|(k, v)| cstr(&[k.as_bytes(), b"=", v.as_bytes()].concat()))
@@ -109,8 +120,20 @@ pub fn spawn_detached(argv: &[String], token: Option<&str>) -> std::io::Result<l
         let mut at: libc::posix_spawnattr_t = std::mem::zeroed();
         libc::posix_spawn_file_actions_init(&mut fa);
         libc::posix_spawnattr_init(&mut at);
-        libc::posix_spawn_file_actions_addopen(&mut fa, 0, c"/dev/null".as_ptr(), libc::O_RDONLY, 0);
-        libc::posix_spawn_file_actions_addopen(&mut fa, 1, c"/dev/null".as_ptr(), libc::O_WRONLY, 0);
+        libc::posix_spawn_file_actions_addopen(
+            &mut fa,
+            0,
+            c"/dev/null".as_ptr(),
+            libc::O_RDONLY,
+            0,
+        );
+        libc::posix_spawn_file_actions_addopen(
+            &mut fa,
+            1,
+            c"/dev/null".as_ptr(),
+            libc::O_WRONLY,
+            0,
+        );
         let mut none: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut none);
         let mut dfl: libc::sigset_t = std::mem::zeroed();
@@ -118,10 +141,19 @@ pub fn spawn_detached(argv: &[String], token: Option<&str>) -> std::io::Result<l
         libc::sigaddset(&mut dfl, libc::SIGPIPE);
         libc::posix_spawnattr_setsigmask(&mut at, &none);
         libc::posix_spawnattr_setsigdefault(&mut at, &dfl);
-        let flags = libc::POSIX_SPAWN_SETSID as libc::c_int | libc::POSIX_SPAWN_SETSIGMASK | libc::POSIX_SPAWN_SETSIGDEF;
+        let flags = libc::POSIX_SPAWN_SETSID as libc::c_int
+            | libc::POSIX_SPAWN_SETSIGMASK
+            | libc::POSIX_SPAWN_SETSIGDEF;
         libc::posix_spawnattr_setflags(&mut at, flags as libc::c_short);
         let mut pid: libc::pid_t = 0;
-        let r = libc::posix_spawn(&mut pid, args[0].as_ptr(), &fa, &at, argp.as_ptr(), envp.as_ptr());
+        let r = libc::posix_spawn(
+            &mut pid,
+            args[0].as_ptr(),
+            &fa,
+            &at,
+            argp.as_ptr(),
+            envp.as_ptr(),
+        );
         libc::posix_spawn_file_actions_destroy(&mut fa);
         libc::posix_spawnattr_destroy(&mut at);
         if r != 0 {
@@ -135,6 +167,9 @@ struct State {
     launches: u32,
     /// Pids of fallback-spawned UIs, reaped on SIGCHLD.
     children: Vec<libc::pid_t>,
+    /// `start()` has run (a tray verdict that comes earlier is kept in `early_verdict`).
+    started: bool,
+    early_verdict: Option<bool>,
     /// The start-up launch has been decided (done, or skipped because a window already exists).
     startup_done: bool,
     startup_deadline: Option<Instant>,
@@ -142,7 +177,7 @@ struct State {
 }
 
 thread_local! {
-    static STATE: RefCell<State> = const { RefCell::new(State { launches: 0, children: Vec::new(), startup_done: true, startup_deadline: None, _sigchld: None }) };
+    static STATE: RefCell<State> = const { RefCell::new(State { launches: 0, children: Vec::new(), started: false, early_verdict: None, startup_done: false, startup_deadline: None, _sigchld: None }) };
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
@@ -161,18 +196,24 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     });
     let src = cx.lp.add_signal_local(Signal::CHILD, reap);
     with(|s| s._sigchld = Some(src));
-    if !LAUNCH_AT_START {
-        return Ok(());
-    }
+    let early = with(|s| {
+        s.started = true;
+        s.early_verdict.take()
+    });
     if conn().is_none() {
         // No session bus, so no tray either: open the window, or the app would be invisible.
         launch_at_start(false);
         return Ok(());
     }
-    with(|s| {
-        s.startup_done = false;
-        s.startup_deadline = Some(Instant::now() + VERDICT_PATIENCE);
-    });
+    if let Some(host) = early {
+        launch_at_start(host);
+        return Ok(());
+    }
+    if !LAUNCH_AT_START {
+        // Stage 2: nothing starts hidden; only a "no watcher" verdict (tray_verdict) opens the window.
+        return Ok(());
+    }
+    with(|s| s.startup_deadline = Some(Instant::now() + VERDICT_PATIENCE));
     cx.on_iteration(|| {
         let deadline = with(|s| s.startup_deadline)?;
         if Instant::now() >= deadline {
@@ -184,14 +225,26 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     Ok(())
 }
 
-/// The tray's first answer: with a host the UI starts hidden, without one it opens.
+/// The tray's first answer: with a host the UI starts hidden (Stage 1), without one it opens. An answer
+/// that arrives before `start()` is kept for it.
 pub fn tray_verdict(host: bool) {
-    launch_at_start(host);
+    let early = with(|s| {
+        if !s.started {
+            s.early_verdict = Some(host);
+        }
+        !s.started
+    });
+    if !early {
+        launch_at_start(host);
+    }
 }
 
-/// The Stage 1 launch, once.
+/// The start-up launch, once. `hidden` (a tray exists) only happens in Stage 1; a visible launch always does.
 fn launch_at_start(hidden: bool) {
     if with(|s| std::mem::replace(&mut s.startup_done, true)) {
+        return;
+    }
+    if hidden && !LAUNCH_AT_START {
         return;
     }
     with(|s| s.startup_deadline = None);
@@ -202,9 +255,13 @@ fn launch_at_start(hidden: bool) {
     // A UI unit that outlived the previous daemon is reconnecting (backoff): a second window would only
     // be told "already open". Ask systemd for one (the fallback UI dies with the daemon, so it never counts).
     let pattern = format!("{}@*.service", unit_prefix(cx.instance));
-    systemd::call(systemd::list_units_by_patterns(&["active", "activating"], &[&pattern]), move |r| {
-        match r.and_then(|m| systemd::parse_units(&m)) {
-            Ok(units) if !units.is_empty() => log::info!("ui: {} is still running; not starting another", units[0].name),
+    systemd::call(
+        systemd::list_units_by_patterns(&["active", "activating"], &[&pattern]),
+        move |r| match r.and_then(|m| systemd::parse_units(&m)) {
+            Ok(units) if !units.is_empty() => log::info!(
+                "ui: {} is still running; not starting another",
+                units[0].name
+            ),
             _ => {
                 if let Some(cx) = try_cx()
                     && !cx.ui.present()
@@ -212,8 +269,8 @@ fn launch_at_start(hidden: bool) {
                     launch(None, None, hidden);
                 }
             }
-        }
-    });
+        },
+    );
 }
 
 /// Opens the window, or raises it when it is already open. `token` is the XDG activation token of the
@@ -231,7 +288,9 @@ pub fn launch(page: Option<&str>, token: Option<String>, minimized: bool) {
     let Some(cx) = try_cx() else { return };
     let exe = ui_exe();
     if !Path::new(&exe).is_file() {
-        log::error!("ui: {exe} does not exist (FREESERIES_UI overrides the path); the window cannot open");
+        log::error!(
+            "ui: {exe} does not exist (FREESERIES_UI overrides the path); the window cannot open"
+        );
         return;
     }
     let argv = ui_args(&exe, page, minimized);
@@ -249,7 +308,10 @@ pub fn launch(page: Option<&str>, token: Option<String>, minimized: bool) {
     conn.call(msg, move |r| match r {
         Ok(_) => log::info!("ui: started {unit}"),
         Err(e) => {
-            log::warn!("ui: StartTransientUnit failed ({}); starting it directly", err_text(&e));
+            log::warn!(
+                "ui: StartTransientUnit failed ({}); starting it directly",
+                err_text(&e)
+            );
             spawn(&argv, token.as_deref());
         }
     });
@@ -270,7 +332,8 @@ fn spawn(argv: &[String], token: Option<&str>) {
 fn reap() {
     with(|s| {
         // waitpid: 0 = still running (keep), the pid = reaped, -1 = not ours any more.
-        s.children.retain(|&pid| unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } == 0);
+        s.children
+            .retain(|&pid| unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } == 0);
     });
 }
 
@@ -287,21 +350,39 @@ mod tests {
     #[test]
     fn arguments() {
         assert_eq!(ui_args("/u/freeseries", None, false), ["/u/freeseries"]);
-        assert_eq!(ui_args("/u/freeseries", None, true), ["/u/freeseries", "--minimized"]);
-        assert_eq!(ui_args("/u/freeseries", Some("ear"), false), ["/u/freeseries", "--page", "ear"]);
+        assert_eq!(
+            ui_args("/u/freeseries", None, true),
+            ["/u/freeseries", "--minimized"]
+        );
+        assert_eq!(
+            ui_args("/u/freeseries", Some("ear"), false),
+            ["/u/freeseries", "--page", "ear"]
+        );
     }
 
     #[test]
     fn unit_names_cannot_collide_across_daemon_runs() {
-        assert_eq!(unit_name(Instance::Release, 4242, 1), "app-dev.freeseries.app@4242x1.service");
-        assert_ne!(unit_name(Instance::Release, 4242, 1), unit_name(Instance::Release, 4243, 1));
-        assert_eq!(unit_name(Instance::Dev, 7, 2), "app-dev.freeseries.dev@7x2.service");
+        assert_eq!(
+            unit_name(Instance::Release, 4242, 1),
+            "app-dev.freeseries.app@4242x1.service"
+        );
+        assert_ne!(
+            unit_name(Instance::Release, 4242, 1),
+            unit_name(Instance::Release, 4243, 1)
+        );
+        assert_eq!(
+            unit_name(Instance::Dev, 7, 2),
+            "app-dev.freeseries.dev@7x2.service"
+        );
     }
 
     #[test]
     fn environment_of_the_unit() {
         assert!(unit_env(Instance::Release, None).is_empty());
-        assert_eq!(unit_env(Instance::Dev, Some("tok")), ["FREESERIES_INSTANCE=dev", "XDG_ACTIVATION_TOKEN=tok"]);
+        assert_eq!(
+            unit_env(Instance::Dev, Some("tok")),
+            ["FREESERIES_INSTANCE=dev", "XDG_ACTIVATION_TOKEN=tok"]
+        );
     }
 
     #[test]

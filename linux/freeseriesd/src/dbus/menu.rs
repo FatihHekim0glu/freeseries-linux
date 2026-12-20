@@ -46,7 +46,11 @@ struct Node {
 
 impl Node {
     fn same_shape(&self, o: &Node) -> bool {
-        self.id == o.id && self.sep == o.sep && self.submenu == o.submenu && self.children == o.children && self.toggle.is_some() == o.toggle.is_some()
+        self.id == o.id
+            && self.sep == o.sep
+            && self.submenu == o.submenu
+            && self.children == o.children
+            && self.toggle.is_some() == o.toggle.is_some()
     }
 }
 
@@ -87,7 +91,13 @@ pub const QUIT: &str = "quit";
 
 impl Menu {
     pub fn new(product: &str) -> Menu {
-        let mut m = Menu { nodes: Vec::new(), ids: Vec::new(), next_id: 1, revision: 0, clicked: Vec::new() };
+        let mut m = Menu {
+            nodes: Vec::new(),
+            ids: Vec::new(),
+            next_id: 1,
+            revision: 0,
+            clicked: Vec::new(),
+        };
         m.set(product, &[]);
         m.revision = 1;
         m
@@ -104,14 +114,31 @@ impl Menu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push(&mut self, out: &mut Vec<Node>, parent: usize, key: String, label: &str, sep: bool, toggle: Option<bool>, submenu: bool) -> usize {
+    fn push(
+        &mut self,
+        out: &mut Vec<Node>,
+        parent: usize,
+        key: String,
+        label: &str,
+        sep: bool,
+        toggle: Option<bool>,
+        submenu: bool,
+    ) -> usize {
         // Keys are unique in tray.ts; guard anyway so two nodes never share an id.
         let mut key = key;
         while out.iter().any(|n| n.key == key) {
             key.push('#');
         }
         let id = self.id_for(&key);
-        out.push(Node { id, key, label: label.replace('_', "__"), sep, toggle, submenu, children: Vec::new() });
+        out.push(Node {
+            id,
+            key,
+            label: label.replace('_', "__"),
+            sep,
+            toggle,
+            submenu,
+            children: Vec::new(),
+        });
         let ix = out.len() - 1;
         out[parent].children.push(id);
         ix
@@ -126,28 +153,71 @@ impl Menu {
                 let ix = self.push(out, parent, it.id.clone(), &it.label, false, None, true);
                 self.push_items(out, ix, sub);
             } else {
-                self.push(out, parent, it.id.clone(), &it.label, false, it.checked, false);
+                self.push(
+                    out,
+                    parent,
+                    it.id.clone(),
+                    &it.label,
+                    false,
+                    it.checked,
+                    false,
+                );
             }
         }
     }
 
     /// Replaces the UI's part of the menu and says what the host must be told.
     pub fn set(&mut self, product: &str, items: &[TrayItem]) -> Change {
-        let mut out = vec![Node { id: 0, key: String::new(), label: String::new(), sep: false, toggle: None, submenu: true, children: Vec::new() }];
-        self.push(&mut out, 0, OPEN.into(), &format!("Open {product}"), false, None, false);
+        let mut out = vec![Node {
+            id: 0,
+            key: String::new(),
+            label: String::new(),
+            sep: false,
+            toggle: None,
+            submenu: true,
+            children: Vec::new(),
+        }];
+        self.push(
+            &mut out,
+            0,
+            OPEN.into(),
+            &format!("Open {product}"),
+            false,
+            None,
+            false,
+        );
         if !items.is_empty() {
             self.push(&mut out, 0, "-open".into(), "", true, None, false);
             self.push_items(&mut out, 0, items);
         }
         self.push(&mut out, 0, "-quit".into(), "", true, None, false);
-        self.push(&mut out, 0, QUIT.into(), "Quit (stops audio processing)", false, None, false);
+        self.push(
+            &mut out,
+            0,
+            QUIT.into(),
+            "Quit (stops audio processing)",
+            false,
+            None,
+            false,
+        );
 
-        let change = if out.len() != self.nodes.len() || out.iter().zip(&self.nodes).any(|(a, b)| !a.same_shape(b)) {
+        let change = if out.len() != self.nodes.len()
+            || out.iter().zip(&self.nodes).any(|(a, b)| !a.same_shape(b))
+        {
             self.revision += 1;
             Change::Layout
         } else {
-            let changed: Vec<i32> = out.iter().zip(&self.nodes).filter(|(a, b)| a != b).map(|(a, _)| a.id).collect();
-            if changed.is_empty() { Change::None } else { Change::Props(changed) }
+            let changed: Vec<i32> = out
+                .iter()
+                .zip(&self.nodes)
+                .filter(|(a, b)| a != b)
+                .map(|(a, _)| a.id)
+                .collect();
+            if changed.is_empty() {
+                Change::None
+            } else {
+                Change::Props(changed)
+            }
         };
         self.nodes = out;
         change
@@ -208,7 +278,9 @@ impl Menu {
                 }
                 for &child in &self.nodes[ix].children {
                     if let Some(c) = self.index(child) {
-                        a.append_variant(&Signature::from("(ia{sv}av)"), |v| self.append_layout(v, c, if depth < 0 { -1 } else { depth - 1 }, filter));
+                        a.append_variant(&Signature::from("(ia{sv}av)"), |v| {
+                            self.append_layout(v, c, if depth < 0 { -1 } else { depth - 1 }, filter)
+                        });
                     }
                 }
             });
@@ -217,7 +289,11 @@ impl Menu {
 
     fn append_group(&self, ia: &mut IterAppend, ids: &[i32], filter: &[String]) {
         ia.append_array(&Signature::from("(ia{sv})"), |a| {
-            let all: Vec<usize> = if ids.is_empty() { (0..self.nodes.len()).collect() } else { ids.iter().filter_map(|&id| self.index(id)).collect() };
+            let all: Vec<usize> = if ids.is_empty() {
+                (0..self.nodes.len()).collect()
+            } else {
+                ids.iter().filter_map(|&id| self.index(id)).collect()
+            };
             for ix in all {
                 a.append_struct(|s| {
                     s.append(self.nodes[ix].id);
@@ -231,7 +307,9 @@ impl Menu {
     pub fn change_signal(&self, change: &Change) -> Option<Message> {
         match change {
             Change::None => None,
-            Change::Layout => Some(signal(MENU_PATH, MENU_IFACE, "LayoutUpdated").append2(self.revision, 0i32)),
+            Change::Layout => {
+                Some(signal(MENU_PATH, MENU_IFACE, "LayoutUpdated").append2(self.revision, 0i32))
+            }
             Change::Props(ids) => {
                 let mut m = signal(MENU_PATH, MENU_IFACE, "ItemsPropertiesUpdated");
                 let mut ia = IterAppend::new(&mut m);
@@ -260,15 +338,26 @@ impl Append for LayoutSig {
 type Event = (i32, String, Variant<Box<dyn RefArg>>, u32);
 
 fn unknown(id: i32) -> MethodErr {
-    MethodErr::from(("org.freedesktop.DBus.Error.InvalidArgs", format!("unknown menu id {id}")))
+    MethodErr::from((
+        "org.freedesktop.DBus.Error.InvalidArgs",
+        format!("unknown menu id {id}"),
+    ))
 }
 
 pub fn register_iface(cr: &mut Crossroads) -> IfaceToken<Menu> {
     cr.register(MENU_IFACE, |b: &mut IfaceBuilder<Menu>| {
-        b.property("Version").get(|_, _| Ok(3u32)).emits_changed_const();
-        b.property("TextDirection").get(|_, _| Ok("ltr".to_string())).emits_changed_const();
-        b.property("Status").get(|_, _| Ok("normal".to_string())).emits_changed_false();
-        b.property("IconThemePath").get(|_, _| Ok(Vec::<String>::new())).emits_changed_false();
+        b.property("Version")
+            .get(|_, _| Ok(3u32))
+            .emits_changed_const();
+        b.property("TextDirection")
+            .get(|_, _| Ok("ltr".to_string()))
+            .emits_changed_const();
+        b.property("Status")
+            .get(|_, _| Ok("normal".to_string()))
+            .emits_changed_false();
+        b.property("IconThemePath")
+            .get(|_, _| Ok(Vec::<String>::new()))
+            .emits_changed_false();
 
         b.method_with_cr_custom::<(i32, i32, Vec<String>), (u32, LayoutSig), _, _>(
             "GetLayout",
@@ -306,44 +395,83 @@ pub fn register_iface(cr: &mut Crossroads) -> IfaceToken<Menu> {
                 Some(ctx)
             },
         );
-        b.method_with_cr_custom::<(i32, String), (Variant<String>,), _, _>("GetProperty", ("id", "name"), ("value",), |mut ctx, cr, (id, name)| {
-            let path = ctx.path().clone();
-            let Some(m) = cr.data_mut::<Menu>(&path) else { return Some(ctx) };
-            match m.index(id).and_then(|ix| m.props(ix).find(|(k, _)| *k == name)) {
-                Some((_, v)) => ctx.do_reply(|msg| v.append_variant(&mut IterAppend::new(msg))),
-                None => {
-                    ctx.reply::<()>(Err(MethodErr::from(("org.freedesktop.DBus.Error.InvalidArgs", format!("no property {name} on {id}")))));
+        b.method_with_cr_custom::<(i32, String), (Variant<String>,), _, _>(
+            "GetProperty",
+            ("id", "name"),
+            ("value",),
+            |mut ctx, cr, (id, name)| {
+                let path = ctx.path().clone();
+                let Some(m) = cr.data_mut::<Menu>(&path) else {
+                    return Some(ctx);
+                };
+                match m
+                    .index(id)
+                    .and_then(|ix| m.props(ix).find(|(k, _)| *k == name))
+                {
+                    Some((_, v)) => ctx.do_reply(|msg| v.append_variant(&mut IterAppend::new(msg))),
+                    None => {
+                        ctx.reply::<()>(Err(MethodErr::from((
+                            "org.freedesktop.DBus.Error.InvalidArgs",
+                            format!("no property {name} on {id}"),
+                        ))));
+                    }
                 }
-            }
-            Some(ctx)
-        });
-        b.method("Event", ("id", "eventId", "data", "timestamp"), (), |_, m: &mut Menu, (id, ev, _data, _ts): Event| {
-            if ev == "clicked"
-                && let Some(key) = m.key_of(id)
-            {
-                let key = key.to_string();
-                m.clicked.push(key);
-            }
-            Ok(())
-        });
-        b.method("EventGroup", ("events",), ("idErrors",), |_, m: &mut Menu, (events,): (Vec<Event>,)| {
-            let mut errors = Vec::new();
-            for (id, ev, _, _) in events {
-                match m.key_of(id).map(str::to_string) {
-                    Some(key) if ev == "clicked" => m.clicked.push(key),
-                    Some(_) => {}
-                    None => errors.push(id),
+                Some(ctx)
+            },
+        );
+        b.method(
+            "Event",
+            ("id", "eventId", "data", "timestamp"),
+            (),
+            |_, m: &mut Menu, (id, ev, _data, _ts): Event| {
+                if ev == "clicked"
+                    && let Some(key) = m.key_of(id)
+                {
+                    let key = key.to_string();
+                    m.clicked.push(key);
                 }
-            }
-            Ok((errors,))
-        });
-        b.method("AboutToShow", ("id",), ("needUpdate",), |_, _: &mut Menu, (_id,): (i32,)| Ok((false,)));
-        b.method("AboutToShowGroup", ("ids",), ("updatesNeeded", "idErrors"), |_, m: &mut Menu, (ids,): (Vec<i32>,)| {
-            let errors: Vec<i32> = ids.into_iter().filter(|id| m.index(*id).is_none()).collect();
-            Ok((Vec::<i32>::new(), errors))
-        });
+                Ok(())
+            },
+        );
+        b.method(
+            "EventGroup",
+            ("events",),
+            ("idErrors",),
+            |_, m: &mut Menu, (events,): (Vec<Event>,)| {
+                let mut errors = Vec::new();
+                for (id, ev, _, _) in events {
+                    match m.key_of(id).map(str::to_string) {
+                        Some(key) if ev == "clicked" => m.clicked.push(key),
+                        Some(_) => {}
+                        None => errors.push(id),
+                    }
+                }
+                Ok((errors,))
+            },
+        );
+        b.method(
+            "AboutToShow",
+            ("id",),
+            ("needUpdate",),
+            |_, _: &mut Menu, (_id,): (i32,)| Ok((false,)),
+        );
+        b.method(
+            "AboutToShowGroup",
+            ("ids",),
+            ("updatesNeeded", "idErrors"),
+            |_, m: &mut Menu, (ids,): (Vec<i32>,)| {
+                let errors: Vec<i32> = ids
+                    .into_iter()
+                    .filter(|id| m.index(*id).is_none())
+                    .collect();
+                Ok((Vec::<i32>::new(), errors))
+            },
+        );
         b.signal::<(u32, i32), _>("LayoutUpdated", ("revision", "parent"));
-        b.signal::<(Vec<(i32, PropMap)>, Vec<(i32, Vec<String>)>), _>("ItemsPropertiesUpdated", ("updatedProps", "removedProps"));
+        b.signal::<(Vec<(i32, PropMap)>, Vec<(i32, Vec<String>)>), _>(
+            "ItemsPropertiesUpdated",
+            ("updatedProps", "removedProps"),
+        );
         b.signal::<(i32, u32), _>("ItemActivationRequested", ("id", "timestamp"));
     })
 }
@@ -365,9 +493,15 @@ mod tests {
         assert_eq!(m.set("FreeSeries", &tray(T1)), Change::Layout);
         assert_eq!(m.revision, 2);
         assert_eq!(m.set("FreeSeries", &tray(T1)), Change::None);
-        let flipped = T1.replace(r#""label":"EQ on","checked":true"#, r#""label":"EQ on","checked":false"#);
+        let flipped = T1.replace(
+            r#""label":"EQ on","checked":true"#,
+            r#""label":"EQ on","checked":false"#,
+        );
         let id = m.id_of("bypass").unwrap();
-        assert_eq!(m.set("FreeSeries", &tray(&flipped)), Change::Props(vec![id]));
+        assert_eq!(
+            m.set("FreeSeries", &tray(&flipped)),
+            Change::Props(vec![id])
+        );
         assert_eq!(m.revision, 2, "property-only change keeps the revision");
         // ids are stable across a structural change
         let fewer = r#"[{"id":"bypass","label":"EQ on","checked":true}]"#;

@@ -59,7 +59,9 @@ pub fn remove_match(rule: &str) -> Message {
 
 /// Match rule for `NameOwnerChanged` of one well-known name.
 pub fn owner_rule(name: &str) -> String {
-    format!("type='signal',sender='{BUS}',interface='{BUS}',member='NameOwnerChanged',arg0='{name}'")
+    format!(
+        "type='signal',sender='{BUS}',interface='{BUS}',member='NameOwnerChanged',arg0='{name}'"
+    )
 }
 
 /// `RequestName(name, DBUS_NAME_FLAG_DO_NOT_QUEUE)`.
@@ -69,7 +71,11 @@ pub fn request_name(name: &str) -> Message {
 
 /// `err.name: err.message`, for logs and RPC errors.
 pub fn err_text(e: &::dbus::Error) -> String {
-    format!("{}: {}", e.name().unwrap_or("error"), e.message().unwrap_or(""))
+    format!(
+        "{}: {}",
+        e.name().unwrap_or("error"),
+        e.message().unwrap_or("")
+    )
 }
 
 /// True for the errors that mean "nobody provides this" (no tray host, no notification daemon, no
@@ -143,9 +149,17 @@ impl Conn {
         let mut ch = if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
             Channel::get_private(BusType::Session)
         } else {
-            let socket = cx.paths.runtime.parent().map(|run| run.join("bus")).filter(|p| p.exists());
-            let socket = socket.ok_or("no session bus (DBUS_SESSION_BUS_ADDRESS is not set): no tray, no notifications")?;
-            Channel::open_private(&format!("unix:path={}", socket.display())).and_then(|mut ch| ch.register().map(|_| ch))
+            let socket = cx
+                .paths
+                .runtime
+                .parent()
+                .map(|run| run.join("bus"))
+                .filter(|p| p.exists());
+            let socket = socket.ok_or(
+                "no session bus (DBUS_SESSION_BUS_ADDRESS is not set): no tray, no notifications",
+            )?;
+            Channel::open_private(&format!("unix:path={}", socket.display()))
+                .and_then(|mut ch| ch.register().map(|_| ch))
         }
         .map_err(|e| format!("cannot connect to the session bus: {}", err_text(&e)))?;
         ch.set_watch_enabled(true);
@@ -176,7 +190,10 @@ impl Conn {
     }
 
     pub fn unique_name(&self) -> String {
-        self.ch.unique_name().map(|n| n.to_string()).unwrap_or_default()
+        self.ch
+            .unique_name()
+            .map(|n| n.to_string())
+            .unwrap_or_default()
     }
 
     /// False once the bus went away (logout, or the broker died).
@@ -208,14 +225,20 @@ impl Conn {
             Some(Ok(serial)) => (serial, now + timeout),
             _ => (0, now),
         };
-        self.pending.borrow_mut().push(Pending { serial, deadline, cb: Box::new(cb) });
+        self.pending.borrow_mut().push(Pending {
+            serial,
+            deadline,
+            cb: Box::new(cb),
+        });
     }
 
     /// Every signal that arrives goes to `handler`, which filters by itself. Adds the match rule `rule`
     /// to the bus first (replies are not awaited: the bus handles our messages in order).
     pub fn subscribe(&self, rule: &str, handler: impl FnMut(&Message) + 'static) {
         self.send(add_match(rule));
-        self.handlers.borrow_mut().push(Rc::new(RefCell::new(handler)));
+        self.handlers
+            .borrow_mut()
+            .push(Rc::new(RefCell::new(handler)));
     }
 
     /// `f(old_owner, new_owner)` whenever the owner of `name` changes (a service starts, stops or restarts).
@@ -262,7 +285,10 @@ impl Conn {
                     let serial = msg.get_reply_serial();
                     let found = {
                         let mut pending = self.pending.borrow_mut();
-                        pending.iter().position(|p| Some(p.serial) == serial).map(|i| pending.swap_remove(i))
+                        pending
+                            .iter()
+                            .position(|p| Some(p.serial) == serial)
+                            .map(|i| pending.swap_remove(i))
                     };
                     // None: a late reply after a timeout.
                     if let Some(p) = found {
@@ -288,7 +314,9 @@ impl Conn {
     /// source is dropped in `tick`, not inside its own callback).
     fn lose(&self) {
         if !self.lost.replace(true) {
-            log::warn!("the session bus went away: no more tray, notifications or hotkeys until the daemon restarts");
+            log::warn!(
+                "the session bus went away: no more tray, notifications or hotkeys until the daemon restarts"
+            );
         }
     }
 
@@ -300,10 +328,17 @@ impl Conn {
             let due = {
                 let mut pending = self.pending.borrow_mut();
                 let lost = self.lost.get();
-                pending.iter().position(|p| lost || p.deadline <= now).map(|i| pending.swap_remove(i))
+                pending
+                    .iter()
+                    .position(|p| lost || p.deadline <= now)
+                    .map(|i| pending.swap_remove(i))
             };
             let Some(p) = due else { break };
-            let name = if self.lost.get() { "org.freedesktop.DBus.Error.Disconnected" } else { "org.freedesktop.DBus.Error.NoReply" };
+            let name = if self.lost.get() {
+                "org.freedesktop.DBus.Error.Disconnected"
+            } else {
+                "org.freedesktop.DBus.Error.NoReply"
+            };
             (p.cb)(Err(::dbus::Error::new_custom(name, "no reply")));
         }
         if self.lost.get() {
@@ -314,7 +349,15 @@ impl Conn {
         if want != self.out.get() {
             self.out.set(want);
             if let Some(src) = self.src.borrow().as_ref() {
-                update_io(self.lp, src, if want { IoFlags::IN | IoFlags::OUT } else { IoFlags::IN });
+                update_io(
+                    self.lp,
+                    src,
+                    if want {
+                        IoFlags::IN | IoFlags::OUT
+                    } else {
+                        IoFlags::IN
+                    },
+                );
             }
         }
         self.pending.borrow().iter().map(|p| p.deadline).min()

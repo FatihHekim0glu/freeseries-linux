@@ -44,8 +44,15 @@ pub fn message(app_name: &str, desktop_entry: &str, summary: &str, body: &str) -
 /// the body; `summary` is that title.
 pub fn notify(summary: &str, body: &str) {
     let Some(conn) = conn() else { return };
-    let Some(cx) = crate::daemon::try_cx() else { return };
-    let msg = message(super::sni::product(cx.instance), DESKTOP_ENTRY, summary, body);
+    let Some(cx) = crate::daemon::try_cx() else {
+        return;
+    };
+    let msg = message(
+        super::sni::product(cx.instance),
+        DESKTOP_ENTRY,
+        summary,
+        body,
+    );
     conn.call(msg, |r| match r {
         Ok(_) => {}
         Err(e) if is_absent(&e) => log::info!("notify: no notification service on the bus"),
@@ -60,7 +67,12 @@ mod tests {
 
     #[test]
     fn the_call_has_the_notify_signature_and_hints() {
-        let m = message("FreeSeries", DESKTOP_ENTRY, "FreeSeries", "No sound: the headset is gone");
+        let m = message(
+            "FreeSeries",
+            DESKTOP_ENTRY,
+            "FreeSeries",
+            "No sound: the headset is gone",
+        );
         assert_eq!(m.destination().as_deref(), Some(DEST));
         assert_eq!(m.member().as_deref(), Some("Notify"));
         assert_eq!(signature_of(&m), "susssasa{sv}i");
