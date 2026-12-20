@@ -1,7 +1,8 @@
 //! `freeseriesd`: the FreeSeries daemon and its command line (plan §5.1).
 //!
 //! - `freeseriesd [run]`: the daemon (the systemd user service runs this).
-//! - `freeseriesd ctl <cmd> [json]`: one command over the UI socket, the reply printed as JSON.
+//! - `freeseriesd ctl <cmd> [json]`: one command over the UI socket, the reply printed as JSON. Exit 0;
+//!   1 when the daemon answered `err`; 2 for a usage error; 3 when the daemon is not running.
 //! - `freeseriesd action <id>`: a tray or hotkey action (`ctl action {"id":…}`), for desktop shortcuts.
 //! - `freeseriesd headset-release`: `ExecStopPost`, frees the headset if this instance owned it.
 //!

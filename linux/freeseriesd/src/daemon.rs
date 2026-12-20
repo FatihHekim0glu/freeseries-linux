@@ -10,9 +10,12 @@
 //! Everything here is main-thread only (`cx()`). Other threads reach the loop through `Main`.
 //!
 //! Exit paths (§4): `ExitReason::Quit` (tray or `ctl quit`), `SessionEnd` (SIGTERM, SIGINT, SIGHUP),
-//! `PipeWireGone` (the core reported EPIPE; exit 75 so systemd restarts us). The exit hooks run in
-//! `ExitStage` order, then the process exits without unwinding the PipeWire objects: the server drops
-//! a client's nodes and links when its socket closes.
+//! `PipeWireGone` (the core reported EPIPE; exit 75 so systemd restarts us). Once an exit is asked for,
+//! `Main` stops taking jobs from other threads, the exit hooks run in `ExitStage` order, and then (unless
+//! PipeWire is gone) one core roundtrip flushes what the hooks wrote: libpipewire sends queued messages
+//! only from the loop, so a metadata write followed by a bare exit never reaches the server. Then the
+//! process exits without unwinding the PipeWire objects: the server drops a client's nodes and links
+//! when its socket closes.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -33,6 +36,12 @@ use crate::{DesktopSink, EngineHandle};
 pub const EXIT_PIPEWIRE_GONE: i32 = 75;
 /// How long start-up waits for the PipeWire server before giving up with 75.
 pub const CONNECT_PATIENCE: Duration = Duration::from_secs(10);
+/// How long the exit path waits for the server to confirm the exit hooks' writes (one `core.sync`;
+/// a live server answers in about a millisecond).
+pub const EXIT_FLUSH_PATIENCE: Duration = Duration::from_millis(1500);
+/// The signals that end the session (§4): blocked for every thread, then taken by signalfds on the loop,
+/// or by `sigtimedwait` while start-up still waits for PipeWire.
+pub const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
 /// Why the daemon stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,11 +67,18 @@ impl ExitReason {
 }
 
 /// When an exit hook runs. Hooks run by stage, and in registration order within a stage.
+///
+/// PipeWire writes made by a hook (the `default` metadata in `Apps` and `Defaults`, a node's Props) need
+/// no sync of their own: after the last hook the exit path does one `core.sync` and iterates the loop
+/// until the server has answered it, or `EXIT_FLUSH_PATIENCE` passes, so everything queued before it has
+/// reached the server when the process ends. Not after `PipeWireGone`. While it waits, the loop
+/// dispatches its sources (PipeWire events, D-Bus, signals) but runs no `on_iteration` hooks and no
+/// `Main` jobs; an observer that reacts to graph changes should check `cx.exiting()`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ExitStage {
-    /// Quit only: give every app back to the default (`release_apps`, WP10).
+    /// Quit only: give every app back to the default (`release_apps`, WP10). Flushed, see above.
     Apps,
-    /// Quit only: hand the default output back (`Handback.away`, WP11).
+    /// Quit only: hand the default output back (`Handback.away`, WP11). Flushed, see above.
     Defaults,
     /// Dial off, OLED released (`Headset::stop`, WP13).
     Headset,
@@ -195,9 +211,12 @@ impl Main {
         rx.recv_timeout(timeout).map_err(|_| Gone)
     }
 
+    /// No more jobs: `post` returns false from now on, and the queued ones are dropped (outside the lock:
+    /// a job's captures may post again when dropped, e.g. a `Responder` off the main thread).
     fn close(&self) {
         self.0.open.store(false, Ordering::Release);
-        self.0.queue.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let dropped = std::mem::take(&mut *self.0.queue.lock().unwrap_or_else(|e| e.into_inner()));
+        drop(dropped);
     }
 }
 
@@ -346,6 +365,31 @@ impl Daemon {
             unsafe { self.lp.iterate_unguarded(timeout) };
         }
     }
+
+    /// The exit path's last PipeWire step: one `core.sync`, then iterate (sources only, no hooks) until
+    /// the server answers it, PipeWire goes away, or `patience` passes. Everything sent before the sync,
+    /// such as the exit hooks' metadata writes, has then reached the server. True if it answered.
+    fn flush_pipewire(&self, patience: Duration) -> bool {
+        let done = Rc::new(Cell::new(false));
+        let sent = self.pw.sync({
+            let done = done.clone();
+            move || done.set(true)
+        });
+        if !sent {
+            return false;
+        }
+        let limit = Instant::now() + patience;
+        while !done.get() && !self.pw.is_gone() {
+            let left = limit.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                log::warn!("PipeWire did not confirm the last writes within {patience:?}");
+                return false;
+            }
+            // SAFETY: as in `run_until`: between `enter` and `leave`, on the loop's thread.
+            unsafe { self.lp.iterate_unguarded(Timeout::Finite(left + Duration::from_millis(1))) };
+        }
+        done.get()
+    }
 }
 
 /// The values the process must read before any thread exists (main.rs takes them at the very top).
@@ -365,7 +409,7 @@ pub fn block_signals() {
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
-        for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGUSR1, libc::SIGUSR2, libc::SIGCHLD] {
+        for s in STOP_SIGNALS.into_iter().chain([libc::SIGUSR1, libc::SIGUSR2, libc::SIGCHLD]) {
             libc::sigaddset(&mut set, s);
         }
         libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
@@ -408,6 +452,12 @@ pub fn sd_notify(socket: Option<&std::ffi::OsStr>, msg: &str) {
 
 /// The whole daemon: start-up (§4), the loop, the exit path. Returns the exit code.
 pub fn run(early: Early) -> i32 {
+    run_with(early, |_| {})
+}
+
+/// `run`, with `extra` called on the main thread after every module has started and before READY
+/// (tests and examples use it to add hooks; the daemon passes nothing).
+pub fn run_with(early: Early, extra: impl FnOnce(&Rc<Daemon>)) -> i32 {
     let instance = match Instance::from_env() {
         Ok(i) => i,
         Err(e) => {
@@ -445,9 +495,17 @@ pub fn run(early: Early) -> i32 {
     let lp: &'static Loop = ml.loop_();
     let pw = match crate::pw::Pw::connect(ml, instance) {
         Ok(pw) => pw,
-        Err(e) => {
+        Err(crate::pw::ConnectError::Stopped(sig)) => {
+            // The signal sources do not exist yet; `connect` took the signal while it waited (§4: exit 0).
+            log::info!("{}: session end (PipeWire had not answered yet)", signal_name(sig));
+            crate::ipc::unbind(&paths);
+            crate::log::flush();
+            return ExitReason::SessionEnd.code();
+        }
+        Err(crate::pw::ConnectError::Unavailable(e)) => {
             log::error!("{e}");
             crate::ipc::unbind(&paths);
+            crate::log::flush();
             return EXIT_PIPEWIRE_GONE;
         }
     };
@@ -489,7 +547,7 @@ pub fn run(early: Early) -> i32 {
 
     // SAFETY: paired with the `leave` below; every iteration happens in between, on this thread.
     unsafe { lp.enter() };
-    let code = start_and_run(&cx, listener, early);
+    let code = start_and_run(&cx, listener, early, extra);
     // SAFETY: paired with `enter` above.
     unsafe { lp.leave() };
     main.close();
@@ -507,7 +565,16 @@ fn cx_exit(reason: ExitReason) {
     }
 }
 
-fn start_and_run(cx: &Rc<Daemon>, listener: std::os::unix::net::UnixListener, early: Early) -> i32 {
+fn signal_name(sig: libc::c_int) -> &'static str {
+    match sig {
+        libc::SIGTERM => "SIGTERM",
+        libc::SIGINT => "SIGINT",
+        libc::SIGHUP => "SIGHUP",
+        _ => "signal",
+    }
+}
+
+fn start_and_run(cx: &Rc<Daemon>, listener: std::os::unix::net::UnixListener, early: Early, extra: impl FnOnce(&Rc<Daemon>)) -> i32 {
     // 2. The registry and metadata roundtrips.
     cx.pw.start();
     let synced = cx.run_until(Some(Instant::now() + CONNECT_PATIENCE), |cx| crate::pw::registry::lock(&cx.pw.graph).synced);
@@ -518,6 +585,9 @@ fn start_and_run(cx: &Rc<Daemon>, listener: std::os::unix::net::UnixListener, ea
     if cx.exiting().is_none() {
         crate::ipc::start(cx, listener);
         startup(cx);
+        if cx.exiting().is_none() {
+            extra(cx);
+        }
         // 7. Ready: systemd's start job ends here.
         sd_notify(early.notify_socket.as_deref(), "READY=1");
         // 8. Stage 1: the UI runs the policy, so it starts with the daemon.
@@ -529,10 +599,16 @@ fn start_and_run(cx: &Rc<Daemon>, listener: std::os::unix::net::UnixListener, ea
     }
     let reason = cx.exiting().unwrap_or(ExitReason::SessionEnd);
     sd_notify(early.notify_socket.as_deref(), "STOPPING=1");
+    // Other threads' jobs no longer run: the exit is decided, and the flush below must not pick up new work.
+    cx.main.close();
     let mut hooks = std::mem::take(&mut *cx.exit_hooks.borrow_mut());
     hooks.sort_by_key(|(stage, _)| *stage); // stable: registration order within a stage
     for (_, hook) in hooks {
         hook(reason);
+    }
+    // The hooks' PipeWire writes are only queued: one roundtrip sends them (see `ExitStage`).
+    if reason != ExitReason::PipeWireGone && !cx.pw.is_gone() && cx.flush_pipewire(EXIT_FLUSH_PATIENCE) {
+        log::debug!("PipeWire confirmed the last writes");
     }
     log::info!("exit {}", reason.code());
     reason.code()

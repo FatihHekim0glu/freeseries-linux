@@ -201,6 +201,56 @@ fn the_other_instance_s_nodes_are_neither_outputs_nor_channels() {
     assert!(dev.sinks().iter().all(|d| !d.id.starts_with("pw:freeseries")));
 }
 
+/// Adds a link global as the registry announces it.
+fn link(s: &mut Snapshot, id: u32, out_node: u32, in_node: u32) {
+    let (o, i) = (out_node.to_string(), in_node.to_string());
+    assert!(s.add(Kind::Link, id, [("link.output.node", o.as_str()), ("link.output.port", "0"), ("link.input.node", i.as_str()), ("link.input.port", "0")].into_iter()));
+}
+
+#[test]
+fn an_app_starting_or_stopping_is_apps_not_devices() {
+    let mut s = load("pw-dump-sandbox.json");
+    s.take_dirty();
+    let headphones = s.node_by_name("test.headphones").unwrap().id;
+    let main = s.node_by_name("freeseries.main").unwrap().id;
+    let app = [("node.name", "pw-cat"), ("media.class", "Stream/Output/Audio"), ("object.serial", "9000")];
+    assert!(s.add(Kind::Node, 900, app.into_iter()));
+    for (id, ch) in [(901, "FL"), (902, "FR")] {
+        let name = format!("output_{ch}");
+        assert!(s.add(Kind::Port, id, [("node.id", "900"), ("port.name", name.as_str()), ("port.direction", "out"), ("audio.channel", ch)].into_iter()));
+    }
+    link(&mut s, 903, 900, headphones);
+    link(&mut s, 904, 900, main); // an app placed on FreeSeries: still not a spatializer
+    assert_eq!(s.take_dirty(), (false, true), "a stream came with its ports and links: apps only");
+    for id in [903, 904, 901, 902] {
+        s.remove(id);
+    }
+    assert_eq!(s.take_dirty(), (false, false), "its links and ports went");
+    s.remove(900);
+    assert_eq!(s.take_dirty(), (false, true), "the stream went");
+}
+
+#[test]
+fn a_spatializer_linked_into_a_channel_is_a_devices_change() {
+    let mut s = load("pw-dump-sandbox.json");
+    s.take_dirty();
+    let spatial = s.node_by_name("effect_output.virtual-surround-7.1-test").unwrap().id;
+    let media = s.node_by_name("freeseries.media").unwrap().id;
+    let speakers = s.node_by_name("test.speakers").unwrap().id;
+    link(&mut s, 950, spatial, speakers);
+    assert_eq!(s.take_dirty(), (false, false), "into a sink that is not ours: no channel changes");
+    link(&mut s, 951, spatial, media);
+    assert_eq!(s.take_dirty(), (true, false));
+    assert!(find(&s.channels(), "pw:freeseries.media").spatial);
+    s.remove(951);
+    assert_eq!(s.take_dirty(), (true, false));
+    assert!(!find(&s.channels(), "pw:freeseries.media").spatial);
+    // The spatializer's halves themselves: their link group arrives with the info, so any change to one
+    // is a devices change (the sink's `spatial`, and Main's).
+    s.remove(spatial);
+    assert_eq!(s.take_dirty(), (true, true));
+}
+
 #[test]
 fn a_spatializer_stops_being_one_when_its_stereo_half_goes() {
     let mut s = load("pw-dump-sandbox.json");

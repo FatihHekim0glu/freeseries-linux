@@ -446,7 +446,9 @@ impl Snapshot {
 
     fn touch_node(&mut self, n: &Node) {
         let class = n.media_class.as_deref();
-        self.dirty_devices |= is_device_class(class);
+        // A link-group half (a spatializer's sink or its stereo stream, §6.7) decides `spatial` on the
+        // outputs and on our channels; its `node.link-group` arrives with the info, after its links.
+        self.dirty_devices |= is_device_class(class) || n.link_group.is_some();
         self.dirty_apps |= is_app_class(class);
     }
 
@@ -457,9 +459,12 @@ impl Snapshot {
         }
     }
 
-    /// A link into a sink can make it spatial (§6.7).
+    /// A spatializer's output linked into one of our channel sinks makes that channel spatial (§6.7);
+    /// no other link changes what `list_outputs` says, so an app starting or stopping is only `apps`.
+    /// A link whose source is no longer known counts, to be safe (PipeWire removes links before nodes).
     fn touch_link(&mut self, l: &Link) {
-        if self.nodes.get(&l.in_node).is_some_and(Node::is_sink) {
+        let into_ours = self.nodes.get(&l.in_node).is_some_and(|n| n.is_sink() && self.is_ours(n));
+        if into_ours && self.nodes.get(&l.out_node).is_none_or(|src| self.is_spatializer_output(src)) {
             self.dirty_devices = true;
         }
     }

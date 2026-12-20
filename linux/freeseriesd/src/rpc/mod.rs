@@ -92,8 +92,10 @@ impl<'a> Call<'a> {
         ipc::peer(self.client)
     }
 
-    /// Replies later, from any thread. Return `Handled::Later` after taking it.
+    /// Replies later, from any thread. Return `Handled::Later` after taking it. A client that shuts
+    /// down its side meanwhile still gets the reply (it stays until every `Responder` has answered).
     pub fn later(&self) -> Responder {
+        ipc::owe(self.client);
         Responder { main: cx().main.clone(), client: self.client, id: self.id.clone(), sent: false }
     }
 }
@@ -111,9 +113,9 @@ impl Responder {
         self.sent = true;
         let (client, id) = (self.client, std::mem::take(&mut self.id));
         if self.main.is_main_thread() {
-            ipc::reply(client, &id, result);
+            ipc::reply_owed(client, &id, result);
         } else {
-            self.main.post(move || ipc::reply(client, &id, result));
+            self.main.post(move || ipc::reply_owed(client, &id, result));
         }
     }
 
@@ -132,9 +134,9 @@ impl Drop for Responder {
             let (client, id) = (self.client, std::mem::take(&mut self.id));
             let error = Err("the command was dropped without a reply".to_string());
             if self.main.is_main_thread() {
-                ipc::reply(client, &id, error);
+                ipc::reply_owed(client, &id, error);
             } else {
-                self.main.post(move || ipc::reply(client, &id, error));
+                self.main.post(move || ipc::reply_owed(client, &id, error));
             }
         }
     }
@@ -207,7 +209,9 @@ pub fn dispatch(call: &Call) -> Handled {
     Handled::NotMine
 }
 
-/// `hello` and `quit`.
+/// `hello` and `quit`. `quit` is not in plan §11.1 (a recorded deviation, as in the ipc-protocol
+/// pre-work): `freeseriesd ctl quit` ends the daemon the way the tray's Quit does (reply `null`, the
+/// `quit` event to the window, the exit hooks, exit 0).
 fn core(call: &Call) -> Handled {
     match call.cmd {
         "hello" => hello(call).into(),

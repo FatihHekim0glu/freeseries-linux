@@ -28,8 +28,9 @@ wayland-protocols = { version = "=0.32.13", features = ["client", "staging"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: the default parser can read a number 1 ulp off, and settings.json would then drift on
-# every save (pre-work policy-eq-plan, policy-settings-tray).
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# every save (pre-work policy-eq-plan, policy-settings-tray). raw_value (no extra crate): handlers can
+# borrow `args` as `&RawValue` and `state_get` can hand stored JSON back unparsed (pre-work ipc-protocol).
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 log = "0.4"
 
 [features]

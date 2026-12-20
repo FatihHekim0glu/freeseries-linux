@@ -34,7 +34,7 @@ use pipewire as pw;
 use pw::properties::properties;
 use pw::spa::utils::result::AsyncSeq;
 
-use crate::daemon::{CONNECT_PATIENCE, ExitReason};
+use crate::daemon::{CONNECT_PATIENCE, ExitReason, STOP_SIGNALS};
 use crate::paths::Instance;
 use metadata::{Change, Which};
 use registry::{Entry, Kind, Shared, Snapshot, lock};
@@ -73,6 +73,8 @@ type SyncWaiter = (AsyncSeq, Box<dyn FnOnce()>);
 
 #[derive(Default)]
 struct State {
+    /// The core reported EPIPE: the server is gone and nothing more can be sent.
+    gone: std::cell::Cell<bool>,
     observers: RefCell<Vec<Observer>>,
     bound: RefCell<HashMap<u32, Bound>>,
     syncs: RefCell<Vec<SyncWaiter>>,
@@ -109,17 +111,54 @@ fn app_name(instance: Instance) -> &'static str {
     }
 }
 
+/// Why `Pw::connect` gave up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectError {
+    /// No server within `CONNECT_PATIENCE`, or no context: exit 75.
+    Unavailable(String),
+    /// SIGTERM, SIGINT or SIGHUP arrived while waiting: session end, exit 0 (§4).
+    Stopped(libc::c_int),
+}
+
+impl std::fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            ConnectError::Unavailable(e) => f.write_str(e),
+            ConnectError::Stopped(sig) => write!(f, "stopped by signal {sig} while waiting for PipeWire"),
+        }
+    }
+}
+
+/// Waits up to `d` for one of `STOP_SIGNALS` and takes it. The daemon blocks them for every thread
+/// (`daemon::block_signals`) and handles them with signalfds once the loop runs; before that, while the
+/// connect retry waits, they would stay pending and stop nothing. `None` after the timeout (or another
+/// signal's interruption).
+fn take_stop_signal(d: Duration) -> Option<libc::c_int> {
+    // SAFETY: plain libc calls on a local sigset and timespec.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        for s in STOP_SIGNALS {
+            libc::sigaddset(&mut set, s);
+        }
+        let ts = libc::timespec { tv_sec: d.as_secs() as libc::time_t, tv_nsec: d.subsec_nanos() as libc::c_long };
+        let sig = libc::sigtimedwait(&set, std::ptr::null_mut(), &ts);
+        (sig > 0).then_some(sig)
+    }
+}
+
 impl Pw {
     /// Connects to the PipeWire server, retrying for `CONNECT_PATIENCE` (at login the daemon may start
-    /// before the server is up). An error means: exit 75.
-    pub fn connect(ml: &'static pw::main_loop::MainLoopRc, instance: Instance) -> Result<Pw, String> {
+    /// before the server is up). Between tries it waits for a stop signal, not in a plain sleep, so
+    /// `systemctl --user stop` ends the wait at once.
+    pub fn connect(ml: &'static pw::main_loop::MainLoopRc, instance: Instance) -> Result<Pw, ConnectError> {
         let props = properties! {
             "application.name" => app_name(instance),
             "application.id" => "dev.freeseries.app",
             // FTZ/DAZ on the data thread: denormals in IIR tails cost 100x per sample.
             "cpu.zero.denormals" => "true",
         };
-        let context = pw::context::ContextRc::new(ml, Some(props)).map_err(|e| format!("cannot create the PipeWire context: {e}"))?;
+        let context = pw::context::ContextRc::new(ml, Some(props)).map_err(|e| ConnectError::Unavailable(format!("cannot create the PipeWire context: {e}")))?;
         let give_up = Instant::now() + CONNECT_PATIENCE;
         let mut said = false;
         let core = loop {
@@ -130,12 +169,15 @@ impl Pw {
                         log::warn!("PipeWire is not there yet ({e}); retrying for {CONNECT_PATIENCE:?}");
                         said = true;
                     }
-                    std::thread::sleep(Duration::from_millis(250));
+                    let pause = give_up.saturating_duration_since(Instant::now()).min(Duration::from_millis(250));
+                    if let Some(sig) = take_stop_signal(pause) {
+                        return Err(ConnectError::Stopped(sig));
+                    }
                 }
-                Err(e) => return Err(format!("cannot connect to PipeWire within {CONNECT_PATIENCE:?}: {e}")),
+                Err(e) => return Err(ConnectError::Unavailable(format!("cannot connect to PipeWire within {CONNECT_PATIENCE:?}: {e}"))),
             }
         };
-        let registry = core.get_registry_rc().map_err(|e| format!("cannot get the PipeWire registry: {e}"))?;
+        let registry = core.get_registry_rc().map_err(|e| ConnectError::Unavailable(format!("cannot get the PipeWire registry: {e}")))?;
         Ok(Pw {
             state: Rc::default(),
             graph: std::sync::Arc::new(std::sync::Mutex::new(Snapshot::new(instance.dir_name()))),
@@ -152,11 +194,26 @@ impl Pw {
     }
 
     /// Calls `f` once the server has processed everything sent before this call (`pw_core_sync`).
-    pub fn sync(&self, f: impl FnOnce() + 'static) {
-        match self.core.sync(0) {
-            Ok(seq) => self.state.syncs.borrow_mut().push((seq, Box::new(f))),
-            Err(e) => log::warn!("core sync failed: {e}"),
+    /// False when the sync could not be sent (then `f` never runs).
+    pub fn sync(&self, f: impl FnOnce() + 'static) -> bool {
+        if self.is_gone() {
+            return false;
         }
+        match self.core.sync(0) {
+            Ok(seq) => {
+                self.state.syncs.borrow_mut().push((seq, Box::new(f)));
+                true
+            }
+            Err(e) => {
+                log::warn!("core sync failed: {e}");
+                false
+            }
+        }
+    }
+
+    /// The server went away (the core reported EPIPE): nothing sent from now on arrives.
+    pub fn is_gone(&self) -> bool {
+        self.state.gone.get()
     }
 
     /// The bound `default` or `settings` metadata, for writes (`set_property`, WP10, WP11).
@@ -177,15 +234,19 @@ impl Pw {
             .error({
                 let state = Rc::downgrade(&state);
                 move |id, seq, res, message| {
+                    let state = state.upgrade();
                     if id == pw::core::PW_ID_CORE && res == -libc::EPIPE {
                         log::error!("the PipeWire server went away ({message})");
+                        if let Some(state) = &state {
+                            state.gone.set(true);
+                        }
                         if let Some(cx) = crate::daemon::try_cx() {
                             cx.exit(ExitReason::PipeWireGone);
                         }
                     } else {
                         log::warn!("PipeWire error on {id} (seq {seq}): {message} ({res})");
                     }
-                    if let Some(state) = state.upgrade() {
+                    if let Some(state) = state {
                         state.notify(&Event::Error { id, seq, res, message });
                     }
                 }
@@ -236,7 +297,7 @@ impl Pw {
         let core = self.core.clone();
         let graph = self.graph.clone();
         let weak = Rc::downgrade(&state);
-        self.sync(move || {
+        let _ = self.sync(move || {
             let Some(state) = weak.upgrade() else { return };
             let finish = {
                 let weak = weak.clone();
