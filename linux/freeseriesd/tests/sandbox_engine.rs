@@ -1030,6 +1030,7 @@ fn a_hundred_failovers_do_not_grow_the_server() {
     }
     let after_100 = rollup_kb(server, "Private_Dirty");
     println!("server Private_Dirty: {after_10} kB after 10 failovers, {after_100} kB after 100");
+    println!("longest failover gap: {worst_gap:?}");
     assert!(
         after_100 - after_10 < 1024,
         "the server grew by {} kB over 90 failovers (limit 1024 kB)",

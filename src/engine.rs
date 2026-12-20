@@ -132,11 +132,6 @@ pub trait AudioBackend: Send + 'static {
     fn outputs(&self) -> Result<Vec<DeviceInfo>, String>;
     /// `on_lost` must be called when the session dies on its own and needs reopening.
     fn open(&self, mix: &Mix, dsp: Arc<Dsp>, on_lost: Box<dyn Fn() + Send + Sync>) -> Result<Self::Session, String>;
-    /// Whether a lost session may keep running until its replacement is open (or failed), so a
-    /// reopen that only changes settings has no gap. Off by default: Windows drops first.
-    fn overlap_reopen(&self) -> bool {
-        false
-    }
 }
 
 /// Whether an output that Windows still lists can actually be heard. A wireless headset with a
@@ -466,10 +461,6 @@ impl Engine {
                         Err(_) => return,
                     },
                 };
-                // A session that was lost stays open until its replacement is up (or has failed), so a
-                // change that only needs a reopen (passivity: "let the output sleep", the ear test)
-                // swaps without a gap; a dead one costs nothing to keep for that long.
-                let mut retiring: Option<(B::Session, String)> = None;
                 match cmd {
                     Some(Cmd::Quit) => return,
                     Some(Cmd::Plan(new)) => {
@@ -505,12 +496,7 @@ impl Engine {
                         dsp.eq.set(preset);
                         continue;
                     }
-                    Some(Cmd::Lost(g)) if g == live => retiring = if backend.overlap_reopen() {
-                        session.take()
-                    } else {
-                        session = None;
-                        None
-                    },
+                    Some(Cmd::Lost(g)) if g == live => session = None,
                     Some(Cmd::Lost(_)) => continue,
                     Some(Cmd::Poke) => {
                         // Acquire: whatever changed before a poke this one stands for is seen below.
@@ -552,7 +538,6 @@ impl Engine {
                         Err(e) => error = e,
                     }
                 }
-                drop(retiring);
                 set_status(
                     &shared,
                     match &session {
@@ -728,23 +713,10 @@ mod tests {
         looks: Arc<Mutex<Option<mpsc::Sender<Option<String>>>>>,
         /// Held by a test to keep a look from finishing.
         gate: Arc<Mutex<()>>,
-        /// "open <id>" and "drop <id>" in the order they happen.
-        log: Arc<Mutex<Vec<String>>>,
-        overlap: Arc<AtomicBool>,
-    }
-
-    struct Guard(Arc<Mutex<Vec<String>>>, String);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            self.0.lock().unwrap().push(format!("drop {}", self.1));
-        }
     }
 
     impl AudioBackend for Fake {
-        type Session = Guard;
-        fn overlap_reopen(&self) -> bool {
-            self.overlap.load(Relaxed)
-        }
+        type Session = ();
         fn outputs(&self) -> Result<Vec<DeviceInfo>, String> {
             if let Some(looks) = &*self.looks.lock().unwrap() {
                 let _ = looks.send(std::thread::current().name().map(String::from));
@@ -752,13 +724,11 @@ mod tests {
             drop(self.gate.lock().unwrap());
             Ok(["headset", "monitor"].map(|id| DeviceInfo { id: id.into(), name: id.into(), channels: 2, sample_rate: 48000, spatial: false, ..Default::default() }).into())
         }
-        fn open(&self, mix: &Mix, _: Arc<Dsp>, on_lost: Lost) -> Result<Guard, String> {
+        fn open(&self, mix: &Mix, _: Arc<Dsp>, on_lost: Lost) -> Result<(), String> {
             self.results.lock().unwrap().pop_front().unwrap_or(Ok(()))?;
             self.mixes.lock().unwrap().push(mix.clone());
-            let n = self.opened.lock().unwrap().len();
             self.opened.lock().unwrap().push((mix.to.clone(), on_lost));
-            self.log.lock().unwrap().push(format!("open {n}"));
-            Ok(Guard(self.log.clone(), n.to_string()))
+            Ok(())
         }
     }
 
@@ -789,20 +759,6 @@ mod tests {
 
     fn running(id: &str) -> Status {
         Status::Running { output: id.into() }
-    }
-
-    #[test]
-    fn an_overlapping_backend_opens_the_new_session_before_dropping_the_lost_one() {
-        for (overlap, want) in [(true, ["open 0", "open 1", "drop 0"]), (false, ["open 0", "drop 0", "open 1"])] {
-            let fake = Fake::default();
-            fake.overlap.store(overlap, Relaxed);
-            let engine = Engine::start_with(fake.clone(), fake.clone(), FAST);
-            engine.set_plan(Some(plan()));
-            wait_for("running", || engine.status() == running("headset"));
-            (fake.opened.lock().unwrap()[0].1)();
-            wait_for("reopened", || fake.log.lock().unwrap().len() == 3);
-            assert_eq!(*fake.log.lock().unwrap(), want, "overlap = {overlap}");
-        }
     }
 
     #[test]

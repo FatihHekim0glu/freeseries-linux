@@ -1,14 +1,14 @@
 //! owned by WP10: App icons for `app_icon`: freedesktop icon-theme lookup, sent as data URLs.
 //!
-//! The key is what `audio_apps` reports as `path` (plan §7): `application.icon-name`, else the app id,
-//! else the binary. Lookup order:
+//! The key is what `audio_apps` reports as `path` (plan §7): `application.icon-name`, else the portal app
+//! id (Flatpak), else `application.id`, else the binary, else the application name. Lookup order:
 //! 1. the `.desktop` file, found in `applications/` of `XDG_DATA_HOME` and every `XDG_DATA_DIRS` entry
 //!    (Flatpak and Snap exports included) by file name (the app id), then by `StartupWMClass`, then by the
-//!    `Exec` basename; its `Icon=` is the icon name (or an absolute path);
+//!    `Exec` basename, last by the `Name=` entry (a Flatpak app that sets only `application.name`); its
+//!    `Icon=` is the icon name (or an absolute path);
 //! 2. the icon name through the KDE icon theme (`[Icons] Theme` of the kdeglobals cascade: user, `kdedefaults/`, `XDG_CONFIG_DIRS`, else `breeze`; and that theme's `Inherits`),
 //!    then `hicolor`, then `/usr/share/pixmaps`, at 32 px, then 48 px, then scalable, then whatever else
 //!    the theme has (the UI scales it);
-//!    Last, an entry whose `Name=` is the key (a Flatpak app that sets only `application.name`);
 //! 3. with no `.desktop` file, the key itself is tried as an icon name.
 //!
 //! Deviation from §7: no lookup map is kept. A direct probe by file name finds almost every app; the

@@ -20,9 +20,9 @@
 //! `application.process.id` collides for pid-namespaced (Flatpak) apps; the UI groups rows by name.
 //!
 //! Deviations from §7 (to be recorded in §14): (1) `AudioApp.name` has no `.desktop Name` fallback
-//! (application.name, binary, node.name); (2) the icon key has no portal app id
-//! (`pipewire.access.portal.app_id` is only on the client, and `registry::Client` does not keep it; WP06
-//! would have to); (3) notification and event streams are not listed (Windows skips pid 0 as well).
+//! (application.name, binary, node.name); (2) the icon key has the portal app id only
+//! for pipewire-pulse streams (it copies `pipewire.access.portal.app_id` onto the node); a native Flatpak
+//! client has it only in its client info, which is not bound, so it falls back to the binary or name; (3) notification and event streams are not listed (Windows skips pid 0 as well).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -195,13 +195,6 @@ pub fn has_stale_pin(s: &Snapshot, stream: u32) -> bool {
     }
 }
 
-/// The Flatpak app id the portal put on the stream's client.
-fn portal_app_id(s: &Snapshot, n: &Node) -> Option<String> {
-    n.client_id
-        .and_then(|c| s.clients.get(&c))
-        .and_then(|c| c.portal_app_id.clone())
-}
-
 /// `AppRouting::apps()`: one entry per pid, sorted by lowercased name (as on Windows). `path` is the icon
 /// key (§7): `application.icon-name`, else the portal app id (Flatpak), else `application.id`, else the
 /// binary, else the application name (matched against the `.desktop` `Name` by `icons`).
@@ -214,7 +207,7 @@ pub fn apps(s: &Snapshot, own_pid: u32) -> Vec<AudioApp> {
             path: n
                 .app_icon
                 .clone()
-                .or_else(|| portal_app_id(s, n))
+                .or_else(|| n.portal_app_id.clone())
                 .or_else(|| n.app_id.clone())
                 .or_else(|| n.app_binary.clone())
                 .or_else(|| n.app_name.clone())
@@ -457,7 +450,6 @@ mod tests {
                 pid: Some(1234),
                 app_name: Some("pw-cat".into()),
                 api: None,
-                portal_app_id: None,
             },
         );
         s
@@ -606,14 +598,7 @@ mod tests {
         assert_eq!(apps(&s, 999)[0].path, "org.mozilla.firefox");
         assert_eq!(apps(&s, 999)[2].path, "mpv", "binary last");
         // A Flatpak app: the portal's app id beats application.id; with nothing else the name is the key.
-        s.clients.insert(
-            68,
-            Client {
-                id: 68,
-                portal_app_id: Some("org.mozilla.firefox.Flatpak".into()),
-                ..Client::default()
-            },
-        );
+        s.nodes.get_mut(&68).unwrap().portal_app_id = Some("org.mozilla.firefox.Flatpak".into());
         assert_eq!(
             apps(&s, 999)[0].path,
             "org.mozilla.firefox.Flatpak",

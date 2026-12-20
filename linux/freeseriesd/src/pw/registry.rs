@@ -82,6 +82,10 @@ pub struct Node {
     pub app_id: Option<String>,
     pub app_icon: Option<String>,
     pub app_binary: Option<String>,
+    /// `pipewire.access.portal.app_id`: the Flatpak app id the portal vouches for (the icon key, §7).
+    /// pipewire-pulse copies it from the client onto its stream nodes; native clients have it only in
+    /// their client info, which is not bound.
+    pub portal_app_id: Option<String>,
     pub app_pid: Option<u32>,
     pub client_api: Option<String>,
     /// The info of the bound proxy has arrived (only `wants_info` nodes are bound).
@@ -132,8 +136,6 @@ pub struct Client {
     pub pid: Option<u32>,
     pub app_name: Option<String>,
     pub api: Option<String>,
-    /// `pipewire.access.portal.app_id`: the Flatpak app id the portal vouches for (the icon key, §7).
-    pub portal_app_id: Option<String>,
 }
 
 /// A `target.object` / `target.node` value in the `default` metadata (pre-work routing-defaults).
@@ -280,6 +282,7 @@ impl Node {
             "application.id" => self.app_id = v(),
             "application.icon-name" => self.app_icon = v(),
             "application.process.binary" => self.app_binary = v(),
+            "pipewire.access.portal.app_id" if !value.is_empty() => self.portal_app_id = v(),
             "application.process.id" => self.app_pid = parse_u32(value),
             "client.api" => self.client_api = v(),
             _ => {}
@@ -352,7 +355,6 @@ impl Client {
             "pipewire.sec.pid" => self.pid = parse_u32(value),
             "application.name" => self.app_name = v(),
             "client.api" => self.api = v(),
-            "pipewire.access.portal.app_id" if !value.is_empty() => self.portal_app_id = v(),
             _ => {}
         }
     }
