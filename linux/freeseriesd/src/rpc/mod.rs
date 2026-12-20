@@ -20,6 +20,7 @@ pub mod mic;
 pub mod settings;
 pub mod setup;
 pub mod spatial;
+pub mod ui_devices;
 pub mod ui_s0;
 
 use serde::Deserialize;
@@ -271,7 +272,7 @@ pub fn dispatch_line(client: ClientId, line: &[u8]) -> Option<(Value, Result<Val
 /// Asks the core, then every handler file in turn.
 pub fn dispatch(call: &Call) -> Handled {
     type Handler = fn(&Call) -> Handled;
-    const HANDLERS: [Handler; 14] = [
+    const HANDLERS: [Handler; 15] = [
         core,
         engine::handle,
         compare::handle,
@@ -286,6 +287,7 @@ pub fn dispatch(call: &Call) -> Handled {
         info::handle,
         settings::handle,
         spatial::handle,
+        ui_devices::handle,
     ];
     for h in HANDLERS {
         match h(call) {
