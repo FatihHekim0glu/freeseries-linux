@@ -23,6 +23,9 @@ serde_json = "1"
 
 # Linux: the thin client (plan 11.2). No tray-icon, no plugins: the daemon owns tray, hotkeys, notifications.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Key order of the settings records is data (library, follow-output): every Value on the way between the page
+# and the daemon (command arguments, replies, events) must keep it. indexmap is already in the tree.
+serde_json = { version = "1", features = ["preserve_order"] }
 tauri = { version = "2", features = [] }
 # Named only to reach WebKitSettings and GtkWindow::set_startup_id; both are already transitive through
 # wry. The webkit2gtk major must always equal wry's (webkit2gtk-sys has `links`), so keep "2" with the

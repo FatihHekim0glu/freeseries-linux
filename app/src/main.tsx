@@ -5,9 +5,11 @@ import App from "./App";
 import ResizeEdges from "./ResizeEdges";
 import { platform } from "./platform";
 import { onConnection, onQuit, githubAutoEq, mockAgent, mockHeadset, mockApps, mockEngine, mockHotkeys, mockInfo, mockLog, mockMic, mockSetup, mockStartup, mockTray, mockWindow, tauriAgent, tauriHeadset, tauriApps, tauriEngine, tauriHotkeys, tauriInfo, tauriLog, tauriMic, tauriSetup, tauriStartup, tauriTray, tauriWindow } from "./api";
-import { localSettings } from "./store";
+import { chooseSettings } from "./store";
 
 const inTauri = "__TAURI_INTERNALS__" in window;
+// Linux with the daemon's settings: the daemon's settings.json is the one store (Windows: localStorage as ever).
+const settings = await chooseSettings();
 const [engine, win, log, startup, setup, info, hotkeys, apps, agent, headset, mic, tray] = inTauri
   ? await Promise.all([tauriEngine(), tauriWindow(), tauriLog(), tauriStartup(), tauriSetup(), tauriInfo(), tauriHotkeys(), tauriApps(), tauriAgent(), tauriHeadset(), tauriMic(), tauriTray()])
   : [mockEngine(), mockWindow(), mockLog(), mockStartup(), mockSetup(), mockInfo(), mockHotkeys(), mockApps(), mockAgent(), mockHeadset(), mockMic(), mockTray()];
@@ -26,6 +28,6 @@ if (inTauri && platform === "linux") {
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     {platform === "linux" && <ResizeEdges win={win} />}
-    <App engine={engine} win={win} log={log} startup={startup} setup={setup} info={info} hotkeys={hotkeys} apps={apps} agent={agent} headset={headset} mic={mic} tray={tray} autoStart={!(inTauri && import.meta.env.DEV)} autoEq={githubAutoEq()} settings={localSettings()} />
+    <App engine={engine} win={win} log={log} startup={startup} setup={setup} info={info} hotkeys={hotkeys} apps={apps} agent={agent} headset={headset} mic={mic} tray={tray} autoStart={!(inTauri && import.meta.env.DEV)} autoEq={githubAutoEq()} settings={settings} />
   </React.StrictMode>,
 );

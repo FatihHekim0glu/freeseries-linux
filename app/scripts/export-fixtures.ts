@@ -435,6 +435,32 @@ const loaded = await loadApp();
     "      setLibrary(next.library);",
     "      setMixer(next.mixer);",
     "    },");
+  // The Stage 2 window (G3 items 2, 3, 6, 11) is checked by hand against a proxy log in a sandbox (nothing here
+  // renders the real hooks): these pin the lines that behaviour stands on, so an edit cannot drop them silently.
+  guard("the daemon's changes reach the state without a patch back (item 2)",
+    "    const store = settings as Partial<DaemonSettingsStore>;",
+    "    return store.onChange?.((c) => {",
+    "      if (\"source\" in c) setSource(c.source ?? null);");
+  guard("leaving the page ends the daemon's comparison (item 3)",
+    "    if (owns?.includes(\"plan\") && comparison && !stillComparing(comparison, view, editingKey)) engine.finishComparison?.(null).catch(() => {});",
+    "  }, [view, editingKey]); // eslint-disable-line react-hooks/exhaustive-deps");
+  guard("the comparison mirror (item 3)",
+    "    if (!daemon(\"plan\") || !engine.comparison) return;",
+    "    engine.comparison().then((c) => c && applyComparison(c), () => {});",
+    "    const stop = engine.onComparison?.(applyComparison);");
+  guard("the launch page (item 6)",
+    "    if (!p.info.launchPage) return;",
+    "    const go = (page: string | null) => {",
+    "      if (page === \"ear\") setView(\"ear\");",
+    "      else if (page === \"compare\") engine.comparison?.().then((c) => c && applyComparison(c), () => {});",
+    "    };",
+    "    p.info.launchPage().then(go, () => {});",
+    "    const stop = p.info.onPage?.(go);");
+  guard("the relist on devices (item 11)",
+    "    if (!daemon(\"plan\") || !engine.onDevices) return;",
+    "    const stop = engine.onDevices(() => {",
+    "      engine.listOutputs().then(setDevices, () => {});",
+    "      p.mic.listMics().then(setMics, () => {});");
 }
 let exposed: any = null;
 g.__expose = (o: unknown) => (exposed = o);

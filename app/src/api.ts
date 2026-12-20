@@ -1,4 +1,5 @@
 import type { TrayItem } from "./tray";
+import type { NamedPreset } from "./store";
 import { platform } from "./platform.ts";
 export type { TrayItem } from "./tray";
 // Everything the UI needs from outside the webview goes through these interfaces. The Tauri
@@ -19,6 +20,10 @@ export interface Plan {
 }
 export type Status = { state: "stopped" } | { state: "running"; output: string } | { state: "reconnecting"; error: string };
 export interface Snapshot { status: Status; bypass: boolean }
+
+/** A blind A/B as the daemon holds it (Linux, when it owns the plan): `playing` is 0 or 1, the same shape as `policy.ts` `Comparison`. */
+export interface ComparisonState { channel: string; presets: [NamedPreset, NamedPreset]; playing: 0 | 1; revealed: boolean }
+export interface ComparisonResult { one: string; two: string; kept: string | null }
 
 export interface EngineApi {
   listOutputs(): Promise<Device[]>;
@@ -41,6 +46,18 @@ export interface EngineApi {
   /** Peak level per channel key, and "out" for the mix, since the last call. Linear: 1 is full scale. */
   levels(): Promise<Record<string, number>>;
   parsePreset(text: string): Promise<Preset>;
+  // Linux, when the daemon owns the plan: the blind A/B lives there (`begin_comparison` and friends).
+  /** `random` (Math.random(): below 0.5 keeps the order) is the daemon's own draw when left out. Resolves to the comparison as the daemon holds it. */
+  beginComparison?(c: { channel: string; a: NamedPreset; b: NamedPreset; random?: number }): Promise<ComparisonState>;
+  updateComparison?(change: { playing?: 0 | 1; revealed?: boolean }): Promise<void>;
+  /** `keep`: 0 or 1, as heard; null keeps neither. Null when none was running. */
+  finishComparison?(keep: 0 | 1 | null): Promise<ComparisonResult | null>;
+  /** The comparison running now, or null. */
+  comparison?(): Promise<ComparisonState | null>;
+  /** The `comparison` event: after every change, including an agent's start and end. */
+  onComparison?(onChange: (c: ComparisonState | null) => void): Promise<() => void>;
+  /** The `devices` event: the daemon's device list may have changed (coalesced). List outputs and mics again. */
+  onDevices?(onChange: () => void): Promise<() => void>;
 }
 
 export type ResizeDirection = "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest";
@@ -75,6 +92,10 @@ export interface InfoApi {
   about(): Promise<About>;
   /** Seconds since the keyboard or mouse was last touched. */
   idleSeconds(): Promise<number>;
+  // Linux: the page the window was asked to open (`--page ear|compare`, or the `page` of a raise).
+  /** Taken once: the page of the launch command line, or null. */
+  launchPage?(): Promise<string | null>;
+  onPage?(onPage: (page: string) => void): Promise<() => void>;
 }
 
 /** What a headset says about itself beyond audio. Fields it can't report stay null. */
@@ -114,7 +135,15 @@ export interface HeadsetApi {
   /** Have the dial report its position to us instead of the hardware using it by itself. */
   setDial(enabled: boolean): Promise<void>;
   subscribe(onChange: (state: HeadsetState) => void): Promise<() => void>;
+  // Linux only (the daemon's hidraw code): who may drive the headset.
+  access?(): Promise<HeadsetAccess>;
+  onAccess?(onChange: (access: HeadsetAccess) => void): Promise<() => void>;
+  /** Stops Arctis Sound Manager's units (`asm_takeover`), so FreeSeries gets the headset. */
+  takeOver?(): Promise<void>;
 }
+
+/** Linux: what the daemon may do with the headset. `readOnly` and `monitor`: another program (Arctis Sound Manager) holds it. */
+export type HeadsetAccess = "absent" | "noPermission" | "owner" | "readOnly" | "monitor";
 
 /** The way in for an AI agent: a local MCP endpoint whose messages are answered by the UI (`agent.ts`). */
 export interface AgentApi {
@@ -122,7 +151,12 @@ export interface AgentApi {
   setEnabled(enabled: boolean, token: string): Promise<string | null>;
   /** `answer` gets every JSON-RPC message and resolves to the response, or null for a notification. */
   subscribe(answer: (message: string) => Promise<string | null>): Promise<() => void>;
+  // Linux, when the daemon runs the agent area: it opens the endpoint from the settings and says how that went.
+  status?(): Promise<AgentStatus>;
+  onStatus?(onChange: (status: AgentStatus) => void): Promise<() => void>;
 }
+
+export interface AgentStatus { url: string | null; error: string | null }
 
 export type HotkeyAction = "previous-sound" | "next-sound" | "bypass";
 
@@ -131,7 +165,13 @@ export interface HotkeyApi {
   setEnabled(enabled: boolean): Promise<string[]>;
   /** Calls `onAction` when a shortcut is pressed, in any app. Resolves to the unsubscribe function. */
   subscribe(onAction: (action: HotkeyAction) => void): Promise<() => void>;
+  // Linux, when the daemon runs the hotkeys: what the portal bound (`hotkeys_state`, event `hotkeys`).
+  state?(): Promise<HotkeyState>;
+  onState?(onChange: (state: HotkeyState) => void): Promise<() => void>;
 }
+
+/** The keys the desktop really bound, by action id; `refused` are the labels of the ones with no key; `hint` says where to set one. */
+export interface HotkeyState { bound: { id: string; trigger: string }[]; refused: string[]; hint?: string }
 
 /** The tray icon's right-click menu. The UI owns it: see `tray.ts` for what goes in. */
 export interface TrayApi {
@@ -181,7 +221,8 @@ export interface AutoEqApi {
   fetchPreset(entry: AutoEqEntry): Promise<string>;
 }
 
-export interface MicSnapshot { running: boolean; error: string | null }
+/** `notice`: Linux, something the person should know although the path runs (e.g. "Noise reduction needs 48 kHz"). */
+export interface MicSnapshot { running: boolean; error: string | null; notice?: string | null }
 
 /** The microphone path: a real mic, background noise removed, played into VB-CABLE, which apps see as a microphone. */
 export interface MicApi {
@@ -263,6 +304,7 @@ export async function onQuit(onQuit: () => void): Promise<() => void> {
 
 export async function tauriEngine(): Promise<EngineApi> {
   const invoke = await transport();
+  const { listen } = await import("@tauri-apps/api/event");
   return {
     listOutputs: () => invoke("list_outputs"),
     snapshot: () => invoke("snapshot"),
@@ -276,6 +318,14 @@ export async function tauriEngine(): Promise<EngineApi> {
     setProbe: (tone) => invoke("set_probe", { tone }),
     levels: () => invoke("levels"),
     parsePreset: (text) => invoke("parse_preset", { text }),
+    ...(platform === "linux" && {
+      beginComparison: (c) => invoke("begin_comparison", c),
+      updateComparison: (change) => invoke("update_comparison", change).then(() => {}),
+      finishComparison: (keep) => invoke("finish_comparison", { keep }),
+      comparison: () => invoke("comparison"),
+      onComparison: (onChange) => listen<ComparisonState | null>("comparison", (e) => onChange(e.payload)),
+      onDevices: (onChange) => listen("devices", () => onChange()),
+    }),
   };
 }
 
@@ -293,7 +343,12 @@ export async function tauriSetup(): Promise<SetupApi> {
 
 export async function tauriInfo(): Promise<InfoApi> {
   const invoke = await transport();
-  return { about: () => invoke("about"), idleSeconds: () => invoke("idle_seconds") };
+  const linux = platform === "linux" && {
+    // `launch_page` is a command of the thin client itself, not of the daemon.
+    launchPage: async () => (await import("@tauri-apps/api/core")).invoke<string | null>("launch_page"),
+    onPage: async (onPage: (page: string) => void) => (await import("@tauri-apps/api/event")).listen<string>("page", (e) => onPage(e.payload)),
+  };
+  return { about: () => invoke("about"), idleSeconds: () => invoke("idle_seconds"), ...linux };
 }
 
 export async function tauriHotkeys(): Promise<HotkeyApi> {
@@ -302,6 +357,10 @@ export async function tauriHotkeys(): Promise<HotkeyApi> {
   return {
     setEnabled: (enabled) => invoke("set_hotkeys", { enabled }),
     subscribe: (onAction) => listen<HotkeyAction>("hotkey", (e) => onAction(e.payload)),
+    ...(platform === "linux" && {
+      state: () => invoke("hotkeys_state"),
+      onState: (onChange: (state: HotkeyState) => void) => listen<HotkeyState>("hotkeys", (e) => onChange(e.payload)),
+    }),
   };
 }
 
@@ -316,6 +375,11 @@ export async function tauriHeadset(): Promise<HeadsetApi> {
     releaseDisplay: () => invoke("display_release"),
     setDial: (enabled) => invoke("set_dial", { enabled }),
     subscribe: (onChange) => listen<HeadsetState>("headset", (e) => onChange(e.payload)),
+    ...(platform === "linux" && {
+      access: () => invoke("headset_access").then((r: { access: HeadsetAccess }) => r.access),
+      onAccess: (onChange: (access: HeadsetAccess) => void) => listen<{ access: HeadsetAccess }>("headset-access", (e) => onChange(e.payload.access)),
+      takeOver: () => invoke("asm_takeover", {}).then(() => {}),
+    }),
   };
 }
 
@@ -324,6 +388,10 @@ export async function tauriAgent(): Promise<AgentApi> {
   const { listen } = await import("@tauri-apps/api/event");
   return {
     setEnabled: (enabled, token) => invoke("set_agent", { enabled, token }),
+    ...(platform === "linux" && {
+      status: () => invoke("agent_status"),
+      onStatus: (onChange: (status: AgentStatus) => void) => listen<AgentStatus>("agent", (e) => onChange(e.payload)),
+    }),
     subscribe: (answer) =>
       listen<{ id: number; message: string }>("agent-request", (e) =>
         answer(e.payload.message).then(
