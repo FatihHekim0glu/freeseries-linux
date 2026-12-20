@@ -15,8 +15,14 @@
 //! main thread they happen at once (also during the exit hooks, when `Main::post` is already closed),
 //! elsewhere they are posted.
 //!
-//! Known limits (pre-work, kept): Pulse apps that report the same `application.process.id` (pid-namespaced
-//! Flatpak apps) merge into one entry and are assigned together.
+//! `AudioApp.pid` is an opaque handle for the UI. Native streams: the real pid. pipewire-pulse streams:
+//! `PULSE_HANDLE | client id` (pipewire-pulse gives every Pulse connection its own client), because
+//! `application.process.id` collides for pid-namespaced (Flatpak) apps; the UI groups rows by name.
+//!
+//! Deviations from §7 (to be recorded in §14): (1) `AudioApp.name` has no `.desktop Name` fallback
+//! (application.name, binary, node.name); (2) the icon key has no portal app id
+//! (`pipewire.access.portal.app_id` is only on the client, and `registry::Client` does not keep it; WP06
+//! would have to); (3) notification and event streams are not listed (Windows skips pid 0 as well).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -27,8 +33,8 @@ use super::metadata::Which;
 use super::registry::{ID_PREFIX, Node, Shared, Snapshot, StreamTargets, Target, lock};
 use crate::daemon::{Daemon, ExitReason, ExitStage, Main, cx, try_cx};
 
-/// The pid-0 entry that stands in for Windows' "System sounds" (notification and event streams).
-pub const SYSTEM_SOUNDS: &str = "System sounds";
+/// Marks the handle of a pipewire-pulse stream: this | the PipeWire client id.
+pub const PULSE_HANDLE: u32 = 0x8000_0000;
 
 /// Start-up (plan §4): `daemon::startup` calls it once, in order, after the registry roundtrips.
 /// Registers the Quit hook that gives every app pinned to one of our channels back to the default
@@ -42,21 +48,60 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     Ok(())
 }
 
-/// Hands every app pinned to one of this instance's channel sinks back to the default (the neutral
-/// `release`: it frees only our pins). Main thread. Logs what it did.
+/// Hands every stream pinned to one of this instance's channel sinks back to the default and names
+/// their apps. Per stream (an app with several streams keeps the pins of the others, e.g. a user pin to
+/// a real device). Main thread. Logs what it did.
 pub fn release_ours() -> Result<Vec<String>, String> {
-    let Some(cx) = try_cx() else { return Err("no daemon".into()) };
+    let Some(cx) = try_cx() else {
+        return Err("no daemon".into());
+    };
     if cx.pw.is_gone() {
         return Err("PipeWire is gone".into());
     }
-    let ours: Vec<String> = lock(&cx.pw.graph).channels().into_iter().map(|d| d.id).collect();
-    let result = freeseries::routing::release(&PwRouting::new(), &ours);
+    let ours: Vec<String> = lock(&cx.pw.graph)
+        .channels()
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    let routing = PwRouting::new();
+    let (writes, released) = {
+        let s = lock(&routing.graph);
+        release_writes(&s, routing.own_pid, &ours)
+    };
+    let result = routing.write(writes).map(|()| released);
     match &result {
-        Ok(released) if !released.is_empty() => log::info!("audio stopped: handed back to the default: {}", released.join(", ")),
+        Ok(released) if !released.is_empty() => log::info!(
+            "audio stopped: handed back to the default: {}",
+            released.join(", ")
+        ),
         Ok(_) => {}
         Err(e) => log::warn!("audio stopped: could not hand apps back to the default: {e}"),
     }
     result
+}
+
+/// The unpin writes for every listed stream pinned to one of `ours` (`pw:` device ids), and the names of
+/// their apps.
+pub fn release_writes(
+    s: &Snapshot,
+    own_pid: u32,
+    ours: &[String],
+) -> (Vec<MetaWrite>, Vec<String>) {
+    let (mut writes, mut names) = (Vec::new(), Vec::new());
+    for (_, n) in app_streams(s, own_pid) {
+        let Some(sink) = pinned_sink(s, n.id) else {
+            continue;
+        };
+        if !ours.contains(&format!("{ID_PREFIX}{sink}")) {
+            continue;
+        }
+        writes.extend(unpin_writes(s, n.id));
+        let name = app_name(n);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    (writes, names)
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -66,32 +111,48 @@ fn is_system_sound(n: &Node) -> bool {
     matches!(n.media_role.as_deref(), Some("Notification" | "Event"))
 }
 
-/// The pid a stream belongs to: the node's `application.process.id` (Pulse apps, and native apps that set
-/// it), else its client's socket pid, unless that client is pipewire-pulse.
+/// The handle a stream is listed and assigned by: a pipewire-pulse stream: `PULSE_HANDLE | client id`
+/// (unique per Pulse connection); else the node's `application.process.id` (native apps that set it),
+/// else its client's socket pid.
 pub fn stream_pid(s: &Snapshot, n: &Node) -> Option<u32> {
-    if let Some(pid) = n.app_pid {
-        return Some(pid);
+    if n.client_api.as_deref() == Some("pipewire-pulse")
+        && let Some(c) = n.client_id
+    {
+        return Some(PULSE_HANDLE | c);
     }
-    if n.client_api.as_deref() == Some("pipewire-pulse") {
-        return None;
-    }
-    n.client_id.and_then(|c| s.clients.get(&c)).and_then(|c| c.pid)
+    n.app_pid.or_else(|| {
+        n.client_id
+            .and_then(|c| s.clients.get(&c))
+            .and_then(|c| c.pid)
+    })
 }
 
-/// The streams `apps()` shows, as (pid, node); pid 0 is "System sounds". Excluded: our pid and binaries,
-/// `node.link-group` members (filter-chain and loopback internals), and streams whose info has not
-/// arrived yet.
+/// The streams `apps()` shows, as (handle, node). Excluded: our pid and binaries, notification and event
+/// streams (Windows' "System sounds", pid 0, is never listed or re-routed), `node.link-group` members
+/// (filter-chain and loopback internals), and streams whose info has not arrived yet.
 pub fn app_streams(s: &Snapshot, own_pid: u32) -> Vec<(u32, &Node)> {
     let mut out = Vec::new();
     for n in s.nodes.values() {
-        if !n.is_playback_stream() || !n.has_info || n.link_group.is_some() || Snapshot::is_freeseries(n) {
+        if !n.is_playback_stream()
+            || !n.has_info
+            || n.link_group.is_some()
+            || Snapshot::is_freeseries(n)
+        {
             continue;
         }
-        if n.app_binary.as_deref().is_some_and(|b| b.starts_with("freeseries")) {
+        if n.app_binary
+            .as_deref()
+            .is_some_and(|b| b.starts_with("freeseries"))
+        {
             continue;
         }
-        let Some(pid) = (if is_system_sound(n) { Some(0) } else { stream_pid(s, n) }) else { continue };
-        if pid != 0 && pid == own_pid {
+        if is_system_sound(n) {
+            continue;
+        }
+        let Some(pid) = stream_pid(s, n) else {
+            continue;
+        };
+        if pid == own_pid || n.app_pid == Some(own_pid) {
             continue;
         }
         out.push((pid, n));
@@ -101,11 +162,11 @@ pub fn app_streams(s: &Snapshot, own_pid: u32) -> Vec<(u32, &Node)> {
 
 /// What `AudioApp.name` is. Saved assignments are keyed by exactly this (the UI saves
 /// `assignments[app.name]`; plan §3 "re-pins by saved app name").
-pub fn app_name(pid: u32, n: &Node) -> String {
-    if pid == 0 {
-        return SYSTEM_SOUNDS.to_string();
-    }
-    n.app_name.clone().or_else(|| n.app_binary.clone()).unwrap_or_else(|| n.name.clone())
+pub fn app_name(n: &Node) -> String {
+    n.app_name
+        .clone()
+        .or_else(|| n.app_binary.clone())
+        .unwrap_or_else(|| n.name.clone())
 }
 
 /// The sink a stream is pinned to, as `node.name`. `None`: it follows the default, or its pin names a
@@ -123,7 +184,9 @@ pub fn pinned_sink(s: &Snapshot, stream: u32) -> Option<String> {
 
 /// The stream has a `target.object` / `target.node` that names no live node (our sinks were re-created).
 pub fn has_stale_pin(s: &Snapshot, stream: u32) -> bool {
-    let Some(t) = s.defaults.targets.get(&stream) else { return false };
+    let Some(t) = s.defaults.targets.get(&stream) else {
+        return false;
+    };
     match t.object.as_ref().or(t.node.as_ref()) {
         Some(Target::Serial(serial)) => s.node_by_serial(*serial).is_none(),
         Some(Target::NodeId(id)) => !s.nodes.contains_key(id),
@@ -139,8 +202,13 @@ pub fn apps(s: &Snapshot, own_pid: u32) -> Vec<AudioApp> {
     for (pid, n) in app_streams(s, own_pid) {
         let entry = by_pid.entry(pid).or_insert_with(|| AudioApp {
             pid,
-            name: app_name(pid, n),
-            path: n.app_icon.clone().or_else(|| n.app_id.clone()).or_else(|| n.app_binary.clone()).unwrap_or_default(),
+            name: app_name(n),
+            path: n
+                .app_icon
+                .clone()
+                .or_else(|| n.app_id.clone())
+                .or_else(|| n.app_binary.clone())
+                .unwrap_or_default(),
             device: None,
         });
         if entry.device.is_none() {
@@ -154,7 +222,11 @@ pub fn apps(s: &Snapshot, own_pid: u32) -> Vec<AudioApp> {
 
 /// The node ids of the streams of `pid`.
 pub fn streams_of_pid(s: &Snapshot, own_pid: u32, pid: u32) -> Vec<u32> {
-    app_streams(s, own_pid).into_iter().filter(|(p, _)| *p == pid).map(|(_, n)| n.id).collect()
+    app_streams(s, own_pid)
+        .into_iter()
+        .filter(|(p, _)| *p == pid)
+        .map(|(_, n)| n.id)
+        .collect()
 }
 
 /// One metadata write, built on any thread and applied on the main loop.
@@ -168,11 +240,21 @@ pub struct MetaWrite {
 
 impl MetaWrite {
     pub fn pin(stream: u32, serial: u64) -> MetaWrite {
-        MetaWrite { subject: stream, key: "target.object", type_: Some("Spa:Id"), value: Some(serial.to_string()) }
+        MetaWrite {
+            subject: stream,
+            key: "target.object",
+            type_: Some("Spa:Id"),
+            value: Some(serial.to_string()),
+        }
     }
 
     pub fn delete(stream: u32, key: &'static str) -> MetaWrite {
-        MetaWrite { subject: stream, key, type_: None, value: None }
+        MetaWrite {
+            subject: stream,
+            key,
+            type_: None,
+            value: None,
+        }
     }
 }
 
@@ -232,7 +314,11 @@ impl PwRouting {
     /// Main thread, after start-up has begun.
     pub fn new() -> PwRouting {
         let cx = cx();
-        PwRouting { graph: cx.pw.graph.clone(), main: cx.main.clone(), own_pid: std::process::id() }
+        PwRouting {
+            graph: cx.pw.graph.clone(),
+            main: cx.main.clone(),
+            own_pid: std::process::id(),
+        }
     }
 
     fn write(&self, writes: Vec<MetaWrite>) -> Result<(), String> {
@@ -241,16 +327,27 @@ impl PwRouting {
         }
         if self.main.is_main_thread() {
             // Also the only way during the exit hooks: `Main::post` is closed by then.
-            return if apply(&cx(), &writes) { Ok(()) } else { Err("WirePlumber's default metadata is not there".into()) };
+            return if apply(&cx(), &writes) {
+                Ok(())
+            } else {
+                Err("WirePlumber's default metadata is not there".into())
+            };
         }
         let posted = self.main.post(move || {
             if let Some(cx) = try_cx()
                 && !apply(&cx, &writes)
             {
-                log::warn!("per-app routing: the default metadata is not there, {} write(s) dropped", writes.len());
+                log::warn!(
+                    "per-app routing: the default metadata is not there, {} write(s) dropped",
+                    writes.len()
+                );
             }
         });
-        if posted { Ok(()) } else { Err("the PipeWire main loop is gone".into()) }
+        if posted {
+            Ok(())
+        } else {
+            Err("the PipeWire main loop is gone".into())
+        }
     }
 }
 
@@ -269,7 +366,9 @@ impl AppRouting for PwRouting {
         let writes = {
             let s = lock(&self.graph);
             if !s.defaults.bound {
-                return Err("WirePlumber's default metadata is not there (is WirePlumber running?)".into());
+                return Err(
+                    "WirePlumber's default metadata is not there (is WirePlumber running?)".into(),
+                );
             }
             let streams = streams_of_pid(&s, self.own_pid, pid);
             if streams.is_empty() {
@@ -277,11 +376,22 @@ impl AppRouting for PwRouting {
             }
             match device {
                 Some(dev) => {
-                    let name = dev.strip_prefix(ID_PREFIX).ok_or_else(|| format!("{dev} is not a PipeWire output"))?;
-                    let sink = s.node_by_name(name).filter(|n| n.is_sink()).ok_or_else(|| format!("no output named {name}"))?;
-                    streams.iter().flat_map(|&id| pin_writes(&s, id, sink.serial)).collect::<Vec<_>>()
+                    let name = dev
+                        .strip_prefix(ID_PREFIX)
+                        .ok_or_else(|| format!("{dev} is not a PipeWire output"))?;
+                    let sink = s
+                        .node_by_name(name)
+                        .filter(|n| n.is_sink())
+                        .ok_or_else(|| format!("no output named {name}"))?;
+                    streams
+                        .iter()
+                        .flat_map(|&id| pin_writes(&s, id, sink.serial))
+                        .collect::<Vec<_>>()
                 }
-                None => streams.iter().flat_map(|&id| unpin_writes(&s, id)).collect(),
+                None => streams
+                    .iter()
+                    .flat_map(|&id| unpin_writes(&s, id))
+                    .collect(),
             }
         };
         self.write(writes)
@@ -314,7 +424,13 @@ mod tests {
     }
 
     fn sink(id: u32, serial: u64, name: &str) -> Node {
-        Node { id, serial, name: name.into(), media_class: Some("Audio/Sink".into()), ..Node::default() }
+        Node {
+            id,
+            serial,
+            name: name.into(),
+            media_class: Some("Audio/Sink".into()),
+            ..Node::default()
+        }
     }
 
     fn snap() -> Snapshot {
@@ -324,12 +440,22 @@ mod tests {
         s.nodes.insert(42, sink(42, 45, "freeseries.media"));
         s.nodes.insert(35, sink(35, 38, "test.headphones"));
         s.nodes.insert(57, stream(57, 62, 56, "Foo", "foo"));
-        s.clients.insert(56, Client { id: 56, pid: Some(1234), app_name: Some("pw-cat".into()), api: None });
+        s.clients.insert(
+            56,
+            Client {
+                id: 56,
+                pid: Some(1234),
+                app_name: Some("pw-cat".into()),
+                api: None,
+            },
+        );
         s
     }
 
     fn target(s: &mut Snapshot, id: u32, object: Option<Target>, node: Option<Target>) {
-        s.defaults.targets.insert(id, StreamTargets { object, node });
+        s.defaults
+            .targets
+            .insert(id, StreamTargets { object, node });
     }
 
     #[test]
@@ -339,11 +465,34 @@ mod tests {
         let mut pulse = stream(69, 78, 68, "Firefox", "firefox");
         pulse.client_api = Some("pipewire-pulse".into());
         s.nodes.insert(69, pulse.clone());
-        s.clients.insert(68, Client { id: 68, pid: Some(777), ..Client::default() }); // pipewire-pulse itself
-        assert!(apps(&s, 999).iter().all(|a| a.name != "Firefox"), "no app pid yet: not listed");
-        pulse.app_pid = Some(36093);
-        s.nodes.insert(69, pulse);
-        assert!(apps(&s, 999).iter().any(|a| a.name == "Firefox" && a.pid == 36093));
+        s.clients.insert(
+            68,
+            Client {
+                id: 68,
+                pid: Some(777),
+                ..Client::default()
+            },
+        ); // pipewire-pulse itself
+        assert!(
+            apps(&s, 999)
+                .iter()
+                .any(|a| a.name == "Firefox" && a.pid == PULSE_HANDLE | 68),
+            "the Pulse client is the handle"
+        );
+        // Two Pulse apps that report the same (in-sandbox) application.process.id stay two entries.
+        pulse.app_pid = Some(2);
+        s.nodes.insert(69, pulse.clone());
+        let mut other = stream(79, 88, 78, "Other", "other");
+        other.client_api = Some("pipewire-pulse".into());
+        other.app_pid = Some(2);
+        s.nodes.insert(79, other);
+        let list = apps(&s, 999);
+        let (a, b) = (
+            list.iter().find(|a| a.name == "Firefox").unwrap(),
+            list.iter().find(|a| a.name == "Other").unwrap(),
+        );
+        assert_ne!(a.pid, b.pid);
+        assert_eq!(streams_of_pid(&s, 999, a.pid), vec![69]);
     }
 
     #[test]
@@ -351,7 +500,10 @@ mod tests {
         let mut s = snap();
         assert_eq!(apps(&s, 999)[0].device, None);
         target(&mut s, 57, Some(Target::Serial(45)), None);
-        assert_eq!(apps(&s, 999)[0].device.as_deref(), Some("pw:freeseries.media"));
+        assert_eq!(
+            apps(&s, 999)[0].device.as_deref(),
+            Some("pw:freeseries.media")
+        );
         s.nodes.remove(&42); // the daemon crashed: serial 45 is gone for good
         assert_eq!(apps(&s, 999)[0].device, None);
         assert!(has_stale_pin(&s, 57));
@@ -362,13 +514,34 @@ mod tests {
     #[test]
     fn unpin_deletes_both_keys_and_pin_drops_a_pactl_target_node() {
         let mut s = snap();
-        target(&mut s, 57, Some(Target::Serial(45)), Some(Target::NodeId(42)));
-        assert_eq!(unpin_writes(&s, 57), vec![MetaWrite::delete(57, "target.object"), MetaWrite::delete(57, "target.node")]);
-        assert_eq!(pin_writes(&s, 57, 45), vec![MetaWrite::delete(57, "target.node")]);
+        target(
+            &mut s,
+            57,
+            Some(Target::Serial(45)),
+            Some(Target::NodeId(42)),
+        );
+        assert_eq!(
+            unpin_writes(&s, 57),
+            vec![
+                MetaWrite::delete(57, "target.object"),
+                MetaWrite::delete(57, "target.node")
+            ]
+        );
+        assert_eq!(
+            pin_writes(&s, 57, 45),
+            vec![MetaWrite::delete(57, "target.node")]
+        );
         assert_eq!(pin_writes(&s, 57, 38)[0], MetaWrite::pin(57, 38));
-        assert_eq!(MetaWrite::pin(57, 38).value.as_deref(), Some("38"), "the serial, not the node id");
+        assert_eq!(
+            MetaWrite::pin(57, 38).value.as_deref(),
+            Some("38"),
+            "the serial, not the node id"
+        );
         target(&mut s, 57, None, Some(Target::FollowDefault));
-        assert!(unpin_writes(&s, 57).is_empty(), "WirePlumber's follow-the-default is not ours to delete");
+        assert!(
+            unpin_writes(&s, 57).is_empty(),
+            "WirePlumber's follow-the-default is not ours to delete"
+        );
         s.defaults.targets.clear();
         assert!(unpin_writes(&s, 57).is_empty());
     }
@@ -392,8 +565,8 @@ mod tests {
         early.has_info = false;
         s.nodes.insert(75, early);
         let names: Vec<String> = apps(&s, 999).into_iter().map(|a| a.name).collect();
-        assert_eq!(names, vec!["Foo".to_string(), SYSTEM_SOUNDS.to_string()]);
-        assert_eq!(streams_of_pid(&s, 999, 0), vec![73]);
+        assert_eq!(names, vec!["Foo".to_string()], "no System sounds entry");
+        assert!(streams_of_pid(&s, 999, 0).is_empty());
     }
 
     #[test]
@@ -409,8 +582,15 @@ mod tests {
         bare.app_pid = Some(11);
         s.nodes.insert(70, bare);
         let list = apps(&s, 999);
-        assert_eq!(list.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["firefox", "Foo", "mpv"], "sorted by lowercased name; no name: the binary");
-        assert_eq!(list[0].path, "firefox-icon", "icon-name beats application.id");
+        assert_eq!(
+            list.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            ["firefox", "Foo", "mpv"],
+            "sorted by lowercased name; no name: the binary"
+        );
+        assert_eq!(
+            list[0].path, "firefox-icon",
+            "icon-name beats application.id"
+        );
         s.nodes.get_mut(&69).unwrap().app_icon = None;
         assert_eq!(apps(&s, 999)[0].path, "org.mozilla.firefox");
         assert_eq!(apps(&s, 999)[2].path, "mpv", "binary last");
@@ -425,5 +605,37 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].device.as_deref(), Some("pw:freeseries.media"));
         assert_eq!(streams_of_pid(&s, 999, 1234), vec![57, 58]);
+    }
+
+    #[test]
+    fn release_takes_only_the_streams_pinned_to_our_sinks() {
+        let mut s = snap();
+        let ours = vec!["pw:freeseries.media".to_string()];
+        // One process, two streams: the user's pin to a real sink on the lower id, ours on the higher one.
+        s.nodes.insert(58, stream(58, 63, 56, "Foo", "foo"));
+        target(&mut s, 57, Some(Target::Serial(38)), None);
+        target(
+            &mut s,
+            58,
+            Some(Target::Serial(45)),
+            Some(Target::NodeId(42)),
+        );
+        let (w, names) = release_writes(&s, 999, &ours);
+        assert_eq!(
+            w,
+            vec![
+                MetaWrite::delete(58, "target.object"),
+                MetaWrite::delete(58, "target.node")
+            ]
+        );
+        assert_eq!(names, ["Foo"]);
+        // And swapped.
+        target(&mut s, 57, Some(Target::Serial(45)), None);
+        target(&mut s, 58, Some(Target::Serial(38)), None);
+        assert_eq!(
+            release_writes(&s, 999, &ours).0,
+            vec![MetaWrite::delete(57, "target.object")]
+        );
+        assert!(release_writes(&s, 999, &[]).0.is_empty());
     }
 }

@@ -5,7 +5,7 @@
 //! 1. the `.desktop` file, found in `applications/` of `XDG_DATA_HOME` and every `XDG_DATA_DIRS` entry
 //!    (Flatpak and Snap exports included) by file name (the app id), then by `StartupWMClass`, then by the
 //!    `Exec` basename; its `Icon=` is the icon name (or an absolute path);
-//! 2. the icon name through the KDE icon theme (`kdeglobals [Icons] Theme`, and that theme's `Inherits`),
+//! 2. the icon name through the KDE icon theme (`[Icons] Theme` of the kdeglobals cascade: user, `kdedefaults/`, `XDG_CONFIG_DIRS`, else `breeze`; and that theme's `Inherits`),
 //!    then `hicolor`, then `/usr/share/pixmaps`, at 32 px, then 48 px, then scalable, then whatever else
 //!    the theme has (the UI scales it);
 //! 3. with no `.desktop` file, the key itself is tried as an icon name.
@@ -37,7 +37,7 @@ pub struct Dirs {
     pub icons: Vec<PathBuf>,
     /// `/usr/share/pixmaps` (and its siblings under the data dirs).
     pub pixmaps: Vec<PathBuf>,
-    /// The KDE icon theme from `kdeglobals`, if any.
+    /// The KDE icon theme (`kdeglobals` cascade, else `breeze`).
     pub theme: Option<String>,
 }
 
@@ -49,14 +49,22 @@ impl Dirs {
     pub fn with(env: &dyn Fn(&str) -> Option<String>) -> Dirs {
         let home = env("HOME").map(PathBuf::from);
         let mut data = Vec::new();
-        if let Some(d) = env("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|h| h.join(".local/share"))) {
+        if let Some(d) = env("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home.as_ref().map(|h| h.join(".local/share")))
+        {
             data.push(d);
         }
         if let Some(h) = &home {
             data.push(h.join(".local/share/flatpak/exports/share"));
         }
         let system = env("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-        data.extend(system.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
+        data.extend(
+            system
+                .split(':')
+                .filter(|d| !d.is_empty())
+                .map(PathBuf::from),
+        );
         data.push(PathBuf::from("/var/lib/flatpak/exports/share"));
         let mut seen = Vec::new();
         data.retain(|d| {
@@ -64,11 +72,38 @@ impl Dirs {
             seen.push(d.clone());
             fresh
         });
-        let config = env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|h| h.join(".config")));
-        let theme = config.and_then(|c| fs::read_to_string(c.join("kdeglobals")).ok()).and_then(|t| ini_value(&t, "Icons", "Theme"));
+        // KConfig's cascade, first one that sets a theme wins: the user's kdeglobals, Plasma's
+        // `kdedefaults/kdeglobals` (where the look-and-feel puts the theme), then `$XDG_CONFIG_DIRS`.
+        let config = env("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home.as_ref().map(|h| h.join(".config")));
+        let mut files: Vec<PathBuf> = config
+            .iter()
+            .flat_map(|c| [c.join("kdeglobals"), c.join("kdedefaults/kdeglobals")])
+            .collect();
+        files.extend(
+            env("XDG_CONFIG_DIRS")
+                .unwrap_or_else(|| "/etc/xdg".into())
+                .split(':')
+                .filter(|d| !d.is_empty())
+                .map(|d| Path::new(d).join("kdeglobals")),
+        );
+        let theme = files
+            .iter()
+            .find_map(|f| {
+                fs::read_to_string(f)
+                    .ok()
+                    .and_then(|t| ini_value(&t, "Icons", "Theme"))
+            })
+            .unwrap_or_else(|| "breeze".into());
         let mut pixmaps: Vec<PathBuf> = data.iter().map(|d| d.join("pixmaps")).collect();
         pixmaps.push(PathBuf::from("/usr/share/pixmaps"));
-        Dirs { icons: home.map(|h| vec![h.join(".icons")]).unwrap_or_default(), data, pixmaps, theme }
+        Dirs {
+            icons: home.map(|h| vec![h.join(".icons")]).unwrap_or_default(),
+            data,
+            pixmaps,
+            theme: Some(theme),
+        }
     }
 }
 
@@ -111,7 +146,9 @@ fn read_entry(path: &Path) -> Option<(String, Option<String>, Option<String>)> {
 fn exec_basename(exec: &str) -> Option<String> {
     let mut words = exec.split_whitespace().map(|w| w.trim_matches('"'));
     let word = words.find(|w| *w != "env" && !w.contains('=') && !w.starts_with('-'))?;
-    Path::new(word).file_name().map(|n| n.to_string_lossy().into_owned())
+    Path::new(word)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
 }
 
 /// The desktop entry for `key`, by file name first.
@@ -140,7 +177,9 @@ fn find_entry(dirs: &Dirs, key: &str) -> Option<Entry> {
             if depth_guard > 64 {
                 break;
             }
-            let Ok(read) = fs::read_dir(&dir) else { continue };
+            let Ok(read) = fs::read_dir(&dir) else {
+                continue;
+            };
             for e in read.flatten() {
                 let path = e.path();
                 if path.is_dir() {
@@ -174,7 +213,14 @@ fn theme_chain(dirs: &Dirs) -> Vec<String> {
             .and_then(|text| ini_value(&text, "Icon Theme", "Inherits"));
         chain.push(t);
         // Pushed in reverse so that the first inherited theme is searched first.
-        queue.extend(inherits.iter().flat_map(|i| i.split(',')).rev().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
+        queue.extend(
+            inherits
+                .iter()
+                .flat_map(|i| i.split(','))
+                .rev()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+        );
     }
     if !chain.iter().any(|t| t == "hicolor") {
         chain.push("hicolor".into());
@@ -184,7 +230,10 @@ fn theme_chain(dirs: &Dirs) -> Vec<String> {
 
 /// The directories that hold theme directories.
 fn roots(dirs: &Dirs) -> impl Iterator<Item = PathBuf> + '_ {
-    dirs.icons.iter().cloned().chain(dirs.data.iter().map(|d| d.join("icons")))
+    dirs.icons
+        .iter()
+        .cloned()
+        .chain(dirs.data.iter().map(|d| d.join("icons")))
 }
 
 /// Candidate files for `name` in one theme directory, in preference order.
@@ -260,11 +309,21 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
         out.push(B64[(n >> 18) as usize & 63] as char);
         out.push(B64[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            B64[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -298,22 +357,42 @@ mod tests {
 
     #[test]
     fn base64_matches_the_rfc_vectors() {
-        for (input, want) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")] {
+        for (input, want) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
             assert_eq!(base64(input.as_bytes()), want);
         }
     }
 
     #[test]
     fn exec_lines_give_the_program() {
-        assert_eq!(exec_basename("/usr/bin/firefox %u").as_deref(), Some("firefox"));
-        assert_eq!(exec_basename("env GDK_BACKEND=x11 \"/opt/Discord/Discord\"").as_deref(), Some("Discord"));
-        assert_eq!(exec_basename("flatpak run --branch=stable org.x.App").as_deref(), Some("flatpak"));
+        assert_eq!(
+            exec_basename("/usr/bin/firefox %u").as_deref(),
+            Some("firefox")
+        );
+        assert_eq!(
+            exec_basename("env GDK_BACKEND=x11 \"/opt/Discord/Discord\"").as_deref(),
+            Some("Discord")
+        );
+        assert_eq!(
+            exec_basename("flatpak run --branch=stable org.x.App").as_deref(),
+            Some("flatpak")
+        );
     }
 
     #[test]
     fn ini_values_come_from_their_section() {
         let t = "[Other]\nIcon=no\n[Desktop Entry]\nName=A\nName[de]=B\nIcon = yes\n";
-        assert_eq!(ini_value(t, "Desktop Entry", "Icon").as_deref(), Some("yes"));
+        assert_eq!(
+            ini_value(t, "Desktop Entry", "Icon").as_deref(),
+            Some("yes")
+        );
         assert_eq!(ini_value(t, "Desktop Entry", "Name").as_deref(), Some("A"));
         assert_eq!(ini_value(t, "Desktop Entry", "Missing"), None);
     }
