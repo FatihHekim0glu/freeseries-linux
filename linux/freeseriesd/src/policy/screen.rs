@@ -479,11 +479,14 @@ pub const OVERLAY_MS: i64 = 2000;
 /// Someone is in the device's own menu: it keeps its screen this long (`HANDS_ON_MS`).
 pub const HANDS_ON_MS: i64 = 10_000;
 
-/// Now, for one `step`: epoch milliseconds (the orbit step and the minute edge are counted on it, as
-/// `Date.now()` is in the UI) and the local wall clock the idle frame draws.
+/// Now, for one `step`. `ms` is a monotonic clock (the overlays, the hands-on time and the timer are
+/// counted on it, so a step of the system clock cannot stretch them; `CLOCK_BOOTTIME` in the daemon).
+/// `wall_ms` is the epoch time: the orbit step and the minute edge are counted on it, and the local
+/// hour and minute the idle frame draws come with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clock {
     pub ms: u64,
+    pub wall_ms: u64,
     pub hour: u8,
     pub minute: u8,
 }
@@ -562,8 +565,10 @@ enum Sent {
     Frame,
 }
 
+/// A time long before any `Clock::ms` (the daemon's clock starts at boot, so 0 is not "long ago").
+const NEVER: i64 = i64::MIN / 2;
+
 /// `useScreen`'s `seen` ref and its timer.
-#[derive(Default)]
 pub struct Machine {
     deps: Option<Deps>,
     /// `seen.dial`: `None` is the initial "" (the first value is not a change).
@@ -576,8 +581,25 @@ pub struct Machine {
     sent: Option<Sent>,
     /// The frame last sent (`seen.sent`), to skip a repeat.
     last: Option<Frame>,
-    /// When `step` wants to run again (epoch ms).
+    /// When `step` wants to run again (`Clock::ms`).
     timer: Option<u64>,
+}
+
+impl Default for Machine {
+    fn default() -> Machine {
+        Machine {
+            deps: None,
+            dial: None,
+            volume: None,
+            activity: 0,
+            dial_at: NEVER,
+            volume_at: NEVER,
+            hands_on_at: NEVER,
+            sent: None,
+            last: None,
+            timer: None,
+        }
+    }
 }
 
 impl Machine {
@@ -585,7 +607,7 @@ impl Machine {
         Machine::default()
     }
 
-    /// When the next timer look is due (epoch ms); `None`: nothing to wait for.
+    /// When the next timer look is due (`Clock::ms`); `None`: nothing to wait for.
     pub fn deadline(&self) -> Option<u64> {
         self.timer
     }
@@ -676,7 +698,7 @@ impl Machine {
                     Want::Dark => *frame = Frame::default(),
                     _ => {
                         let orbit = if i.shift {
-                            ORBIT[((c.ms / 60_000) % ORBIT.len() as u64) as usize]
+                            ORBIT[((c.wall_ms / 60_000) % ORBIT.len() as u64) as usize]
                         } else {
                             (0, 0)
                         };
@@ -707,7 +729,7 @@ impl Machine {
             }
         };
         if idle {
-            take(60_000 - (at % 60_000) + 50);
+            take(60_000 - (c.wall_ms % 60_000) as i64 + 50);
         }
         take(OVERLAY_MS - (at - self.dial_at));
         take(OVERLAY_MS - (at - self.volume_at));
@@ -752,9 +774,102 @@ struct Runtime {
     has_display: bool,
     /// `channels[1].label`, kept up to date by graph and settings changes.
     second: Option<String>,
-    /// The idle watch we asked `idle.rs` for.
-    watching: Option<Duration>,
+    /// The idle watch we asked `idle.rs` for, and how often that failed.
+    watch: WatchState,
+    /// `live` and `away` as of the last look: a change of either is a reason to step.
+    live: bool,
     away: bool,
+}
+
+/// Longest retry gap after failures of the idle watch (the same 30 s doubling to 10 min that
+/// `idle::query` uses; its table is private to `idle.rs`).
+const WATCH_RETRY: Duration = Duration::from_secs(30);
+const WATCH_RETRY_MAX: Duration = Duration::from_secs(600);
+
+fn watch_retry_after(failures: u32) -> Duration {
+    WATCH_RETRY
+        .saturating_mul(1u32 << failures.saturating_sub(1).min(5))
+        .min(WATCH_RETRY_MAX)
+}
+
+/// The idle threshold to watch for: only while our own screen can go dark because the user is away
+/// (`Ours`: in `Off` it is dark whatever the user does, in `Stock` it is not ours; plan 11.7 says "not
+/// stock", this is the recorded deviation). A minutes value too large for a `Duration` never goes dark.
+pub fn want_watch(live: bool, mode: settings::ScreenMode, minutes: f64) -> Option<Duration> {
+    if !(live && mode == settings::ScreenMode::Ours && minutes > 0.0) {
+        return None;
+    }
+    Duration::try_from_secs_f64(minutes * 60.0).ok()
+}
+
+/// What to do with the idle watch at this look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchAct {
+    Keep,
+    Disarm,
+    Arm(Duration),
+}
+
+/// The watch we last got `idle.rs` to arm, and the failures since.
+#[derive(Debug, Default)]
+pub struct WatchState {
+    armed: Option<Duration>,
+    failures: u32,
+    failed_at: Option<Instant>,
+}
+
+impl WatchState {
+    /// Decides from `idle::watching()` (not from what we asked for last time: `idle.rs` retires a watch
+    /// whose connection broke) and the retry backoff.
+    pub fn act(&self, want: Option<Duration>, active: bool, now: Instant) -> WatchAct {
+        match want {
+            None if self.armed.is_some() => WatchAct::Disarm,
+            None => WatchAct::Keep,
+            Some(t) if self.armed == Some(t) && active => WatchAct::Keep,
+            Some(t) if self.retry_at().is_none_or(|at| now >= at) => WatchAct::Arm(t),
+            Some(_) => WatchAct::Keep,
+        }
+    }
+
+    /// `act`'s answer was carried out; `Err` means `idle::set_watch` failed. Returns whether this is the
+    /// first failure of a streak.
+    pub fn done(&mut self, act: WatchAct, ok: bool, now: Instant) -> bool {
+        if ok {
+            self.armed = match act {
+                WatchAct::Arm(t) => Some(t),
+                _ => None,
+            };
+            self.failures = 0;
+            self.failed_at = None;
+            return false;
+        }
+        self.failed_at = Some(now);
+        self.failures = self.failures.saturating_add(1);
+        self.failures == 1
+    }
+
+    /// When a failed arm may be tried again.
+    pub fn retry_at(&self) -> Option<Instant> {
+        self.failed_at.map(|t| t + watch_retry_after(self.failures))
+    }
+}
+
+/// The per-look decision from what was read: the new `away` and whether the machine steps.
+/// `idle_secs` is `idle::seconds()` (0 with no watch).
+pub fn look(
+    prev_live: bool,
+    prev_away: bool,
+    live: bool,
+    want: Option<Duration>,
+    idle_secs: u64,
+    dirty: bool,
+    due: bool,
+) -> (bool, bool) {
+    let away = want.is_some_and(|t| idle_secs >= t.as_secs());
+    // Most wakeups (PipeWire events, D-Bus) change nothing we show: step only when something we read
+    // changed (a state or settings change), the timer is due, or `live` or `away` flipped on their own
+    // (an access change that leaves the state JSON as it was, an idle transition).
+    (away, dirty || due || prev_live != live || prev_away != away)
 }
 
 thread_local! {
@@ -765,6 +880,17 @@ thread_local! {
 
 fn mark() {
     DIRTY.with(|d| d.set(true));
+}
+
+/// Monotonic milliseconds (`CLOCK_BOOTTIME`: counts across suspend, never steps).
+fn mono_ms() -> u64 {
+    // SAFETY: clock_gettime only writes the timespec we pass.
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) };
+    ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
 }
 
 fn now_ms() -> u64 {
@@ -800,7 +926,8 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
             model: None,
             has_display: false,
             second: None,
-            watching: None,
+            watch: WatchState::default(),
+            live: false,
             away: false,
         })
     });
@@ -828,7 +955,8 @@ fn tick(cx: &Rc<Daemon>) -> Option<Instant> {
     let state = crate::headset_host::state();
     let handle = crate::headset_host::handle();
     let owner = crate::headset_host::access() == Access::Owner;
-    let c_ms = now_ms();
+    let c_ms = mono_ms();
+    let wall_ms = now_ms();
     RT.with(|r| {
         let mut r = r.borrow_mut();
         let rt = r.as_mut()?;
@@ -846,28 +974,46 @@ fn tick(cx: &Rc<Daemon>) -> Option<Instant> {
         // `away` is a dependency, so it must be current at every look: keep one idle watch, with the
         // threshold, while our own screen could go dark.
         let (mode, minutes) = watched;
-        let want_watch = (live && mode != settings::ScreenMode::Stock && minutes > 0.0)
-            .then(|| Duration::from_secs_f64(minutes * 60.0));
-        if rt.watching != want_watch {
-            rt.watching = want_watch;
-            if let Err(e) = crate::idle::set_watch(want_watch) {
-                log::info!("screen: {e}; the display never goes dark for idling");
+        let want = want_watch(live, mode, minutes);
+        let now = Instant::now();
+        let act = rt.watch.act(want, crate::idle::watching(), now);
+        if act != WatchAct::Keep {
+            let res = crate::idle::set_watch(match act {
+                WatchAct::Arm(t) => Some(t),
+                _ => None,
+            });
+            let first = rt.watch.done(act, res.is_ok(), now);
+            if let Err(e) = res {
+                // Only the first failure of a streak is news; the retry backs off.
+                if first {
+                    log::info!("screen: {e}; the display never goes dark for idling");
+                } else {
+                    log::debug!("screen: {e}; the display never goes dark for idling");
+                }
             }
         }
-        let away = want_watch.is_some_and(|t| crate::idle::seconds() >= t.as_secs());
-        let flipped = std::mem::replace(&mut rt.away, away) != away;
         if live && CHANNELS_DIRTY.with(|d| d.replace(false)) {
             rt.second = second_label(cx);
         }
         let due = rt.machine.deadline().is_some_and(|t| c_ms >= t);
-        // Most wakeups (PipeWire events, D-Bus) change nothing we show: look only when something we read
-        // changed, the idle state flipped or the timer is due.
-        if !(DIRTY.with(|d| d.replace(false)) || due || flipped) {
-            return deadline(&rt.machine, c_ms);
+        let (away, step) = look(
+            rt.live,
+            rt.away,
+            live,
+            want,
+            crate::idle::seconds(),
+            DIRTY.with(|d| d.replace(false)),
+            due,
+        );
+        rt.live = live;
+        rt.away = away;
+        if !step {
+            return next_look(&rt.machine, &rt.watch, want, c_ms, now);
         }
         let (hour, minute) = local_hm(c_ms);
         let clock = Clock {
             ms: c_ms,
+            wall_ms,
             hour,
             minute,
         };
@@ -917,13 +1063,23 @@ fn tick(cx: &Rc<Daemon>) -> Option<Instant> {
                 rt.machine.failed();
             }
         }
-        deadline(&rt.machine, c_ms)
+        next_look(&rt.machine, &rt.watch, want, c_ms, Instant::now())
     })
 }
 
-fn deadline(m: &Machine, now: u64) -> Option<Instant> {
-    m.deadline()
-        .map(|t| Instant::now() + Duration::from_millis(t.saturating_sub(now)))
+/// When the loop should come back: the machine's timer, or the retry of a failed idle watch.
+fn next_look(
+    m: &Machine,
+    w: &WatchState,
+    want: Option<Duration>,
+    mono: u64,
+    now: Instant,
+) -> Option<Instant> {
+    let timer = m
+        .deadline()
+        .map(|t| now + Duration::from_millis(t.saturating_sub(mono)));
+    let retry = want.and(w.retry_at());
+    [timer, retry].into_iter().flatten().min()
 }
 
 /// A frame as `Headset::draw` takes it: one `bool` per pixel, row by row (`display_draw` unpacks the

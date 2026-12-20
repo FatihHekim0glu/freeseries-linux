@@ -82,7 +82,8 @@ document.getElementById('o').textContent='@@'+JSON.stringify(out)+'@@';
   const parts = dom.split("@@");
   if (parts.length < 3) throw new Error("no output from Chromium: " + dom.slice(0, 300));
   json = JSON.parse(parts[1]);
-  json.engine = execFileSync("chromium", ["--version"]).toString().trim();
+  // Only the version string, but still with no desktop environment (no DISPLAY, Wayland or session bus).
+  json.engine = execFileSync("env", ["-i", "PATH=/usr/bin:/bin", "HOME=/nonexistent", "chromium", "--version"]).toString().trim();
 }
 if (arg("--raw-out")) writeFileSync(arg("--raw-out"), JSON.stringify(json));
 for (const f of FONTS) {
