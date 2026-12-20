@@ -1,10 +1,82 @@
 //! owned by WP09: `Engine::start` with the PipeWire backend and the last plan; Linux `Timing` (retry 500 ms, watch 30 s); pokes on graph changes. Stores the engine with `Daemon::set_engine`.
+//!
+//! Start-up (plan §4 step 6): the audio thread's waker, the engine on its own thread (`engine`, named so the
+//! per-thread wakeup budget can find it), the plan the last run left in `state.json` (Stage 1: the UI sends
+//! the same plan again when it connects), and one registry observer that
+//! - moves the open session on and notices its target, sources or filter vanishing (`backend::on_event`),
+//! - pokes the engine when the usable outputs may have changed, so a headset coming back is noticed within
+//!   a moment instead of at the next 30 s watch.
+//!
+//! Nothing here runs periodically: the engine thread wakes on commands, pokes and its 30 s watch.
 
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use crate::daemon::Daemon;
+use freeseries::engine::{DeviceInfo, Engine, Plan, Presence, Timing};
+
+use crate::daemon::{Daemon, try_cx};
+use crate::pw::backend::{self, PwBackend};
+use crate::rt;
+
+/// Between attempts while nothing plays, and between checks while it does (plan §6.3).
+pub const TIMING: Timing = Timing { retry: Duration::from_millis(500), watch: Duration::from_secs(30) };
+
+type Shared = Arc<dyn Presence + Sync>;
+
+static PRESENCE: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// Whose word decides whether an output that is listed can be heard (the headset: WP13 sets it once the
+/// worker exists). Until then every output counts as on.
+pub fn set_presence(presence: Option<Shared>) {
+    *PRESENCE.lock().unwrap_or_else(|e| e.into_inner()) = presence;
+}
+
+/// What the engine asks: the presence set above, if any.
+struct Deferred;
+
+impl Presence for Deferred {
+    fn is_on(&self, output: &DeviceInfo) -> bool {
+        let p = PRESENCE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        p.is_none_or(|p| p.is_on(output))
+    }
+}
 
 /// Start-up (plan §4): `daemon::startup` calls it once, in order, after the registry roundtrips.
-pub fn start(_cx: &Rc<Daemon>) -> Result<(), String> {
+pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
+    rt::init_waker(cx.lp, Box::new(backend::on_wake));
+    cx.on_iteration(backend::glitch_tick);
+
+    let engine = Arc::new(Engine::start_with(PwBackend::new(cx), Deferred, TIMING));
+    cx.set_engine(Some(engine.clone()));
+
+    let graph = cx.pw.graph.clone();
+    cx.pw.observe(move |ev| {
+        backend::on_event(ev);
+        if backend::outputs_may_have_changed(ev, &graph)
+            && let Some(engine) = try_cx().and_then(|cx| cx.engine())
+        {
+            engine.poke();
+        }
+    });
+
+    match serde_json::from_value::<Option<Plan>>(crate::state::plan()) {
+        Ok(Some(plan)) => {
+            log::info!("engine: restoring the last plan ({} channels, {} outputs)", plan.channels.len(), plan.outputs.len());
+            engine.set_plan(Some(plan));
+        }
+        Ok(None) => {}
+        Err(e) => log::warn!("engine: the last plan in state.json is unusable ({e}); waiting for the UI's"),
+    }
     Ok(())
+}
+
+/// "Let the output sleep when nothing plays" (D7, §6.5): the engine is passive, so the real sink idles when
+/// nothing plays. Reopens the live session, because a node's passivity reaches its links only when they are
+/// made (pre-work C2). Main loop only.
+pub fn set_sleep(on: bool) {
+    if backend::SLEEP.swap(on, Ordering::Relaxed) != on {
+        backend::reopen_all();
+    }
 }
