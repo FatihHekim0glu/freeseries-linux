@@ -4,6 +4,9 @@
 # scripts/upgrade.sh uses it. Nothing is downloaded by makepkg itself; prepare() fetches crates
 # and npm packages. For a release tarball, replace _root and add a source=() entry.
 #
+# A bare `makepkg` here writes src/, pkg/ and the packages (about 1.4 GB) into this directory; use
+# `BUILDDIR=$PWD/../../target/makepkg PKGDEST=... makepkg` or scripts/upgrade.sh to keep the tree clean.
+#
 # Split package (plan section 16):
 #   freeseries     the headless daemon, user unit, udev rule, desktop file, icons
 #   freeseries-ui  the thin Tauri/WebKitGTK client (/usr/bin/freeseries)

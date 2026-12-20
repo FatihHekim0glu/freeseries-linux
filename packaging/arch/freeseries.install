@@ -20,8 +20,9 @@ post_remove() {
 	echo '     systemctl --user disable freeseriesd   (before removing, if you can)'
 	# Plan section 12. pacman runs this as root and cannot read the per-user record, so the line is
 	# printed unconditionally. The record is written by the daemon's asm_takeover (linux/freeseriesd/src/asm.rs).
-	echo ':: If you used "Take over" from Arctis Sound Manager and did not give it back, enable exactly'
-	echo '   the units listed under "stopped" and "disabled" in ~/.local/state/freeseries/asm-takeover.json,'
-	echo '   for example'
-	echo '     systemctl --user enable --now arctis-manager arctis-video-router arctis-stream-guard'
+	echo ':: If you used "Take over" from Arctis Sound Manager and did not give it back, see'
+	echo '   $XDG_STATE_HOME/freeseries/asm-takeover.json (default ~/.local/state/freeseries/asm-takeover.json):'
+	echo '   enable the units listed under "disabled" and start those listed under "stopped", for example'
+	echo '     systemctl --user enable --now <units under "disabled">'
+	echo '     systemctl --user start <units only under "stopped">'
 }

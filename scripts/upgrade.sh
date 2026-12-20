@@ -22,7 +22,7 @@ for a in "$@"; do
 	--no-restart) restart=0 ;;
 	--sync-deps) mpflags+=(-s) ;;
 	--nodeps) mpflags+=(-d) ;;
-	-h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "upgrade.sh: unknown option $a" >&2; exit 2 ;;
 	esac
 done
@@ -32,8 +32,9 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # A toolchain installed in the home directory (rustup, node) is not on PATH in a fresh shell.
 [ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 [ -d "$HOME/.local/opt/node/bin" ] && export PATH="$HOME/.local/opt/node/bin:$PATH"
-dest=$(mktemp -d "${TMPDIR:-/tmp}/freeseries-pkg.XXXXXX")
-trap 'rm -rf "$dest"' EXIT
+# PKGDEST on disk too (/tmp is a tmpfs): kept for --build-only, cleared before each build.
+dest=$root/target/makepkg/pkg
+rm -rf "$dest"; mkdir -p "$dest"
 
 cd "$root/packaging/arch"
 # -f replaces a previous build; -C cleans srcdir. Missing makedepends fail here with a list.
@@ -45,8 +46,7 @@ pkgs=("$dest"/freeseries-[0-9]*.pkg.tar.*)
 printf 'Built %s\n' "${pkgs[@]##*/}"
 
 if ((build_only)); then
-	# Keep the packages: print where they are and cancel the cleanup.
-	trap - EXIT
+	# The packages stay in $dest.
 	printf '%s\n' "${pkgs[@]}"
 	exit 0
 fi
@@ -69,6 +69,7 @@ if ((restart)); then
 	systemctl --user daemon-reload
 	systemctl --user restart freeseriesd.service
 	if ((ui_was_running)); then
-		setsid -f freeseries >/dev/null 2>&1 || true
+		# Through the daemon: the window gets its own cgroup and app id (plan section 11.4).
+		freeseriesd ctl open_ui >/dev/null 2>&1 || true
 	fi
 fi
