@@ -857,10 +857,12 @@ mod tests {
     /// Nothing ticks on its own for an hour: every look at the outputs below comes from a command.
     const SLOW: Timing = Timing { retry: Duration::from_secs(3600), watch: Duration::from_secs(3600), absent: Duration::from_secs(3600) };
 
-    /// `n` bands of every kind, spread over the audible range.
+    /// `n` bands of every kind, spread over the audible range. The frequencies are exact in binary floating
+    /// point (a power of two times a quarter step): `1.2f64.powi(i)` came out one bit apart when the compiler
+    /// folded it (`--profile dist`) and when it ran, and the last assertion compares two calls for equality.
     fn bands(n: usize, gain_db: f64) -> Preset {
         let kinds = [Kind::Peak, Kind::LowShelf, Kind::HighShelf];
-        Preset { preamp_db: -gain_db.abs(), bands: (0..n).map(|i| Band { kind: kinds[i % 3], fc: 30.0 * 1.2f64.powi(i as i32), gain_db, q: 0.7 + 0.05 * i as f64 }).collect() }
+        Preset { preamp_db: -gain_db.abs(), bands: (0..n).map(|i| Band { kind: kinds[i % 3], fc: 30.0 * f64::from(1u32 << (i / 4)) * (1.0 + 0.25 * (i % 4) as f64), gain_db, q: 0.7 + 0.05 * i as f64 }).collect() }
     }
 
     /// The real-time contract: what an audio callback calls never allocates or frees, for presets of
