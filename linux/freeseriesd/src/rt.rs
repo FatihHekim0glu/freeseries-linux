@@ -33,8 +33,6 @@ use crate::pw::props::GAINS;
 pub const BLOCK: usize = 256;
 /// How long a channel's input must be exactly zero before its chain is skipped.
 pub const SETTLE_SECONDS: u32 = 4;
-/// Channels the engine mixes: the three of §6.1. (A fourth would need a bigger port table; `filter::MAX_PORTS`.)
-pub const MAX_CHANNELS: usize = 8;
 
 // ---- the allocation guard ------------------------------------------------------------------------
 
@@ -145,13 +143,15 @@ fn wake() {
     }
 }
 
-/// The graph rate the audio thread saw last, when it differed from the session's (0: never). The next
+/// The graph rate the audio thread saw last, when it differed from the session's (0: none waiting). The next
 /// `open` uses it in preference to the registry snapshot, which learns of a forced rate a few
 /// milliseconds later and would make the new session see the same mismatch.
 static OBSERVED_RATE: AtomicU32 = AtomicU32::new(0);
 
-pub fn observed_rate() -> u32 {
-    OBSERVED_RATE.load(Relaxed)
+/// Takes the observed rate (once: a later session goes back to the snapshot, which has caught up by then,
+/// so a rate that has since returned to normal is not applied twice).
+pub fn take_observed_rate() -> u32 {
+    OBSERVED_RATE.swap(0, Relaxed)
 }
 
 /// What one session's audio thread tells the main loop. Plain atomics.
@@ -159,7 +159,8 @@ pub fn observed_rate() -> u32 {
 pub struct Shared {
     /// The graph's rate is not the session's: the session must be reopened.
     pub rate_changed: AtomicBool,
-    /// Cycles in which the graph reported an xrun for us (`SPA_IO_CLOCK_FLAG_XRUN_RECOVER`).
+    /// Cycles we missed: the clock's position jumped by more than a cycle while real time passed with it
+    /// (`EngineDsp::clock`), or the graph flagged `SPA_IO_CLOCK_FLAG_XRUN_RECOVER`. One per event.
     pub xruns: AtomicU64,
     /// Cycles in which the clock jumped (`SPA_IO_CLOCK_FLAG_DISCONT`).
     pub discontinuities: AtomicU64,
@@ -177,6 +178,11 @@ static PROBING: AtomicBool = AtomicBool::new(false);
 pub fn set_probe(dsp: &Dsp, tone: Option<Tone>) {
     PROBING.store(tone.is_some(), Relaxed);
     dsp.set_probe(tone);
+}
+
+/// Whether the ear test plays now.
+pub fn probing() -> bool {
+    PROBING.load(Relaxed)
 }
 
 // ---- output mapping --------------------------------------------------------------------------------
@@ -253,6 +259,8 @@ pub struct EngineDsp {
     /// A glitch counter the last cycle saw, to wake the main loop only on a change.
     seen_xruns: u64,
     seen_discont: u64,
+    /// The previous cycle's clock (`position`, `duration`, `nsec`), for the continuity check.
+    last: Option<(u64, u64, u64)>,
 }
 
 impl EngineDsp {
@@ -285,6 +293,7 @@ impl EngineDsp {
             shared,
             seen_xruns: 0,
             seen_discont: 0,
+            last: None,
         }
     }
 
@@ -351,7 +360,7 @@ impl EngineDsp {
         }
     }
 
-    /// The graph's clock for this cycle: a rate that is not the session's, xruns and discontinuities.
+    /// The graph's clock for this cycle: a rate that is not the session's, missed cycles and discontinuities.
     /// Returns false when the session must stop playing (rate change).
     #[inline]
     fn clock(&mut self, pos: &spa_io_position) -> bool {
@@ -366,11 +375,29 @@ impl EngineDsp {
         self.shared.cycles.fetch_add(1, Relaxed);
         let flags = pos.clock.flags;
         let (mut changed, mut x, mut d) = (false, self.seen_xruns, self.seen_discont);
-        if flags & (spa_sys::SPA_IO_CLOCK_FLAG_XRUN_RECOVER) != 0 {
+        let discont = flags & spa_sys::SPA_IO_CLOCK_FLAG_DISCONT != 0;
+        // The filter only gets XRUN_RECOVER when the server itself blames this node, which it does not for
+        // cycles that were never started because we were late. Those show as a hole in the clock instead:
+        // this cycle starts later than the last one ended, and real time passed with it. Not counted: the
+        // first cycle, a flagged DISCONT, a long pause (the driver slept or was swapped: the hole is the
+        // idle time, not a miss), and a position jump that real time does not account for (another driver).
+        let hole = match self.last {
+            Some((p, dur, ns)) if !discont && dur > 0 => {
+                let gap = pos.clock.position.wrapping_sub(p);
+                let ns_passed = pos.clock.nsec.wrapping_sub(ns);
+                gap > dur + dur / 2
+                    && gap < (1 << 40)
+                    && ns_passed < 1_000_000_000
+                    && (ns_passed as u128) * (self.rate as u128) >= (gap as u128) * 500_000_000
+            }
+            _ => false,
+        };
+        self.last = Some((pos.clock.position, pos.clock.duration, pos.clock.nsec));
+        if flags & spa_sys::SPA_IO_CLOCK_FLAG_XRUN_RECOVER != 0 || hole {
             x = self.shared.xruns.fetch_add(1, Relaxed) + 1;
             changed = true;
         }
-        if flags & (spa_sys::SPA_IO_CLOCK_FLAG_DISCONT) != 0 {
+        if discont {
             d = self.shared.discontinuities.fetch_add(1, Relaxed) + 1;
             changed = true;
         }
@@ -398,7 +425,6 @@ impl FilterDsp for EngineDsp {
                     out[..n].fill(0.0);
                 }
             }
-            // Touch the inputs too: an unconsumed buffer would stay queued.
             return;
         }
         let map = self.map;

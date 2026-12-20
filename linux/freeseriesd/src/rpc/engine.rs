@@ -97,6 +97,8 @@ fn with_engine(call: &Call, engine: &dyn EngineHandle) -> Result<Value, String> 
         )),
         "set_probe" => {
             rt::set_probe(&dsp, call.get::<Option<Tone>>("tone")?);
+            // With "Let the output sleep" on, a passive engine would stay silent: the ear test needs it active.
+            backend::follow_passivity();
             Ok(Value::Null)
         }
         "levels" => json_of(dsp.levels()),

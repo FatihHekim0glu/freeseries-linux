@@ -5,7 +5,8 @@
 //! ```sh
 //! for t in levels_through_the_engine main_volume_is_ramped_and_mute_is_silence impulse_latency_is_at_most_a_quantum \
 //!          output_failover_keeps_each_eq a_surround_loop_is_excluded a_forced_rate_change_reopens_the_session \
-//!          sleep_mode_idles_the_output_and_wakes_on_a_stream s1_budget_and_silence_cpu stage_one_commands; do
+//!          sleep_mode_idles_the_output_and_wakes_on_a_stream a_stalled_daemon_is_counted_as_xruns \
+//!          s1_budget_and_silence_cpu stage_one_commands; do
 //!   tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_engine -- --ignored --exact $t
 //! done
 //! # The soak needs the allocation guard (a test build) and takes FS_SOAK_SECS (default 600):
@@ -1124,6 +1125,12 @@ fn a_forced_rate_change_reopens_the_session() {
         w.rate, 48_000,
         "pw-record asked for 48 kHz and the graph resamples it"
     );
+    close(
+        "the level of the tone at 44.1 kHz",
+        level_1k(&w),
+        -20.0,
+        0.3,
+    );
     run(
         "pw-metadata",
         &["-n", "settings", "0", "clock.force-rate", "0"],
@@ -1199,6 +1206,32 @@ fn sleep_mode_idles_the_output_and_wakes_on_a_stream() {
         || matches!(node_state("test.headphones").as_str(), "idle" | "suspended"),
     );
 
+    // The ear test with nothing playing: a passive engine would stay silent, so the session is reopened active
+    // while the probe plays and passive again afterwards.
+    let before = d.stats()["openedTotal"].as_u64().unwrap();
+    d.ok(
+        "set_probe",
+        json!({ "tone": { "hz": 500.0, "db": -20.0, "referenceDb": -20.0 } }),
+    );
+    wait_for("the probe is heard", Duration::from_secs(6), || {
+        let s = d.stats();
+        let out = d.ok("levels", json!({}))["out"].as_f64().unwrap_or(0.0);
+        s["passive"] == false
+            && s["opened"] == 1
+            && s["cycles"].as_u64().unwrap_or(0) > 20
+            && out > 0.1
+    });
+    assert!(d.stats()["openedTotal"].as_u64().unwrap() > before);
+    d.ok("set_probe", json!({ "tone": null }));
+    wait_for(
+        "passive again after the ear test",
+        Duration::from_secs(6),
+        || d.stats()["passive"] == true && d.stats()["opened"] == 1,
+    );
+    wait_for("idle after the ear test", Duration::from_secs(10), || {
+        matches!(node_state("test.headphones").as_str(), "idle" | "suspended")
+    });
+
     // Awake again.
     d.ok("set_sleep", json!({ "on": false }));
     wait_for(
@@ -1208,12 +1241,62 @@ fn sleep_mode_idles_the_output_and_wakes_on_a_stream() {
     );
 }
 
-/// CPU seconds of a process (user + system), from /proc.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn a_stalled_daemon_is_counted_as_xruns() {
+    // Positive control for the glitch accounting (§6.4): stop the whole daemon for 300 ms, as a starved
+    // machine would. The graph carries on without us, our clock jumps, and `xruns` and the log must say so.
+    let mut d = daemon_with_plan(&[(HEADPHONES, flat())]);
+    d.wait_running(HEADPHONES, Duration::from_secs(5));
+    wait_for("cycles", Duration::from_secs(5), || {
+        d.stats()["cycles"].as_u64().unwrap_or(0) > 100
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    let quiet = d.stats();
+    assert_eq!(quiet["xruns"], 0, "no xruns before the stall: {quiet}");
+    let pid = d.pid() as i32;
+    for round in 1..=3u64 {
+        // SAFETY: plain signals to our own child.
+        unsafe { libc::kill(pid, libc::SIGSTOP) };
+        std::thread::sleep(Duration::from_millis(300));
+        unsafe { libc::kill(pid, libc::SIGCONT) };
+        wait_for("the count follows", Duration::from_secs(3), || {
+            d.stats()["xruns"].as_u64().unwrap_or(0) >= round
+        });
+        std::thread::sleep(Duration::from_millis(1200));
+    }
+    let after = d.stats();
+    println!("after three stalls: {after}");
+    assert!(after["xruns"].as_u64().unwrap() >= 3, "{after}");
+    assert!(
+        after["xruns"].as_u64().unwrap() <= 6,
+        "one count per stall, not one per missed cycle: {after}"
+    );
+    let log = std::fs::read_to_string(sandbox().join("freeseriesd.log")).unwrap();
+    assert!(
+        log.contains("audio glitches on"),
+        "the rate-limited glitch line was not logged:\n{log}"
+    );
+    assert_eq!(d.status()["state"], "running");
+}
+
+/// CPU seconds of a process, from the scheduler's per-thread run time (nanoseconds, so a 0.1 % limit over a
+/// window of seconds is measurable; `/proc/<pid>/stat` counts in 10 ms ticks).
 fn cpu_seconds(pid: u32) -> f64 {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    let rest = &stat[stat.rfind(')').unwrap() + 2..];
-    let f: Vec<&str> = rest.split_whitespace().collect();
-    (f[11].parse::<f64>().unwrap() + f[12].parse::<f64>().unwrap()) / 100.0
+    let mut ns = 0u64;
+    for t in std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .flatten()
+    {
+        if let Ok(s) = std::fs::read_to_string(t.path().join("schedstat")) {
+            ns += s
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+        }
+    }
+    ns as f64 / 1e9
 }
 
 fn cpu_percent(pid: u32, window: Duration) -> f64 {
@@ -1259,19 +1342,20 @@ fn s1_budget_and_silence_cpu() {
             Command::new(&budget)
                 .args([
                     &pid.to_string(),
-                    "10",
+                    "30",
                     "--check",
                     "rss_kb=14336",
                     "pss_kb=6144",
                     "private_dirty_kb=4096",
                     "threads=4",
+                    // §13: engine 1 per 30 s, main at most 1 per 10 s (3 over the 30 s window).
                     "wakeups.engine=1",
-                    "wakeups.freeseriesd=1",
+                    "wakeups.freeseriesd=3",
                 ])
                 .output()
                 .unwrap()
         });
-        env.pump(Duration::from_secs(11));
+        env.pump(Duration::from_secs(31));
         h.join().unwrap()
     });
     println!("{}", String::from_utf8_lossy(&out.stdout));

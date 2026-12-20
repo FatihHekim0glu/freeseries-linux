@@ -30,19 +30,23 @@ type Shared = Arc<dyn Presence + Sync>;
 
 static PRESENCE: Mutex<Option<Shared>> = Mutex::new(None);
 
-/// Whose word decides whether an output that is listed can be heard (the headset: WP13 sets it once the
-/// worker exists). Until then every output counts as on.
+/// An override for whose word decides whether an output that is listed can be heard (tests). Normally unset:
+/// the headset decides (`headset_host::handle`).
 pub fn set_presence(presence: Option<Shared>) {
     *PRESENCE.lock().unwrap_or_else(|e| e.into_inner()) = presence;
 }
 
-/// What the engine asks: the presence set above, if any.
+/// What the engine asks: the override above, else the running headset (plan §6.3: `Engine::start_with(.., headset,
+/// ..)`). Before the headset worker exists, or without one, every output counts as on.
 struct Deferred;
 
 impl Presence for Deferred {
     fn is_on(&self, output: &DeviceInfo) -> bool {
         let p = PRESENCE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        p.is_none_or(|p| p.is_on(output))
+        match p {
+            Some(p) => p.is_on(output),
+            None => crate::headset_host::handle().is_none_or(|h| h.is_on(output)),
+        }
     }
 }
 
@@ -85,7 +89,6 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
 /// nothing plays. Reopens the live session, because a node's passivity reaches its links only when they are
 /// made (pre-work C2). Main loop only.
 pub fn set_sleep(on: bool) {
-    if backend::SLEEP.swap(on, Ordering::Relaxed) != on {
-        backend::reopen_all();
-    }
+    backend::SLEEP.store(on, Ordering::Relaxed);
+    backend::follow_passivity();
 }

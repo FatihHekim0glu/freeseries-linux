@@ -50,9 +50,16 @@ pub const MAX_SOURCES: usize = 8;
 /// Glitch lines are logged at most this often.
 const GLITCH_LOG_EVERY: Duration = Duration::from_secs(1);
 
-/// "Let the output sleep when nothing plays" (D7, §6.5): new sessions are opened with `node.passive=true`.
-/// `engine_host::set_sleep` changes it and reopens the live session.
+/// "Let the output sleep when nothing plays" (D7, §6.5): new sessions are opened with `node.passive=true`,
+/// except while the ear test plays (`passive_now`). `engine_host::set_sleep` changes it and reopens the live
+/// session.
 pub static SLEEP: AtomicBool = AtomicBool::new(false);
+
+/// Whether a session opened now is passive: asked for, and no ear test. A passive engine is scheduled only
+/// when something else runs the graph, and the ear test has no other player (§3: the probe is never skipped).
+pub fn passive_now() -> bool {
+    SLEEP.load(Ordering::Relaxed) && !rt::probing()
+}
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 /// Sessions that reached STREAMING (or PAUSED when sleeping) since the daemon started.
@@ -116,11 +123,11 @@ impl AudioBackend for PwBackend {
         loopguard::check_target(&lock(&self.graph), &mix.to)?;
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = sync_channel(1);
-        let (mix, instance, sleep) = (mix.clone(), self.instance, SLEEP.load(Ordering::Relaxed));
+        let (mix, instance) = (mix.clone(), self.instance);
         let on_lost: Arc<dyn Fn() + Send + Sync> = Arc::from(on_lost);
         if !self
             .main
-            .post(move || open_on_main(id, &mix, dsp, on_lost, instance, sleep, tx))
+            .post(move || open_on_main(id, &mix, dsp, on_lost, instance, tx))
         {
             return Err("FreeSeries is shutting down".into());
         }
@@ -196,7 +203,6 @@ fn open_on_main(
     dsp: Arc<Dsp>,
     on_lost: Arc<dyn Fn() + Send + Sync>,
     instance: Instance,
-    sleep: bool,
     tx: SyncSender<Result<(), String>>,
 ) {
     let Some(cx) = try_cx() else {
@@ -205,6 +211,9 @@ fn open_on_main(
     if cx.pw.is_gone() {
         return drop(tx.send(Err("PipeWire is gone".into())));
     }
+    // Read here, on the loop that also runs `set_sleep` and `follow_passivity`, so a toggle is either seen by
+    // this session or finds it in `LIVE` (the post that runs this function pushes it before anything else runs).
+    let sleep = passive_now();
     match build(&cx, id, mix, dsp, on_lost, instance, sleep, tx.clone()) {
         Ok(live) => {
             LIVE.with(|l| l.borrow_mut().push(live.clone()));
@@ -245,7 +254,7 @@ fn build(
                 .ok_or_else(|| format!("the channel device {} is not there", s.from))?;
             source_ids.push(node.id);
         }
-        let rate = match rt::observed_rate() {
+        let rate = match rt::take_observed_rate() {
             0 => g.rate(),
             seen => seen,
         };
@@ -564,11 +573,15 @@ pub fn glitch_tick() -> Option<Instant> {
     None
 }
 
-/// Reopens every live session (their `on_lost` fires): the engine opens a new one with the current settings.
-/// For "Let the output sleep", which is a node property that existing links do not follow (pre-work C2).
-pub fn reopen_all() {
+/// Reopens every live session whose passivity is not `passive_now()` (their `on_lost` fires): the engine
+/// opens a new one with the current settings. A node's passivity reaches its links only when they are made
+/// (pre-work C2). Main loop only; called when "Let the output sleep" or the ear test changes.
+pub fn follow_passivity() {
+    let want = passive_now();
     for s in sessions() {
-        s.lose("its settings changed");
+        if s.passive != want {
+            s.lose("its settings changed");
+        }
     }
 }
 

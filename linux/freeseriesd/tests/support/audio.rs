@@ -1,6 +1,6 @@
 //! Signals and measurements for the sandbox tests (plan §17.3): float WAV files in and out of `pw-cat` and
 //! `pw-record`, RMS and Goertzel levels in dBFS, peak, and the lag of an impulse. Pure functions, no
-//! PipeWire. Used with `mod support;` (`tests/support/mod.rs`).
+//! PipeWire. Included by `sandbox_engine.rs` with `#[path]`.
 #![allow(dead_code)]
 
 use std::f64::consts::PI;
