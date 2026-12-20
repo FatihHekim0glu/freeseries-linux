@@ -1028,3 +1028,19 @@ Soak results the implementer recorded (30 min, dist, trimmed build): see docs/li
 
 Deviations: the 2 h soak of the acceptance line was run as 30 min on the trimmed build (2 h was run on the pre-trim build); a 2 h run is still to do. Latency is measured between the media sink monitor and the output monitor, so it reads about 0 within a quantum.
 Open: 2 h soak on the final build; the S1 CPU row (see above); the sandbox suite runs once in the final review.
+
+## G2 (2026-12-20): merged, light gate on linux-port
+
+Merge of wp/G2: the surround helper and curl are spawned without `pre_exec`; `exec-child` clears the blocked-signal mask in the child only, and autoeq downloads start curl through the `<daemon> exec-child` trampoline (one extra exec per download, none when no daemon binary is known); an exec failure prints `[E] cannot start ...`, so `spatial_set` drops the channel; the mic backoff grows for a loss that follows every reopen (reset only after a session that lasted RETRY_MAX or longer, on `set_route` and on NotPresent); `handback.json` is written atomically and its temp files are swept at start.
+
+Gate (gate-target, dist): freeseriesd tests all pass (policy_tray 14; sandbox_mcp passed on rerun, flaky under load); clippy -D warnings clean; Windows `--lib` check rc 0. Sandbox, one test per sandbox: sandbox_mic 14/14 (incl. the backoff test), sandbox_spatial 9/9, sandbox_handback 9/9, `s0_budget` pass (Private_Dirty 904 kB <= 940, main wakeups 0). `s1_s2_and_analyser`: S1 Private_Dirty 1696 kB <= 1900, PSS 5221 kB, wakeups ok; only the known S1 CPU row fails (0.571 / 0.634 % > 0.5, as before G2).
+
+Found at the gate, not G2: root lib `engine::tests::the_audio_paths_never_allocate` fails under `--profile dist` (assert at engine.rs:936: `bands()` values differ in the last float digits, e.g. 51.839999999999996 vs 51.83999999999999). No root src changed in G2; the dist profile computes the expected presets differently from the test's loop. Open for the owner of engine.rs. Stale "every 2 s" text in sandbox_handback.rs:530 and docs/linux-port.md:825 is left to G10.
+
+Fix round
+- [x] spawned children start with an empty signal mask (exec-child, curl trampoline)
+- [x] helper exec failure is reported (`[E] cannot start`)
+- [x] mic backoff grows for repeated reopen losses
+- [x] handback temp files swept
+- [x] evidence corrections (handback tests are #[ignore]; S1 CPU is the known failure)
+- [ ] spawn fault check (data-loop.0 minflt) not re-measured
