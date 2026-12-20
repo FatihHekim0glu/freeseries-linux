@@ -712,3 +712,20 @@ Deviations and what later work must know:
 - Counts now live in one top-level `manifest.json` (`files[name].cases`, plus a `notes` array). Scale-0.1 counts are about a tenth of the pre-work's, so WP20, WP21, WP22 and WP25 must not assert pre-work counts such as mcp-agent fuzz n >= 3000. `--scale 1` reproduces the pre-work.
 - `math.txt` is not ported. WP21 and WP25 should read `plan/jsmath.json` for fdlibm.rs.
 - TODO (WP18/integrator, `app/package.json`): append `&& node --no-warnings scripts/export-fixtures.ts --check` to the `check` script. Until then CI does not catch stale fixtures or a broken owns guard.
+
+## WP07 (virtual channel sinks and mic, Props gains, state.json, Setup), 2026-12-20
+
+**Landed:** `pw/nodes.rs` (null-audio-sink channels and mic via the PipeWire client API, nodes die with the daemon), `pw/props.rs` (Props gains read and written), `state.rs` (state.json, lenient on unknown roles), `rpc/setup.rs` (install_device, add_channel_device), `tests/sandbox_nodes.rs` (6 sandbox tests). Merged as "Merge wp/WP07".
+
+**Gate (merged tree):** root `--lib` 46 tests, freeseriesd 29 + 11 tests, all 6 sandbox_nodes and all 5 sandbox_daemon tests pass one per sandbox, freeseriesd clippy `-D warnings` clean (`--no-deps`), Windows `cargo check --lib` passes.
+
+**Deviations / behaviour:**
+- Removals are matched by the node's server global id (from the proxy `bound` event), so a same-named foreign node cannot take ours down.
+- `setup` re-creates every node state.json lists but the graph lacks; `add_channel_device` never creates main (errors "Run install_device first"), only a lost node or the next of media and chat.
+- Unknown roles in state.json are dropped, not an error.
+
+**Measurements (sandbox, 4 nodes, idle):** freeseriesd RSS 6444 kB, PSS 1473 kB, Private_Dirty 752 kB, 1 thread, 0 wakeups in 5 s; within section 13 (14336 / 6144 / 4). Server-side restart costs are in docs/linux-measurements.md.
+
+**BLOCKED:** root-crate `clippy -D warnings` fails on 2 collapsible-if lints in src/engine.rs (lines 475, 485), not WP07's file; its owner must fix them.
+
+**Later packages must know:** WP09 must start each channel at gain 0 and ramp to GAINS with `chain::ramp` when a session opens (the first Props events after a restart still say 1.0 before WirePlumber restores the saved value; see props.rs module doc).
