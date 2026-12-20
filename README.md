@@ -49,6 +49,17 @@ Run the installer, open FreeSeries and let Setup install the virtual audio devic
 
 `npm run upgrade` builds and installs a new version over the old one, keeping your settings.
 
+## Linux
+
+The `linux-port` branch runs the same features on Linux (PipeWire and WirePlumber; built and tested on CachyOS/Arch with KDE Plasma on Wayland). It is the same UI and the same engine code, with a different back end: a small daemon, `freeseriesd`, does the audio, and the window is only a window.
+
+- **How it works:** apps play into the PipeWire sinks FreeSeries Main, Game, Media and Chat; the daemon filters them (per-channel EQ, correction, limiter) and plays the mix into your headphones or speakers. The virtual mic is a PipeWire source. There is no driver, no admin prompt, no reboot and no VB-CABLE.
+- **Light:** about 11 MB of RSS (6 MB PSS) while playing, 4 threads, no wakeups of its own while idle, and 0 processes when the window is closed. The window (WebKitGTK) exists only while it is open.
+- **Added latency:** 0 samples on top of the output's own buffer, measured at quantum 256 and 1024 (`tools/linux/latency.sh`). The Windows figures above do not apply.
+- **No Atmos or DTS:** "EQ after spatial sound" means after a PipeWire spatializer you run yourself (a HeSuVi chain, for example), or after the built-in virtual surround.
+- **Install:** `./scripts/upgrade.sh` builds the two Arch packages from the working tree (`freeseries`: daemon, user unit, udev rule; `freeseries-ui`: the window) and installs them. Enable "Start on login" in Settings, or run `systemctl --user enable --now freeseriesd`.
+- **More:** [docs/linux.md](docs/linux.md) has the layout, the tools and the measurements (latency, a 2 h soak, 100 output switches); [docs/linux-port.md](docs/linux-port.md) is the design.
+
 ## Develop
 
 ```
