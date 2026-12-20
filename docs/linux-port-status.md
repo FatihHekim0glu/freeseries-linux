@@ -818,3 +818,21 @@ Later packages must know: WP25 calls `mcp::set_handler(policy_agent)` once at st
 **BLOCKED / notes:** Root `cargo test --workspace` fails on Windows-only examples on Linux (old); use `--lib`. Root `clippy -D warnings` fails on `engine.rs` collapsible_if (not WP10). The restore test polls WirePlumber's `stream-properties` file format.
 
 **Later packages must know:** WP06 should keep `pipewire.access.portal.app_id` on `registry::Client` so the icon key can use it. The UI groups apps by name and assigns every pid with that name.
+
+## WP12 (mic path: voice filter, RNNoise lifecycle, hold at unity, retry), 2026-12-20
+
+**Landed:** `pw/mic.rs` (voice filter, links, RNNoise lifecycle, hold at unity, retry, rate-change reopen), `rpc/mic.rs`, `tests/sandbox_mic.rs` (13 incl. one inner test). Merged as "Merge wp/WP12" (commits `d772ad2`, `7a0901d`, `5c9f549`).
+
+**Gate (merged tree):** freeseriesd lib 73, root `--lib` 46, `clippy -p freeseriesd --all-targets --no-deps -D warnings` clean, Windows `cargo check --release --lib --target x86_64-pc-windows-gnu` ok, all 12 sandbox_mic tests pass, each run alone in the sandbox.
+
+**Measurements (sandbox, mic open, strength 0, nobody recording):** RSS 8904 kB, PSS 3872 kB, Private_Dirty 1192 kB, 3 threads (freeseriesd, headset, data-loop.0); within section 13 (14336 / 6144 / 4); enforced by `budget.sh --check` in `daemon_rpc_roundtrip`.
+
+**Deviations:**
+- A metadata rate-change event no longer reopens by itself: the data thread signals the Waker on the first mismatching cycle and `check_rate` uses the rate it saw. At a mismatch the voice outputs silence (about 3 ms) until the reopen.
+- The daemon's mic starts at strength 0 (no RNNoise state until `set_mic_strength` > 0).
+- `mic_snapshot` gained `notice` (null or "Noise reduction needs 48 kHz").
+- Destroying the voice node counts as a loss (`on_lost` stores the real reason).
+
+**BLOCKED / notes:** root `clippy` without `--no-deps` fails on `engine.rs` collapsible_if (not WP12).
+
+**Later packages must know:** WP18 should show `mic_snapshot.notice` beside the noise-reduction control when non-null.
