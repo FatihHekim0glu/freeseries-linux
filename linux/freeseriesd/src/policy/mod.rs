@@ -33,6 +33,7 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         placement::start(cx),
         dial::start(cx),
         agent::start(cx),
+        screen::start(cx),
     ];
     results.into_iter().collect()
 }
