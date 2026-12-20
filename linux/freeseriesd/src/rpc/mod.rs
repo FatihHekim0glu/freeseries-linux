@@ -172,10 +172,6 @@ impl Drop for Responder {
     }
 }
 
-/// Inert test hook: every area is owned now (Stage 2), so `hello` reports them all without it. It once needed all seven
-/// `FREESERIES_*_FORCE` variables too (see `everything_forced`); alone it does nothing.
-pub const OWNS_ALL_ENV: &str = "FREESERIES_OWNS_ALL";
-
 /// How many areas there are (§15). The daemon owns them all in Stage 2; `app/src-tauri/src/linux_client.rs`
 /// counts the same number in `hello.owns` to turn close into exit.
 pub const AREAS: usize = 9;
@@ -201,34 +197,10 @@ pub fn owns() -> Vec<&'static str> {
         ("agent", policy::agent::OWNED),
         ("autoeq", policy::autoeq::OWNED),
     ];
-    // Tests of the finished Stage 2 (the real window closing for good, the budgets) run the daemon with
-    // every area forced and this set, so what the UI sees is what the flipped daemon will say.
-    let everything = everything_forced();
     all.into_iter()
-        .filter(|(_, owned)| *owned || everything)
+        .filter(|(_, owned)| *owned)
         .map(|(area, _)| area)
         .collect()
-}
-
-/// The test hook, honoured only when every area is really running: `FREESERIES_OWNS_ALL` AND each area's
-/// `FREESERIES_<AREA>_FORCE` are set (so `hello.owns` can never claim areas that do not run, and the rule
-/// that tray, hotkeys and agent need plan keeps holding). Read once, in a one-byte static.
-fn everything_forced() -> bool {
-    static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FORCED.get_or_init(|| {
-        std::env::var_os(OWNS_ALL_ENV).is_some()
-            && [
-                "PLAN",
-                "AGENT",
-                "PLACEMENT",
-                "DIAL",
-                "TRAY",
-                "HOTKEYS",
-                "SCREEN",
-            ]
-            .iter()
-            .all(|a| std::env::var_os(format!("FREESERIES_{a}_FORCE")).is_some())
-    })
 }
 
 /// One line from `client`. Returns the request id and the reply, or `None` when a `Responder` answers.
@@ -383,7 +355,7 @@ mod tests {
     fn the_daemon_owns_the_areas_that_have_moved() {
         use crate::policy;
         // Const-driven, so flipping an area's `OWNED` (the Stage 2 flip) does not edit this test:
-        // `owns()` is exactly the areas whose flag is true (no test env sets `FREESERIES_OWNS_ALL`).
+        // `owns()` is exactly the areas whose flag is true .
         let flags = [
             ("settings", policy::settings::OWNED),
             ("plan", policy::plan::OWNED),

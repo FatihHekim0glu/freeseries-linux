@@ -26,16 +26,13 @@ pub const OWNED: bool = true;
 
 const _: () = assert!(!OWNED || plan::OWNED, "hotkeys act through the plan area");
 
-/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox tests).
-pub const FORCE_ENV: &str = "FREESERIES_HOTKEYS_FORCE";
-
-/// The plan area runs (owned, or forced for the tests): without it a patched setting never reaches the engine.
+/// The plan area runs: without it a patched setting never reaches the engine.
 pub fn plan_runs() -> bool {
-    plan::OWNED || std::env::var_os(plan::FORCE_ENV).is_some()
+    plan::OWNED
 }
 
 pub fn enabled() -> bool {
-    (OWNED || std::env::var_os(FORCE_ENV).is_some()) && plan_runs()
+    OWNED && plan_runs()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -87,6 +87,23 @@ impl Daemon {
     }
 }
 
+/// Two adjacent free ports, picked once per test process (installed = base, dev = base + 1): the sandbox shares
+/// the host network, so the fixed 47630/47631 would collide with the user's FreeSeries and with a second run.
+fn agent_base() -> u16 {
+    static BASE: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *BASE.get_or_init(|| {
+        loop {
+            let a = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let p = a.local_addr().unwrap().port();
+            if (1024..65535).contains(&p)
+                && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok()
+            {
+                return p;
+            }
+        }
+    })
+}
+
 fn start_daemon() -> Daemon {
     start_daemon_env(&[])
 }
@@ -102,6 +119,8 @@ fn start_daemon_env(env: &[(&str, &str)]) -> Daemon {
     cmd.arg("run")
         .env_remove("FREESERIES_INSTANCE")
         .env_remove("JOURNAL_STREAM")
+        // The agent door (get_state_reports_spatial_for_main) must not take the host's 47630/47631.
+        .env("FREESERIES_AGENT_PORT", agent_base().to_string())
         .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1066,12 +1085,8 @@ fn get_state_reports_spatial_for_main() {
         .to_string(),
     )
     .unwrap();
-    // The daemon with the MCP door, the plan area forced on (nobody else owns them in this tree yet).
-    let mut d = start_daemon_env(&[
-        ("FREESERIES_AGENT_FORCE", "1"),
-        ("FREESERIES_PLAN_FORCE", "1"),
-        ("FREESERIES_UI", ui.to_str().unwrap()),
-    ]);
+    // The daemon with the MCP door.
+    let mut d = start_daemon_env(&[("FREESERIES_UI", ui.to_str().unwrap())]);
     d.ok("install_device", json!({}));
     d.ok("add_channel_device", json!({}));
     d.ok("add_channel_device", json!({}));

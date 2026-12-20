@@ -25,7 +25,6 @@ fn stage2_makes_no_hidden_launch_at_login_and_a_tray_click_opens_the_window() {
     let dir = sandbox();
     let (ui, rec) = recorder(&dir);
     let mocks = Mocks::start(&UNITS, true, &[("REC", rec.to_str().unwrap())]);
-    // No FREESERIES_*_FORCE and no FREESERIES_OWNS_ALL: the flipped consts alone make the daemon own everything.
     let daemon = start_daemon("dbus-stage2.log", &ui, &rec, &[]);
     let service = format!("org.kde.StatusNotifierItem-{}-1", daemon.pid());
     mocks

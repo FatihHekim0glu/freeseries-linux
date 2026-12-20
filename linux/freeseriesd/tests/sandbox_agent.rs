@@ -98,9 +98,6 @@ fn start_daemon(ui: &str, autoeq: &str) -> Daemon {
         .env("FREESERIES_INSTANCE", "dev")
         .env("FREESERIES_AGENT_PORT", agent_base().to_string())
         .env_remove("JOURNAL_STREAM")
-        // Neither area is owned yet; the switches run them in the daemon for this test.
-        .env("FREESERIES_PLAN_FORCE", "1")
-        .env("FREESERIES_AGENT_FORCE", "1")
         .env("FREESERIES_UI", ui)
         .env("FREESERIES_AUTOEQ_BASE", autoeq)
         .stdin(Stdio::null())

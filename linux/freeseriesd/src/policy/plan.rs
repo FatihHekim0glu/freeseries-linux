@@ -21,12 +21,8 @@ use super::settings::{NamedPreset, SavedChannel, SavedOutput};
 /// This area runs in the daemon (`hello.owns`, plan §15): Stage 2, the window only shows and edits settings.
 pub const OWNED: bool = true;
 
-/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox
-/// tests; `hello.owns` is not changed by it).
-pub const FORCE_ENV: &str = "FREESERIES_PLAN_FORCE";
-
 pub(crate) fn enabled() -> bool {
-    OWNED || std::env::var_os(FORCE_ENV).is_some()
+    OWNED
 }
 
 /// store.ts's `FLAT`: no preamp, no bands.

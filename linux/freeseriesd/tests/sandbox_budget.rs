@@ -9,8 +9,7 @@
 //!
 //! The numbers are NOT in this file: `tools/linux/budget-assert.sh` holds the section 13 limits (the soak-latency
 //! pre-work's policy layer over `tools/budget.sh`) and the tests only say which state to assert. Every daemon
-//! here runs with ALL policy areas switched on (the `FREESERIES_*_FORCE` variables), so the budgets are
-//! checked against the Stage 2 daemon, the largest one, whatever the `OWNED` flags say today. Run them with
+//! here is the Stage 2 daemon (every policy area runs in it), the largest one. Run them with
 //! `--profile dist` (what ships: fat LTO, stripped): the plain release build is 0.1 MB of PSS over the S1 limit
 //! (6240 kB against 6144 kB), the dist build 5.6 MB; a debug daemon is 5 MB bigger still.
 //!
@@ -157,18 +156,6 @@ fn start_daemon(ui: Option<&str>) -> Daemon {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
-    for area in [
-        "PLAN",
-        "AGENT",
-        "PLACEMENT",
-        "DIAL",
-        "TRAY",
-        "HOTKEYS",
-        "SCREEN",
-    ] {
-        cmd.env(format!("FREESERIES_{area}_FORCE"), "1");
-    }
-    cmd.env(freeseriesd::rpc::OWNS_ALL_ENV, "1"); // what the flipped daemon will say in hello
     if let Some(ui) = ui {
         cmd.env("FREESERIES_UI", ui);
     }
@@ -310,7 +297,12 @@ fn cpu_by_thread(pid: u32, secs: u64) {
             let sw = std::fs::read_to_string(p.join("status"))
                 .unwrap_or_default()
                 .lines()
-                .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:")?.trim().parse().ok())
+                .find_map(|l| {
+                    l.strip_prefix("voluntary_ctxt_switches:")?
+                        .trim()
+                        .parse()
+                        .ok()
+                })
                 .unwrap_or(0);
             v.push((
                 comm.trim().to_string(),
@@ -349,7 +341,8 @@ fn s0_budget() {
     std::thread::sleep(Duration::from_secs(3)); // start-up settles; malloc_trim has run
     let pid = d.pid().to_string();
     assert!(
-        assert_script(&["state", "S0", &pid, "--secs", "30"]),
+        // Three 10 s windows; the tight Private_Dirty limit is judged on their median (budget-assert.sh --median).
+        assert_script(&["state", "S0", &pid, "--secs", "10", "--median", "3"]),
         "the S0 budget failed (plan 13)"
     );
 }

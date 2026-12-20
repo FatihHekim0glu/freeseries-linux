@@ -300,17 +300,7 @@ fn the_tray_and_the_hotkeys_work_with_no_ui() {
     )
     .unwrap();
     let portal = FakePortal::start();
-    let daemon = start_daemon(
-        "tray.log",
-        &ui,
-        &rec,
-        &[
-            ("FREESERIES_TRAY_FORCE", "1"),
-            ("FREESERIES_HOTKEYS_FORCE", "1"),
-            // The tray and the hotkeys only patch the settings; the plan area applies them.
-            ("FREESERIES_PLAN_FORCE", "1"),
-        ],
-    );
+    let daemon = start_daemon("tray.log", &ui, &rec, &[]);
     let host = Host::new(&format!("org.kde.StatusNotifierItem-{}-1", daemon.pid()));
     let layout = || host.menu_layout().1;
     // Before Setup: a microphone is picked, but the cable (`freeseries.mic`) does not exist, so trayState

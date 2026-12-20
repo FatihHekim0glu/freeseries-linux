@@ -15,8 +15,7 @@
 //! ```
 //!
 //! The channels and their sinks are made once through `ctl` (what setup does), then a fresh daemon plays
-//! from `settings.json` alone with `assignments` saved in it (the area is switched on with
-//! `FREESERIES_PLACEMENT_FORCE`, as `plan::OWNED` is still false). Streams are `pw-cat` players.
+//! from `settings.json` alone with `assignments` saved in it . Streams are `pw-cat` players.
 #![cfg(target_os = "linux")]
 
 #[path = "support/audio.rs"]
@@ -85,9 +84,6 @@ fn start() -> Daemon {
         .arg("run")
         .env_remove("FREESERIES_INSTANCE")
         .env_remove("JOURNAL_STREAM")
-        .env("FREESERIES_PLAN_FORCE", "1")
-        .env("FREESERIES_PLACEMENT_FORCE", "1")
-        .env("FREESERIES_DIAL_FORCE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log)

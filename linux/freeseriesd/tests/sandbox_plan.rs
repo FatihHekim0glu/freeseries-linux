@@ -115,8 +115,6 @@ fn start_daemon() -> Daemon {
     cmd.arg("run")
         .env_remove("FREESERIES_INSTANCE")
         .env_remove("JOURNAL_STREAM")
-        // The area is not owned yet (`plan::OWNED`); the switch runs it in the daemon for this test.
-        .env("FREESERIES_PLAN_FORCE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
