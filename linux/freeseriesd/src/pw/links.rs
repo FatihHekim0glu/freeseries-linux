@@ -11,6 +11,20 @@
 //! a patchbay) is noticed through its registry `global_remove` and created again on the same pass. Dropping
 //! a `LinkSet` destroys its links. It is driven by registry events only: no timers, no polling.
 //!
+//! A link of ours that disappears is not made again at once: PipeWire removes a dying node's links before
+//! its ports (and a dead client's too), so the slot is held until a core sync has delivered the rest of
+//! the batch. Then it counts as `lost` if its ports are still there (someone destroyed the link) or as
+//! `dropped` if they are gone, and is made again only if the ports exist.
+//!
+//! A want names each end by `node.name` (`End::Name`) or by the node's global id (`End::Id`). Two
+//! nodes may share a name for a while (the engine opens its new session's `freeseries.engine` filter
+//! before it drops the old one, §6.3): a session binds its links to its own filter with
+//! `Want::on_nodes` and `Filter::node_id()`. An `Id` end resolves only while that node is in the
+//! snapshot, so make the set after the filter has a node id (`u32::MAX` before).
+//!
+//! A refusal by the server (EEXIST, unknown port) reaches the set as `LinkStatus::Error`
+//! (`any_error()`); it is not retried: the owner reopens its session.
+//!
 //! Main loop only; nothing here touches the RT thread. Relink only what changed (pre-work C6: pipewire's
 //! memory grows with link churn): `LinkSet::relink` exists for the passive toggle (C2), nothing else
 //! should call it.
@@ -21,27 +35,61 @@ use std::rc::{Rc, Weak};
 use pipewire as pw;
 use pw::link::{Link, LinkListener, LinkState};
 use pw::properties::properties;
+use pw::proxy::ProxyT;
 
 use crate::daemon::Daemon;
-use crate::pw::registry::{Entry, Shared, lock};
+use crate::pw::registry::{Entry, Shared, Snapshot, lock};
 use crate::pw::{Event, Pw};
 
-/// One desired link, by node and port names.
+/// One end of a want: a node by `node.name` (the first match) or by its global id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    Name(String),
+    Id(u32),
+}
+
+impl std::fmt::Display for End {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            End::Name(n) => f.write_str(n),
+            End::Id(id) => write!(f, "#{id}"),
+        }
+    }
+}
+
+/// One desired link: (node, port name) out, (node, port name) in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Want {
-    pub out_node: String,
+    pub out_node: End,
     pub out_port: String,
-    pub in_node: String,
+    pub in_node: End,
     pub in_port: String,
 }
 
 impl Want {
+    /// Both nodes by name.
     pub fn new(out_node: &str, out_port: &str, in_node: &str, in_port: &str) -> Self {
-        Want { out_node: out_node.into(), out_port: out_port.into(), in_node: in_node.into(), in_port: in_port.into() }
+        Want::on_nodes(End::Name(out_node.into()), out_port, End::Name(in_node.into()), in_port)
+    }
+
+    /// Each node by name or by global id.
+    pub fn on_nodes(out_node: End, out_port: &str, in_node: End, in_port: &str) -> Self {
+        Want { out_node, out_port: out_port.into(), in_node, in_port: in_port.into() }
     }
 
     fn label(&self) -> String {
         format!("{}:{} -> {}:{}", self.out_node, self.out_port, self.in_node, self.in_port)
+    }
+}
+
+/// (node id, port id) of `port` of the node `end` names, in the given direction.
+fn resolve(g: &Snapshot, end: &End, port: &str, out: bool) -> Option<(u32, u32)> {
+    match end {
+        End::Name(n) => g.find_port(n, port, out),
+        End::Id(id) => {
+            g.nodes.get(id)?;
+            g.ports_of(*id).find(|p| p.out == out && p.name == port).map(|p| (*id, p.id))
+        }
     }
 }
 
@@ -67,6 +115,8 @@ impl LinkStatus {
 }
 
 struct Made {
+    /// The link proxy's id: server errors on it arrive as `Event::Error`.
+    proxy_id: u32,
     out_port: u32,
     in_port: u32,
     /// Global id of the link, from its first info event (`u32::MAX` until then).
@@ -90,6 +140,8 @@ pub struct Stats {
 struct SetInner {
     wants: Vec<Want>,
     made: RefCell<Vec<Option<Made>>>,
+    /// Slots whose link vanished: the ports it had, until the next core sync decides lost or dropped.
+    held: RefCell<Vec<Option<(u32, u32)>>>,
     stats: Cell<Stats>,
     /// Called (main loop) when a link's state changes. It must not drop the `LinkSet`.
     notify: Option<Rc<dyn Fn()>>,
@@ -102,14 +154,35 @@ impl SetInner {
         self.stats.set(s);
     }
 
-    /// Registry `global_remove(id)`: if `id` is one of our links, someone else destroyed it.
-    fn link_removed(&self, id: u32) {
+    /// Registry `global_remove(id)`: if `id` is one of our links, it is held until the next sync. True if so.
+    fn link_removed(&self, id: u32) -> bool {
         let mut made = self.made.borrow_mut();
-        for m in made.iter_mut() {
+        let mut held = self.held.borrow_mut();
+        let mut any = false;
+        for (m, h) in made.iter_mut().zip(held.iter_mut()) {
             if m.as_ref().is_some_and(|m| m.gid.get() == id) {
-                *m = None;
-                self.bump(|s| s.lost += 1);
+                *h = m.take().map(|m| (m.out_port, m.in_port));
+                any = true;
             }
+        }
+        any
+    }
+
+    /// Core error on proxy `id`: the server refused or failed one of our links.
+    fn proxy_error(&self, id: u32, message: &str) {
+        let mut hit = false;
+        for (m, w) in self.made.borrow().iter().zip(&self.wants) {
+            if let Some(m) = m
+                && m.proxy_id == id
+                && m.state.get() != LinkStatus::Error
+            {
+                log::warn!("link {}: refused: {message}", w.label());
+                m.state.set(LinkStatus::Error);
+                hit = true;
+            }
+        }
+        if hit && let Some(n) = &self.notify {
+            n();
         }
     }
 }
@@ -120,6 +193,9 @@ pub struct Links {
     core: pw::core::CoreRc,
     graph: Shared,
     sets: RefCell<Vec<Weak<SetInner>>>,
+    /// Syncs sent after a link of ours vanished.
+    pending: RefCell<Vec<pw::spa::utils::result::AsyncSeq>>,
+    _core_listener: RefCell<Option<pw::core::Listener>>,
 }
 
 thread_local! {
@@ -141,28 +217,89 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
 impl Links {
     /// Creates the reconciler and subscribes it to the graph events of `pw`.
     pub fn new(pw: &Pw) -> Rc<Links> {
-        let links = Rc::new(Links { core: pw.core.clone(), graph: pw.graph.clone(), sets: RefCell::default() });
+        let links = Rc::new(Links { core: pw.core.clone(), graph: pw.graph.clone(), sets: RefCell::default(), pending: RefCell::default(), _core_listener: RefCell::new(None) });
         let weak = Rc::downgrade(&links);
+        let listener = pw
+            .core
+            .add_listener_local()
+            .done({
+                let weak = weak.clone();
+                move |id, seq| {
+                    let Some(links) = weak.upgrade() else { return };
+                    if id != pw::core::PW_ID_CORE {
+                        return;
+                    }
+                    let known = {
+                        let mut p = links.pending.borrow_mut();
+                        let n = p.len();
+                        p.retain(|s| *s != seq);
+                        p.len() != n
+                    };
+                    if known {
+                        links.settle();
+                    }
+                }
+            })
+            .register();
+        *links._core_listener.borrow_mut() = Some(listener);
         pw.observe(move |ev| {
             let Some(links) = weak.upgrade() else { return };
             match ev {
                 Event::Added { kind: crate::pw::registry::Kind::Node | crate::pw::registry::Kind::Port, .. } => links.reconcile(),
                 Event::Removed(Entry::Node(_) | Entry::Port(_)) => links.reconcile(),
                 Event::Removed(Entry::Link(l)) => {
-                    links.for_each_set(|s| s.link_removed(l.id));
+                    let mut any = false;
+                    links.for_each_set(|s| any |= s.link_removed(l.id));
+                    if any {
+                        links.sync_then_settle();
+                    }
                     links.reconcile();
                 }
+                Event::Error { id, message, .. } => links.for_each_set(|s| s.proxy_error(*id, message)),
                 _ => {}
             }
         });
         links
     }
 
+    /// Waits for the rest of the server's batch (the port and node removals that follow a link's), then settles.
+    fn sync_then_settle(&self) {
+        match self.core.sync(0) {
+            Ok(seq) => self.pending.borrow_mut().push(seq),
+            Err(e) => {
+                log::warn!("core sync failed: {e}");
+                self.settle();
+            }
+        }
+    }
+
+    /// Held slots: `lost` if their ports are all still there, `dropped` if not; then reconcile makes the links again.
+    fn settle(&self) {
+        self.for_each_set(|s| {
+            let held: Vec<(usize, (u32, u32))> = s.held.borrow().iter().enumerate().filter_map(|(i, h)| h.map(|h| (i, h))).collect();
+            if held.is_empty() {
+                return;
+            }
+            let found: Vec<_> = {
+                let g = lock(&self.graph);
+                held.iter().map(|(i, _)| (resolve(&g, &s.wants[*i].out_node, &s.wants[*i].out_port, true), resolve(&g, &s.wants[*i].in_node, &s.wants[*i].in_port, false))).collect()
+            };
+            let mut h = s.held.borrow_mut();
+            for ((i, (op, ip)), (o, n)) in held.into_iter().zip(found) {
+                h[i] = None;
+                let same = matches!((o, n), (Some(o), Some(n)) if o.1 == op && n.1 == ip);
+                s.bump(|st| if same { st.lost += 1 } else { st.dropped += 1 });
+            }
+        });
+        self.reconcile();
+    }
+
     /// Starts wanting `wants`: the links are made as soon as their ports exist (possibly right now).
     /// They stay until the returned set is dropped.
     pub fn add(self: &Rc<Self>, wants: Vec<Want>, notify: Option<Rc<dyn Fn()>>) -> LinkSet {
         let made = (0..wants.len()).map(|_| None).collect();
-        let inner = Rc::new(SetInner { wants, made: RefCell::new(made), stats: Cell::default(), notify });
+        let held = vec![None; wants.len()];
+        let inner = Rc::new(SetInner { wants, made: RefCell::new(made), held: RefCell::new(held), stats: Cell::default(), notify });
         self.sets.borrow_mut().push(Rc::downgrade(&inner));
         self.reconcile();
         LinkSet { inner, links: self.clone() }
@@ -185,10 +322,14 @@ impl Links {
         // Resolve every want under one short lock; PipeWire calls come after it is released.
         let found: Vec<_> = {
             let g = lock(&self.graph);
-            set.wants.iter().map(|w| (g.find_port(&w.out_node, &w.out_port, true), g.find_port(&w.in_node, &w.in_port, false))).collect()
+            set.wants.iter().map(|w| (resolve(&g, &w.out_node, &w.out_port, true), resolve(&g, &w.in_node, &w.in_port, false))).collect()
         };
         let mut made = set.made.borrow_mut();
+        let held = set.held.borrow();
         for (i, (o, n)) in found.into_iter().enumerate() {
+            if held[i].is_some() {
+                continue; // its link just vanished: wait for the sync
+            }
             if let Some(m) = &made[i] {
                 if matches!((o, n), (Some(o), Some(n)) if o.1 == m.out_port && n.1 == m.in_port) {
                     continue;
@@ -207,6 +348,7 @@ impl Links {
             };
             match self.core.create_object::<Link>("link-factory", &props) {
                 Ok(link) => {
+                    let proxy_id = link.upcast_ref().id();
                     let state = Rc::new(Cell::new(LinkStatus::New));
                     let gid = Rc::new(Cell::new(u32::MAX));
                     let listener = link
@@ -237,7 +379,7 @@ impl Links {
                             }
                         })
                         .register();
-                    made[i] = Some(Made { out_port: o.1, in_port: n.1, gid, state, _listener: listener, _proxy: link });
+                    made[i] = Some(Made { proxy_id, out_port: o.1, in_port: n.1, gid, state, _listener: listener, _proxy: link });
                     set.bump(|s| s.created += 1);
                 }
                 Err(e) => log::warn!("link-factory failed for {}: {e}", w.label()),

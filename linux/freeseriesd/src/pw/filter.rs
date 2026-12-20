@@ -210,7 +210,9 @@ unsafe extern "C" fn on_state_changed<D: Dsp>(data: *mut c_void, old: pw_sys::pw
 impl<D: Dsp> Filter<D> {
     /// Creates the filter, adds its ports, registers the events and connects with
     /// `PW_FILTER_FLAG_RT_PROCESS`. `core` is the daemon's single shared core (`Pw::core`).
-    /// Main loop only. `on_state` runs on the main loop on every state change.
+    /// Main loop only. `on_state` runs on the main loop on every state change, but not for the
+    /// teardown in `Drop`. It must not drop this Filter (the callback runs inside the filter's own
+    /// event dispatch) and must not borrow what owns the session being dropped.
     pub fn new(core: &pw::core::Core, name: &str, props: PropertiesBox, ports: &[PortSpec], dsp: D, on_state: Option<StateCb>) -> Result<Self, String> {
         if ports.iter().filter(|p| p.dir == Dir::In).count() > MAX_PORTS || ports.iter().filter(|p| p.dir == Dir::Out).count() > MAX_PORTS {
             return Err(format!("filter {name}: more than {MAX_PORTS} ports in one direction"));
@@ -297,6 +299,43 @@ impl<D: Dsp> Filter<D> {
         unsafe { pw_sys::pw_filter_update_properties(self.raw.as_ptr(), ptr::null_mut(), &dict) }
     }
 
+    /// Runs `f` on the data loop thread, between cycles, with exclusive access to the DSP state, and
+    /// waits for it (a blocking `pw_loop_invoke`). Main loop only; not for the RT path. For the mic's
+    /// warm-up before the first frame (redo it for every new filter) and for swapping state in and out.
+    /// False when the data loop is not there (then `f` has not run).
+    pub fn invoke(&self, f: impl FnOnce(&mut D) + Send) -> bool {
+        struct Call<'a, D>(&'a UnsafeCell<D>, Option<&'a mut dyn FnMut(&mut D)>);
+        unsafe extern "C" fn tramp<D>(_l: *mut spa_sys::spa_loop, _async: bool, _seq: u32, _d: *const c_void, _s: usize, user: *mut c_void) -> i32 {
+            // SAFETY: `user` is the Call on the caller's stack, which waits for this to return.
+            let call = unsafe { &mut *(user as *mut Call<D>) };
+            if let Some(f) = call.1.take() {
+                // SAFETY: the data loop is the only thread that touches the DSP state while the filter is
+                // connected, and process() cannot run while this runs on it.
+                f(unsafe { &mut *call.0.get() });
+            }
+            0
+        }
+        let mut f = Some(f);
+        let mut run = |d: &mut D| {
+            if let Some(f) = f.take() {
+                f(d);
+            }
+        };
+        let mut call = Call(&self.shared.dsp, Some(&mut run));
+        // SAFETY: the filter is live; the loop and its methods belong to it. The call is blocking, so
+        // `call` outlives the trampoline.
+        unsafe {
+            let l = pw_sys::pw_filter_get_data_loop(self.raw.as_ptr());
+            if l.is_null() {
+                return false;
+            }
+            let iface = &mut (*(*l).loop_).iface;
+            let m = iface.cb.funcs as *const spa_sys::spa_loop_methods;
+            let Some(invoke) = (*m).invoke else { return false };
+            invoke(iface.cb.data, Some(tramp::<D>), 0, ptr::null(), 0, true, &mut call as *mut Call<D> as *mut c_void) >= 0
+        }
+    }
+
     /// D7: `node.passive=true` on the engine in "Let the output sleep" mode; the voice is passive unless
     /// meters, the analyser or "hear yourself" need it. Existing links keep their old passivity (C2):
     /// re-create them afterwards (`LinkSet::relink`).
@@ -323,6 +362,9 @@ impl<D: Dsp> Drop for Filter<D> {
     fn drop(&mut self) {
         // Disconnects, removes the node from the data loop (synchronised), frees the ports. After this
         // returns process() can no longer run, so `shared` is freed safely afterwards.
+        // pw_filter_destroy emits Unconnected synchronously: a deliberate drop is not a loss, and the
+        // callback may borrow what is dropping us.
+        self.shared.on_state.borrow_mut().take();
         // SAFETY: the filter is live and destroyed exactly once.
         unsafe { pw_sys::pw_filter_destroy(self.raw.as_ptr()) };
     }
