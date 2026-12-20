@@ -7,6 +7,9 @@
 #       RSS / PSS / Private_Dirty / threads of the daemon in that state, plus wakeups per thread and CPU over --secs:
 #         S0: main <= 1 per 10 s, engine 0, headset 0, CPU <= 0.1 %   S1: engine 1 per 30 s, main as S0, data-loop.0 at quantum
 #         rate, CPU <= 0.5 % of one core (--silence: 0.1 %, the exact-zero skip)
+#         Also the trim gates (docs/linux-port-status.md, mem-trim): Private_Dirty and Pss_Shmem of the daemon itself,
+#         which are stable to about 20 kB from run to run, where PSS moves by 400 kB with the libraries other
+#         processes share. The numbers are the measured dist build plus about 15 %, so heap or buffer growth fails.
 #         S2: S1 limits for threads/wakeups, RSS 15.5 MB, Private_Dirty 5 MB; section 13 gives S2 no PSS and no CPU figure,
 #         so those two are printed, not asserted. CPU = sum of /proc/<pid>/task/*/schedstat run time over the window.
 #       The named threads (main, engine, headset, and data-loop.0 outside S0) must exist, else their wakeup limit would pass
@@ -46,21 +49,21 @@ case $cmd in
       --silence) silence=1; shift;; --allow-missing) allow_missing=1; shift;; *) usage;; esac; done
     [ -d /proc/$pid ] || { echo "no such pid $pid" >&2; exit 2; }
     case $st in # cpu limit in thousandths of a percent of one core ("" = not in section 13)
-      S0) rss=12288; pss=5120; pd=3072; thr=4; cpu=100 ;;
+      S0) rss=12288; pss=5120; pd=3072; thr=4; cpu=100; tpd=940; tsh=64 ;;
       # S1 CPU: section 13 says 0.5 %. The verified pre-work (PLAN-CORRECTIONS C5) measured the graph-scheduling floor
       # alone at 0.22-0.44 % and said to re-baseline, without a number; WP26 measured 0.50-0.69 % in the sandbox (no
       # real-time scheduling, a busy machine, all in data-loop.0). The default stays at the literal 0.5 % until the
       # integrator or user decides; FS_S1_CPU_MILLI=750 opts in for one run.
-      S1) rss=14336; pss=6144; pd=4096; thr=4; cpu=${FS_S1_CPU_MILLI:-500}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
-      S2) rss=15872; pss=""; pd=5120; thr=4; cpu="" ;;
+      S1) rss=14336; pss=6144; pd=4096; thr=4; tpd=1900; tsh=270; cpu=${FS_S1_CPU_MILLI:-500}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
+      S2) rss=15872; pss=""; pd=5120; thr=4; cpu=""; tpd=2200; tsh=330 ;;
       *) echo "unknown state $st (S0 S1 S2)" >&2; exit 2 ;;
     esac
-    [ $agent = 1 ] && { thr=$((thr+1)); rss=$((rss+205)); pd=$((pd+205)); [ -n "$pss" ] && pss=$((pss+205)); }
-    [ $oled = 1 ] && { rss=$((rss+512)); pd=$((pd+512)); [ -n "$pss" ] && pss=$((pss+512)); }
+    [ $agent = 1 ] && { thr=$((thr+1)); rss=$((rss+205)); pd=$((pd+205)); [ -n "$pss" ] && pss=$((pss+205)); tpd=$((tpd+205)); }
+    [ $oled = 1 ] && { rss=$((rss+512)); pd=$((pd+512)); [ -n "$pss" ] && pss=$((pss+512)); tpd=$((tpd+512)); }
     # S2 runs the mic voice in a second graph (its driver is the microphone's, the engine's is the output's): one
     # data-loop wakeup per quantum for each. Measured by WP26: 94/s at quantum 1024 in S2, 47/s in S1.
     graphs=1; [ "$st" = S2 ] && graphs=2
-    chk=(rss_kb=$rss ${pss:+pss_kb=$pss} private_dirty_kb=$pd threads=$thr "wakeups.$mc=$(ceil_div "$secs" 10)")
+    chk=(rss_kb=$rss ${pss:+pss_kb=$pss} private_dirty_kb=$pd private_dirty_kb=$tpd pss_shmem_kb=$tsh threads=$thr "wakeups.$mc=$(ceil_div "$secs" 10)")
     if [ $st = S0 ]; then chk+=("wakeups.$ec=0"); else chk+=("wakeups.$ec=$(ceil_div "$secs" 30)" "wakeups.data-loop.0=$(( (48000 * secs / quantum) * graphs * 11 / 10 + 2 ))"); fi
     if [ $headset = 1 ]; then chk+=("wakeups.$hc=$(( secs * 11 / 20 + 1 ))"); else chk+=("wakeups.$hc=0"); fi # 0.5/s + 10 % + 1
     echo "== budget $st for pid $pid ($(tr -d '\n' < /proc/$pid/comm)), window ${secs}s, quantum $quantum, limits: ${chk[*]}${cpu:+ cpu_pct=$((cpu/1000)).$(printf %03d $((cpu%1000)))}"

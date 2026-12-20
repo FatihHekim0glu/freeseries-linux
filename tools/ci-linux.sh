@@ -12,6 +12,9 @@
 # Environment:
 #   CI_OUT          output directory (default: <repo>/target/ci): package build dir, packages, SHA256SUMS
 #   MAKEPKG_FLAGS   extra makepkg flags, for example -s to install makedepends locally
+#   SANDBOX_PROFILE cargo profile of the sandbox stage (default dist, the profile the package ships: the
+#                   memory gates of the section 13 budget are only meaningful on it; a release build is
+#                   1 MB of PSS bigger)
 #
 # Nothing here touches the live audio session: the sandbox stage runs in tools/pw-sandbox/run.sh.
 set -euo pipefail
@@ -98,15 +101,15 @@ stage_sandbox() {
 		# One test per sandbox: some tests kill the sandbox's PipeWire, one runs the daemon inside
 		# the test process, and they share the daemon log (see the header of sandbox_daemon.rs).
 		# Only sandbox_*.rs targets run here: other #[ignore] tests (hid, dbus) have their own stages.
-		local f t n failed=() total=0
+		local f t n failed=() total=0 prof=${SANDBOX_PROFILE:-dist}
 		for f in linux/freeseriesd/tests/sandbox_*.rs; do
 			n=$(basename "$f" .rs)
-			cargo test --release --locked -p freeseriesd --test "$n" --no-run
+			cargo test --profile "$prof" --locked -p freeseriesd --test "$n" --no-run
 			while read -r t; do
 				total=$((total + 1))
 				echo "--- sandbox $n::$t"
-				tools/pw-sandbox/run.sh cargo test --release --locked -p freeseriesd --test "$n" -- --ignored --exact "$t" || failed+=("$n::$t")
-			done < <(cargo test --release --locked -p freeseriesd --test "$n" -- --ignored --list --format=terse 2>/dev/null | sed -n 's/: test$//p')
+				tools/pw-sandbox/run.sh cargo test --profile "$prof" --locked -p freeseriesd --test "$n" -- --ignored --exact "$t" || failed+=("$n::$t")
+			done < <(cargo test --profile "$prof" --locked -p freeseriesd --test "$n" -- --ignored --list --format=terse 2>/dev/null | sed -n 's/: test$//p')
 		done
 		((total)) || { echo "FAIL sandbox: sandbox_*.rs lists no #[ignore] tests" >&2; exit 1; }
 		if ((${#failed[@]})); then
