@@ -1,0 +1,12 @@
+// Package page "compare": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/compare.rs fills in (app.global::<CompareState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global CompareState {
+    // in property <...> and callback ... for this page
+}
+
+export component ComparePage inherits Rectangle {
+    PageStub { title: "Blind A/B test"; }
+}
+

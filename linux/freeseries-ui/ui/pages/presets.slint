@@ -1,0 +1,15 @@
+// Package page "presets": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/presets.rs fills in (app.global::<PresetsState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global PresetsState {
+    // in property <...> and callback ... for this page
+}
+
+export component PresetsPage inherits Rectangle {
+    PageStub { title: "Presets"; }
+}
+// PresetPicker: the "Presets" popover trigger in the header of a channel page (App.tsx PresetPicker).
+export component PresetPicker inherits Rectangle {
+    width: 0px;
+}

@@ -1,0 +1,810 @@
+// Design tokens and shared widgets. Source of truth: app/src/styles.css and DESIGN.md ("Sleeve, softened").
+// Every page imports this file and nothing else for look and feel. Widgets are custom (no std-widgets), so
+// the look is the same as the React UI whatever Slint style is compiled in, and the binary stays small.
+// Fonts: the React UI ships no font file ("Segoe UI Variable Text", "Segoe UI", system-ui); the window uses
+// the system default (fontconfig system-ui = Noto Sans here) at the same sizes, so no font bytes are bundled.
+
+export global Theme {
+    // Colours (styles.css :root, DESIGN.md colors)
+    out property <color> ground: #111214;
+    out property <color> rail: #0d0e10;
+    out property <color> surface: #17181b;
+    out property <color> popover: #1a1b1e;
+    out property <color> raise: #1f2125;
+    out property <color> raise-hover: #272a2f;
+    out property <color> well: #0c0d0f;
+    out property <color> line: #26282c;
+    out property <color> line-2: #33363b;
+    out property <color> line-3: #4a4d53;
+    out property <color> ink: #ededee;
+    out property <color> dim: #a4a6ab;
+    out property <color> faint: #85878d;
+    out property <color> game: #ff6a3d;
+    out property <color> media: #3dd6ff;
+    out property <color> chat: #c3ff3d;
+    out property <color> mic: #b48cff;
+    out property <color> amber: #ffb020;
+    out property <color> red: #ff5a4f;
+    out property <color> go: #4ade80;
+    out property <color> close-hover: #c42b1c;
+    out property <color> amber-wash: #ffb02012;
+    out property <color> amber-line: #ffb0204d;
+    out property <color> amber-text: #ffe0a8;
+    out property <color> selection: #ededee48;
+    out property <color> focus-ring: #ededeeb3;
+    // Type sizes: 12 labels, 13 body, 15 titles, 22 live figures only; 11 for side notes.
+    out property <length> fs-note: 11px;
+    out property <length> fs-label: 12px;
+    out property <length> fs-body: 13px;
+    out property <length> fs-title: 15px;
+    out property <length> fs-display: 22px;
+    // Radii
+    out property <length> r-mark: 3px;
+    out property <length> r-tag: 4px;
+    out property <length> r-control: 6px;
+    out property <length> r-well: 8px;
+    out property <length> r-panel: 10px;
+    // Spacing
+    out property <length> sp-xs: 4px;
+    out property <length> sp-sm: 8px;
+    out property <length> sp-md: 12px;
+    out property <length> sp-lg: 16px;
+    out property <length> sp-xl: 20px;
+    out property <length> sp-xxl: 28px;
+    // Frame metrics
+    out property <length> sidebar-w: 208px;
+    out property <length> toolbar-h: 56px;
+    out property <length> control-h: 32px;
+    out property <length> nav-h: 34px;
+    // Motion (styles.css: 0.15s colour/background, 0.18s switch; ease-out is cubic-bezier(0.16, 1, 0.3, 1), written inline)
+    out property <duration> t-fast: 150ms;
+    out property <duration> t-switch: 180ms;
+
+    /// Channel colour by key (views.tsx channelColor): main, media, chat, mic; anything else is white-ish.
+    pure public function channel-color(key: string) -> color {
+        key == "main" ? game : key == "media" ? media : key == "chat" ? chat : key == "mic" ? mic : #f2f2f2
+    }
+}
+
+// A small label: column heads, side notes, states (.cap)
+export component Cap inherits Text {
+    color: Theme.dim;
+    font-size: Theme.fs-label;
+    font-weight: 500;
+    vertical-alignment: center;
+}
+
+export component Body inherits Text {
+    color: Theme.ink;
+    font-size: Theme.fs-body;
+    vertical-alignment: center;
+}
+
+// .hint: dim running text
+export component Hint inherits Text {
+    color: Theme.dim;
+    font-size: Theme.fs-body;
+    wrap: word-wrap;
+}
+
+export component Swatch inherits Rectangle {
+    in property <color> channel: Theme.ink;
+    in property <bool> empty: false;
+    width: 10px;
+    height: 10px;
+    border-radius: Theme.r-mark;
+    background: root.empty ? transparent : root.channel;
+    border-width: root.empty ? 1.5px : 0px;
+    border-color: root.channel;
+}
+
+export component StatusDot inherits Rectangle {
+    // "running" / "online" green, "offline" red, "reconnecting" amber, else faint
+    in property <string> state: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: root.state == "running" || root.state == "online" ? Theme.go : root.state == "offline" ? Theme.red : root.state == "reconnecting" ? Theme.amber : Theme.faint;
+}
+
+// Button: kind "normal" | "primary" | "quiet" (.button, .button-primary, .button-quiet)
+export component FsButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "normal";
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked();
+    property <bool> primary: root.kind == "primary";
+    property <bool> quiet: root.kind == "quiet";
+    height: Theme.control-h;
+    min-width: label.preferred-width + 28px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: root.quiet ? (ta.has-hover && root.enabled ? transparent : transparent) : root.primary ? (ta.has-hover && root.enabled ? #ffffff : Theme.ink) : (ta.has-hover && root.enabled ? Theme.line-3 : Theme.line-2);
+    background: root.quiet ? (ta.has-hover && root.enabled ? Theme.raise : transparent) : root.primary ? (ta.has-hover && root.enabled ? #ffffff : Theme.ink) : (ta.has-hover && root.enabled ? Theme.raise-hover : Theme.raise);
+    opacity: root.enabled ? 1 : 0.4;
+    animate background, border-color { duration: Theme.t-fast; }
+    accessible-role: button;
+    accessible-label: root.text;
+    label := Text {
+        text: root.text;
+        font-size: Theme.fs-body;
+        font-weight: 500;
+        color: root.primary ? Theme.ground : root.danger ? Theme.red : root.quiet ? (ta.has-hover && root.enabled ? Theme.ink : Theme.dim) : Theme.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .link: underlined text button
+export component FsLink inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked();
+    width: t.preferred-width;
+    height: t.preferred-height + 4px;
+    opacity: root.enabled ? 1 : 0.4;
+    t := Text {
+        text: root.text;
+        font-size: Theme.fs-body;
+        color: root.danger ? Theme.red : Theme.ink;
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 1px;
+        background: root.danger ? #ff5a4f80 : ta.has-hover ? Theme.ink : Theme.faint;
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// .icon-button: 28 px square; `glyph` is an SVG path in a 12x12 box
+export component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    in property <string> label;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.r-control;
+    background: ta.has-hover && root.enabled ? Theme.raise : transparent;
+    opacity: root.enabled ? 1 : 0.25;
+    accessible-role: button;
+    accessible-label: root.label;
+    Path {
+        width: 12px;
+        height: 12px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: root.glyph;
+        stroke: ta.has-hover && root.enabled ? (root.danger ? Theme.red : Theme.ink) : Theme.dim;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// .switch: 38x22 rounded switch
+export component FsSwitch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? Theme.ink : Theme.line-2;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    animate background { duration: Theme.t-switch; }
+    Rectangle {
+        y: 3px;
+        x: root.checked ? 19px : 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.checked ? Theme.ground : #c9cacd;
+        animate x { duration: Theme.t-switch; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// Horizontal range (input[type=range]:not(.fader)): 4 px track, 16 px round thumb
+export component FsSlider inherits Rectangle {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 0;
+    in property <bool> enabled: true;
+    in property <color> accent: Theme.ink;
+    callback changed(float);
+    callback released(float);
+    height: 24px;
+    min-width: 80px;
+    opacity: root.enabled ? 1 : 0.4;
+    property <float> frac: root.maximum > root.minimum ? (root.value - root.minimum) / (root.maximum - root.minimum) : 0;
+    accessible-role: slider;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.line-2;
+    }
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        width: 8px + (parent.width - 16px) * root.frac;
+        border-radius: 2px;
+        background: root.accent;
+        opacity: 0.0;
+    }
+    Rectangle {
+        x: (parent.width - 16px) * root.frac;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.ink;
+        border-width: 1px;
+        border-color: #00000080;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        function set(x: length) {
+            if (root.maximum > root.minimum) {
+                let f = Math.clamp((x - 8px) / Math.max(1px, root.width - 16px), 0, 1);
+                let raw = root.minimum + f * (root.maximum - root.minimum);
+                let v = root.step > 0 ? root.minimum + Math.round((raw - root.minimum) / root.step) * root.step : raw;
+                if (v != root.value) {
+                    root.value = v;
+                    root.changed(v);
+                }
+            }
+        }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { self.set(self.mouse-x); }
+                if (e.kind == PointerEventKind.up) { root.released(root.value); }
+            }
+        }
+        moved => { if (self.pressed) { self.set(self.mouse-x); } }
+    }
+}
+
+// .fader: vertical, 4 px well, 24x12 flat cap (mixer strips). value 0..1, 1 at the top.
+export component FsFader inherits Rectangle {
+    in-out property <float> value;
+    in property <bool> enabled: true;
+    callback changed(float);
+    callback released(float);
+    width: 30px;
+    opacity: root.enabled ? 1 : 0.4;
+    property <float> usable: Math.max(1px, root.height - 12px) / 1px;
+    accessible-role: slider;
+    accessible-value: root.value;
+    Rectangle {
+        x: (parent.width - 4px) / 2;
+        width: 4px;
+        border-radius: 2px;
+        background: Theme.well;
+    }
+    Rectangle {
+        x: (parent.width - 24px) / 2;
+        y: (1 - root.value) * (parent.height - 12px);
+        width: 24px;
+        height: 12px;
+        border-radius: Theme.r-mark;
+        background: Theme.ink;
+        border-width: 1px;
+        border-color: #00000080;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        function set(y: length) {
+            let v = Math.clamp(1 - (y - 6px) / Math.max(1px, root.height - 12px), 0, 1);
+            if (v != root.value) {
+                root.value = v;
+                root.changed(v);
+            }
+        }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { self.set(self.mouse-y); }
+                if (e.kind == PointerEventKind.up) { root.released(root.value); }
+            }
+        }
+        moved => { if (self.pressed) { self.set(self.mouse-y); } }
+    }
+}
+
+// .meter: 4 px bar revealed from the bottom (or left for `horizontal`); the scale colours are fixed
+// (channel to 72 %, amber at 88 %, red at the top), so red only shows when the level is up there.
+export component Meter inherits Rectangle {
+    in property <float> level; // 0..1
+    in property <color> channel: Theme.ink;
+    in property <bool> horizontal: false;
+    clip: true;
+    border-radius: 2px;
+    background: Theme.well;
+    if !root.horizontal: Rectangle {
+        y: parent.height * (1 - Math.clamp(root.level, 0, 1));
+        height: parent.height * Math.clamp(root.level, 0, 1);
+        background: @linear-gradient(0deg, root.channel 72%, Theme.amber 88%, Theme.red 100%);
+    }
+    if root.horizontal: Rectangle {
+        x: 0px;
+        width: parent.width * Math.clamp(root.level, 0, 1);
+        background: @linear-gradient(90deg, root.channel 72%, Theme.amber 88%, Theme.red 100%);
+    }
+}
+
+// .segmented: radiogroup of text buttons in a well
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback picked(int);
+    height: 34px;
+    border-radius: Theme.r-well;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.well;
+    min-width: row.preferred-width + 6px;
+    accessible-role: tab-list;
+    row := HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for opt[i] in root.options: Rectangle {
+            height: 28px;
+            min-width: t.preferred-width + 24px;
+            border-radius: Theme.r-control;
+            background: i == root.current ? Theme.line-2 : transparent;
+            accessible-role: radio-button;
+            accessible-label: opt;
+            accessible-checked: i == root.current;
+            animate background { duration: Theme.t-fast; }
+            t := Text {
+                text: opt;
+                font-size: Theme.fs-label;
+                font-weight: 500;
+                color: i == root.current || ta.has-hover ? Theme.ink : Theme.dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ta := TouchArea { clicked => { root.current = i; root.picked(i); } }
+        }
+    }
+}
+
+// Tabs: same widget, used where the React UI has role=tablist
+export component Tabs inherits Segmented { }
+
+// .text: 32 px field in a well; `search` is the 36 px search variant
+export component FsText inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in property <bool> search: false;
+    in property <InputType> input-type: InputType.text;
+    callback edited(string);
+    callback accepted(string);
+    callback focus-lost();
+    height: root.search ? 36px : Theme.control-h;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.line-3 : Theme.line-2;
+    background: Theme.well;
+    opacity: root.enabled ? 1 : 0.5;
+    forward-focus: input;
+    public function select-all() { input.select-all(); }
+    public function focus-input() { input.focus(); }
+    Rectangle {
+        // focus ring (outline 2 px, 50 % ink)
+        x: -2px; y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: Theme.r-control + 2px;
+        border-width: input.has-focus ? 2px : 0px;
+        border-color: #ededee80;
+    }
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        vertical-alignment: center;
+        font-size: Theme.fs-body;
+        color: Theme.ink;
+        selection-background-color: Theme.selection;
+        selection-foreground-color: #ffffff;
+        enabled: root.enabled;
+        input-type: root.input-type;
+        single-line: true;
+        text <=> root.text;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+        changed has-focus => { if (!self.has-focus) { root.focus-lost(); } }
+    }
+    if root.text == "" && !input.has-focus: Text {
+        x: 10px;
+        text: root.placeholder;
+        color: Theme.faint;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+}
+
+// <select>: 32 px, raise background, chevron; options open in a popover list.
+export component Select inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current: -1;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    callback selected(int);
+    height: Theme.control-h;
+    min-width: 120px;
+    max-width: 280px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: ta.has-hover && root.enabled ? Theme.line-3 : Theme.line-2;
+    background: Theme.raise;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: combobox;
+    accessible-label: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : root.placeholder;
+    Text {
+        x: 10px;
+        width: parent.width - 40px;
+        height: parent.height;
+        text: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : root.placeholder;
+        color: root.current >= 0 ? Theme.ink : Theme.faint;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Path {
+        x: parent.width - 22px;
+        y: (parent.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M2.5 4.5 L6 8 L9.5 4.5";
+        stroke: Theme.dim;
+        stroke-width: 1.4px;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { pop.show(); }
+    }
+    pop := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: Math.max(root.width, 200px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #1c1d20;
+            border-radius: Theme.r-control;
+            border-width: 1px;
+            border-color: Theme.line-2;
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: lay.preferred-height;
+                lay := VerticalLayout {
+                    padding: 4px;
+                    spacing: 1px;
+                    for opt[i] in root.options: Rectangle {
+                        height: 30px;
+                        border-radius: Theme.r-mark;
+                        background: i == root.current ? Theme.line-2 : item.has-hover ? Theme.raise : transparent;
+                        Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: opt;
+                            font-size: Theme.fs-body;
+                            font-weight: i == root.current ? 600 : 400;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        item := TouchArea {
+                            clicked => {
+                                root.current = i;
+                                root.selected(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        height: Math.min(root.options.length * 31px + 8px, 280px);
+    }
+}
+
+// Card (.group panel) and list rows (.row: 50 px, title + detail, hairline between rows)
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.r-panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    @children
+}
+
+// A settings-style list: rows stacked with 16 px side padding and a 1 px rule between them (use inside Card)
+export component Group inherits Card {
+    min-height: lay.min-height + 2px;
+    lay := VerticalLayout {
+        padding-left: Theme.sp-lg;
+        padding-right: Theme.sp-lg;
+        @children
+    }
+}
+
+export component Rule inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+// .row: title (+ small detail) on the left, controls (children) on the right
+export component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> current: false;
+    in property <bool> clickable: false;
+    in property <bool> first: false;
+    callback clicked();
+    min-height: 50px;
+    background: root.clickable && ta.has-hover ? Theme.raise : transparent;
+    accessible-role: root.clickable ? button : none;
+    accessible-label: root.title;
+    if !root.first: Rule { y: 0px; }
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: Theme.sp-lg;
+        alignment: stretch;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.title;
+                font-size: Theme.fs-body;
+                font-weight: root.current ? 600 : 400;
+                color: Theme.ink;
+                overflow: elide;
+            }
+            if root.detail != "": Text {
+                text: root.detail;
+                font-size: Theme.fs-label;
+                color: Theme.dim;
+                overflow: elide;
+            }
+        }
+        @children
+    }
+    ta := TouchArea { enabled: root.clickable; clicked => { root.clicked(); } }
+}
+
+// A selectable list row (.preset-row): 34 px, hover raise, current line-2
+export component ListRow inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> current: false;
+    in property <color> swatch: transparent;
+    callback clicked();
+    height: 34px;
+    border-radius: Theme.r-control;
+    background: root.current ? Theme.line-2 : ta.has-hover ? Theme.raise : transparent;
+    accessible-role: list-item;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        if root.swatch != transparent: Swatch { channel: root.swatch; y: (parent.height - self.height) / 2; }
+        Text {
+            text: root.text;
+            font-size: Theme.fs-body;
+            font-weight: root.current ? 600 : 400;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.detail != "": Text {
+            text: root.detail;
+            font-size: Theme.fs-label;
+            color: Theme.dim;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// .notice: amber outlined message box (errors inline in the page that caused them)
+export component Notice inherits Rectangle {
+    in property <string> text;
+    min-height: t.preferred-height + 20px;
+    border-radius: Theme.r-well;
+    border-width: 1px;
+    border-color: Theme.amber-line;
+    background: Theme.amber-wash;
+    t := Text {
+        x: 14px;
+        y: 10px;
+        width: parent.width - 28px;
+        text: root.text;
+        color: Theme.amber-text;
+        font-size: Theme.fs-body;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+// A page body that scrolls (.page: padding 24 28 40). Children go into the flickable's column.
+export component PageScroll inherits Rectangle {
+    in property <length> pad-x: Theme.sp-xxl;
+    in property <length> pad-top: 24px;
+    in property <length> pad-bottom: 40px;
+    in-out property <length> content-y <=> fl.content-y;
+    fl := Flickable {
+        content-height: col.preferred-height + root.pad-top + root.pad-bottom;
+        col := VerticalLayout {
+            x: root.pad-x;
+            y: root.pad-top;
+            width: root.width - 2 * root.pad-x;
+            spacing: Theme.sp-md;
+            alignment: start;
+            @children
+        }
+    }
+    // A thin scrollbar thumb (scrollbar-width: thin, line-3)
+    if fl.content-height > root.height: Rectangle {
+        x: root.width - 7px;
+        width: 4px;
+        y: 2px + (root.height - 4px - self.height) * (-fl.content-y / Math.max(1px, fl.content-height - root.height));
+        height: Math.max(24px, (root.height - 4px) * root.height / fl.content-height);
+        border-radius: 2px;
+        background: Theme.line-3;
+    }
+}
+
+// Modal dialog over the whole window: scrim, a 380 px popover card. Put it last in the window so it is on top.
+export component Modal inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> title;
+    in property <length> card-width: 380px;
+    callback dismissed();
+    visible: root.open;
+    background: #0000008c;
+    accessible-role: none;
+    TouchArea { clicked => { root.dismissed(); } }
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismissed(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        width: root.card-width;
+        height: inner.preferred-height + 28px;
+        x: (parent.width - self.width) / 2;
+        y: Math.max(40px, (parent.height - self.height) / 3);
+        background: Theme.popover;
+        border-radius: Theme.r-panel;
+        border-width: 1px;
+        border-color: Theme.line-2;
+        TouchArea { }
+        inner := VerticalLayout {
+            x: 14px;
+            y: 14px;
+            width: parent.width - 28px;
+            spacing: 10px;
+            if root.title != "": Text {
+                text: root.title;
+                font-size: Theme.fs-body;
+                font-weight: 600;
+                color: Theme.ink;
+            }
+            @children
+        }
+    }
+}
+
+// Toast: a transient message at the bottom of the window (errors from the daemon). `shown` is driven from Rust,
+// which hides it again after a few seconds with one slint::Timer that only exists while a toast is up.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <bool> shown: false;
+    in property <bool> error: true;
+    callback dismissed();
+    visible: root.shown;
+    height: t.preferred-height + 20px;
+    width: Math.min(560px, t.preferred-width + 48px);
+    border-radius: Theme.r-well;
+    border-width: 1px;
+    border-color: root.error ? Theme.amber-line : Theme.line-2;
+    background: root.error ? #2a2112 : Theme.popover;
+    accessible-role: none;
+    t := Text {
+        x: 24px;
+        width: parent.width - 48px;
+        text: root.text;
+        font-size: Theme.fs-body;
+        color: root.error ? Theme.amber-text : Theme.ink;
+        vertical-alignment: center;
+        height: parent.height;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.dismissed(); } }
+}
+
+// Tooltip: shown while `shown` (bind it to a TouchArea's has-hover); no delay timer, so nothing runs when idle.
+export component Tooltip inherits Rectangle {
+    in property <string> text;
+    in property <bool> shown: false;
+    visible: root.shown && root.text != "";
+    width: t.preferred-width + 16px;
+    height: t.preferred-height + 10px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: Theme.line-2;
+    background: Theme.popover;
+    t := Text {
+        x: 8px;
+        y: 5px;
+        text: root.text;
+        font-size: Theme.fs-label;
+        color: Theme.ink;
+    }
+}
+
+// kbd
+export component Kbd inherits Rectangle {
+    in property <string> text;
+    height: 24px;
+    width: t.preferred-width + 16px;
+    border-radius: Theme.r-tag;
+    border-width: 1px;
+    border-color: Theme.line-2;
+    background: Theme.raise;
+    t := Text { text: root.text; color: Theme.dim; font-size: Theme.fs-label; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// Placeholder body used by pages that are not built yet
+export component PageStub inherits Rectangle {
+    in property <string> title;
+    in property <string> note: "Not built yet.";
+    VerticalLayout {
+        padding-top: 24px;
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 8px;
+        alignment: start;
+        Text { text: root.title; font-size: Theme.fs-title; font-weight: 600; color: Theme.ink; }
+        Hint { text: root.note; }
+    }
+}

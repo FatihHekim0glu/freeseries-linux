@@ -1,0 +1,12 @@
+// Package page "mixer": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/mixer.rs fills in (app.global::<MixerState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global MixerState {
+    // in property <...> and callback ... for this page
+}
+
+export component MixerPage inherits Rectangle {
+    PageStub { title: "Mixer"; }
+}
+

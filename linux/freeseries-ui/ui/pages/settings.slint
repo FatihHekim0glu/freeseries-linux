@@ -1,0 +1,15 @@
+// Package page "settings": owned by the package that builds it, nobody else edits this file.
+// Its state and callbacks live in the global below, which src/pages/settings.rs fills in (app.global::<SettingsState>()).
+import { Theme, PageStub } from "../theme.slint";
+
+export global SettingsState {
+    // in property <...> and callback ... for this page
+}
+
+export component SettingsPage inherits Rectangle {
+    PageStub { title: "Settings"; }
+}
+// Log (view "log", opened from Settings) lives here too.
+export component LogPage inherits Rectangle {
+    PageStub { title: "Log"; }
+}

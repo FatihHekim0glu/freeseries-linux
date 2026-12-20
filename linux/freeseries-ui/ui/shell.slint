@@ -1,0 +1,48 @@
+// The shell's state, shared by app.slint and every page. Rust owns it (src/shell.rs); pages only read it and
+// call its callbacks. Navigation always goes through `navigate` (Rust), so page modules can start and stop their
+// streams (spectrum, levels) when their page appears or disappears: nothing is polled while a page is hidden.
+
+export struct NavItem {
+    key: string,     // channel key: main, media, chat, ...
+    label: string,
+    detail: string,  // preset name (the "*" marks an edited one)
+    color: color,
+}
+
+export global Shell {
+    // Views, as in App.tsx: mixer | channel | devices | ear | mic | plugins | settings | log | setup
+    in-out property <string> page: "mixer";
+    in-out property <string> channel: "main";     // the channel the "channel" view edits
+    in property <[NavItem]> channels;
+    in property <string> channel-label;           // label of the editing channel (toolbar title)
+    in property <bool> comparing: false;          // a blind A/B is running on the editing channel (compare page)
+    in property <bool> has-plugins: false;        // headset features known or access states that show Plugins
+    in property <string> mic-detail;              // "on" | "off" | "error" | "" (sidebar detail of Mic)
+    in property <string> mic-alert;               // sidebar "Mic off" alert text, "" for none
+    // Status block in the sidebar
+    in property <string> status-state: "stopped"; // running | reconnecting | stopped
+    in property <string> status-head: "Stopped";
+    in property <string> status-line: "";
+    in property <string> status-battery: "";
+    // Connection to the daemon: connected | reconnecting
+    in property <string> conn: "reconnecting";
+    in property <bool> dev: false;                // the dev instance: shows the amber "dev" tag
+    // Window and toasts
+    in-out property <bool> maximized: false;
+    in property <string> toast: "";
+    in property <bool> toast-shown: false;
+
+    callback navigate(string /* page */, string /* channel or "" */);
+    callback show-toast(string);
+    callback toast-dismiss();
+    callback win-minimize();
+    callback win-toggle-maximize();
+    callback win-close();
+    callback win-drag();
+}
+
+export global Titles {
+    pure public function of(page: string) -> string {
+        page == "mixer" ? "Mixer" : page == "devices" ? "Devices" : page == "ear" ? "Ear test" : page == "mic" ? "Mic" : page == "plugins" ? "Plugins" : page == "settings" ? "Settings" : page == "log" ? "Log" : page == "setup" ? "Set up FreeSeries" : ""
+    }
+}

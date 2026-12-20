@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Runs the daemon and the native Slint window (linux/freeseries-ui) under a headless compositor, inside the
+# PipeWire sandbox, with a fully private environment: private XDG_RUNTIME_DIR, private D-Bus, private PipeWire
+# (tools/pw-sandbox/run.sh), a private kwin_wayland --virtual. WAYLAND_DISPLAY/DISPLAY never point at the user's
+# session and nothing can appear on the user's screen. Every process started here is killed on exit.
+#
+#   tools/linux/slint-sandbox.sh build                       build the dist binary, the screenshot binary and the daemon
+#   tools/linux/slint-sandbox.sh shot <page> <out.png> [ms]  screenshot of one page (mixer|eq|devices|setup|ear|mic|
+#                                                            headset|settings|log), taken `ms` (2500) after start
+#   tools/linux/slint-sandbox.sh smoke                       window starts, connects, shows daemon state, closes,
+#                                                            nothing is left (exit 0 = all PASS)
+#   tools/linux/slint-sandbox.sh budget [secs] [page]        RSS/PSS/Private_Dirty/threads/CPU/startup (slint-budget.sh)
+#   tools/linux/slint-sandbox.sh run <cmd...>                run <cmd> with the daemon + compositor up (env: UI, UI_SHOT)
+#
+# Env: CARGO_TARGET_DIR (default <repo>/linux/freeseries-ui/target-ui), FREESERIESD (daemon binary),
+#      FREESERIES_UI_BIN (dist UI), FREESERIES_UI_SHOT_BIN (UI built with --features shot), SANDBOX_TMP (scratch,
+#      default ~/.cache/freeseries-wt/tmp; never /tmp, which is RAM).
+set -u
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+ui_dir=$repo/linux/freeseries-ui
+T=${CARGO_TARGET_DIR:-$repo/target}
+export TMPDIR=${SANDBOX_TMP:-$HOME/.cache/freeseries-wt/tmp}; mkdir -p "$TMPDIR"
+UI=${FREESERIES_UI_BIN:-$T/dist/freeseries-ui}
+UI_SHOT=${FREESERIES_UI_SHOT_BIN:-${T}-shot/debug/freeseries-ui}
+D=${FREESERIESD:-${T}-d/dist/freeseriesd}
+
+if [ "${1:-}" = build ]; then
+  . ~/.cargo/env
+  (cd "$ui_dir" && CARGO_TARGET_DIR=$T cargo build --profile dist) || exit 1
+  (cd "$ui_dir" && CARGO_TARGET_DIR=${T}-shot cargo build --features shot) || exit 1
+  (cd "$repo" && CARGO_TARGET_DIR=${T}-d cargo build --profile dist -p freeseriesd) || exit 1
+  exit 0
+fi
+
+if [ "${1:-}" != --inner ]; then
+  [ $# -ge 1 ] || { sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 2; }
+  exec "$repo/tools/pw-sandbox/run.sh" "${BASH_SOURCE[0]}" --inner "$@"
+fi
+shift
+mode=${1:-}; shift || true
+
+# ---- inside the PipeWire sandbox (private runtime dir, private session bus) ----
+case "$XDG_RUNTIME_DIR" in /run/user/*) echo "refusing: live XDG_RUNTIME_DIR" >&2; exit 1;; esac
+unset WAYLAND_DISPLAY DISPLAY
+export FREESERIES_START_CMD=/bin/true
+W=$SANDBOX_DIR; pids=(); fail=0
+for b in "$D" "$UI" ; do [ -x "$b" ] || { echo "missing binary $b (run: $0 build)" >&2; exit 1; }; done
+check() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got $2, want $3)"; fail=1; fi; }
+cleanup() { for ((i=${#pids[@]}-1; i>=0; i--)); do kill "${pids[i]}" 2>/dev/null; done; wait 2>/dev/null; }
+trap cleanup EXIT
+now_ms() { date +%H:%M:%S.%N | awk -F'[:.]' '{print ($1*3600+$2*60+$3)*1000+int($4/1000000)}'; }  # ms since midnight (WAYLAND_DEBUG stamps are wall clock)
+
+"$D" >"$W/daemon.log" 2>&1 & dpid=$!; pids+=("$dpid")
+for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/freeseries/daemon.sock" ] && break; sleep 0.1; done
+[ -S "$XDG_RUNTIME_DIR/freeseries/daemon.sock" ] || { echo "daemon did not start"; tail "$W/daemon.log"; exit 1; }
+kwin_wayland --virtual --socket fsw-ui --no-lockscreen --width 1280 --height 800 >"$W/kwin.log" 2>&1 & kpid=$!; pids+=("$kpid")
+for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/fsw-ui" ] && break; sleep 0.1; done
+[ -S "$XDG_RUNTIME_DIR/fsw-ui" ] || { echo "kwin did not start"; tail "$W/kwin.log"; exit 1; }
+export WAYLAND_DISPLAY=fsw-ui
+
+kscript() { # JS body -> run in KWin
+  printf '%s\n' "$1" >"$W/k.js"
+  local id; id=$(busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting loadScript ss "$W/k.js" "k$RANDOM" | awk '{print $2}')
+  busctl --user call org.kde.KWin /Scripting/Script$id org.kde.kwin.Script run >/dev/null 2>&1 || busctl --user call org.kde.KWin /$id org.kde.kwin.Script run >/dev/null 2>&1
+  sleep 0.5
+}
+vis() { # how many "FreeSeries" windows KWin shows
+  : >"$W/mon.txt"; busctl --user monitor >"$W/mon.txt" 2>&1 & local m=$!; sleep 0.3
+  kscript 'var n = 0; workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") n++; }); callDBus("fs.probe", "/p", "fs.probe", "count", "N" + n);'
+  kill $m 2>/dev/null; wait $m 2>/dev/null; grep -o 'N[0-9]' "$W/mon.txt" | tail -1
+}
+smaps() { awk -v k="$2" '$1==k":" {print $2}' /proc/$1/smaps_rollup; }
+status_kb() { awk -v k="$2" '$1==k":" {print $2}' /proc/$1/status; }
+leftovers() { # processes of this sandbox still alive (by environment), excluding ourselves
+  local n=0 p
+  for p in $(pgrep -u "$(id -u)" -x 'freeseries-ui|kwin_wayland|freeseriesd'); do
+    { tr "\0" "\n" <"/proc/$p/environ"; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" && n=$((n+1))
+  done; echo $n
+}
+
+case "$mode" in
+shot)
+  page=${1:-mixer}; out=${2:-$PWD/shot.png}; ms=${3:-2500}
+  FREESERIES_UI_SHOT=$out FREESERIES_UI_SHOT_MS=$ms "$UI_SHOT" --page "$page" 2>"$W/ui.log"; rc=$?
+  cat "$W/ui.log" | grep -v "^$" | head -5
+  [ -s "$out" ] && echo "wrote $out" || { echo "no screenshot (rc=$rc)"; exit 1; } ;;
+run)
+  export UI UI_SHOT D W; "$@" ;;
+smoke)
+  FREESERIES_UI_TRACE=1 "$UI" >"$W/ui.log" 2>&1 & ui=$!; pids+=("$ui")
+  for _ in $(seq 20); do [ "$(vis)" = N1 ] && break; sleep 1; done
+  check "window visible in the compositor" "$(vis)" N1
+  check "process alive" "$([ -d /proc/$ui ] && echo yes || echo no)" yes
+  sleep 1
+  check "shows the daemon's state (status line traced)" "$(grep -c '^trace: status ' "$W/ui.log" | awk '{print ($1>0)?"yes":"no"}')" yes
+  check "connected as THE ui (a second launch exits 0 at once)" "$(timeout 5 "$UI" >/dev/null 2>&1; echo $?)" 0
+  check "first window survives the second launch" "$([ -d /proc/$ui ] && echo yes || echo no)" yes
+  kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
+  for _ in $(seq 30); do [ -d /proc/$ui ] || break; sleep 0.1; done
+  check "closing the window exits the process" "$([ -d /proc/$ui ] && echo alive || echo gone)" gone
+  check "no window left" "$(vis)" N0
+  kill "$dpid" "$kpid" 2>/dev/null
+  for _ in $(seq 50); do [ "$(leftovers)" = 0 ] && break; sleep 0.1; done
+  check "nothing of the sandbox survives (freeseries-ui, kwin, daemon)" "$(leftovers)" 0
+  exit $fail ;;
+budget)
+  secs=${1:-30}; page=${2:-mixer}; ticks=$(getconf CLK_TCK)
+  t0=$(now_ms)
+  WAYLAND_DEBUG=1 "$UI" --page "$page" >"$W/ui.log" 2>"$W/wl.log" & ui=$!; pids+=("$ui")
+  for _ in $(seq 100); do grep -q 'wl_surface#[0-9]*.commit' "$W/wl.log" 2>/dev/null && break; sleep 0.02; done
+  first=$(grep -m1 'wl_surface#[0-9]*.commit' "$W/wl.log" | sed -E 's/^\[([0-9]+):([0-9]+):([0-9]+)\.([0-9]{3}).*/\1 \2 \3 \4/' | awk '{print ($1*3600+$2*60+$3)*1000+$4}')
+  [ -n "$first" ] && echo "startup to first committed frame: $((first - t0)) ms (process start to first wl_surface.commit, WAYLAND_DEBUG)"
+  sleep 3
+  : >"$W/wl.log"  # the debug log is only for the start-up time; stop it growing while idle
+  echo "binary: $(stat -c %s "$UI") bytes ($UI)"
+  echo "threads: $(ls /proc/$ui/task | wc -l)"
+  echo "VmRSS: $(status_kb $ui VmRSS) kB  RssAnon: $(status_kb $ui RssAnon) kB  RssFile: $(status_kb $ui RssFile) kB  RssShmem: $(status_kb $ui RssShmem) kB"
+  echo "PSS: $(smaps $ui Pss) kB  Private_Dirty: $(smaps $ui Private_Dirty) kB  Private_Clean: $(smaps $ui Private_Clean) kB"
+  c0=$(awk '{print $14+$15}' /proc/$ui/stat); v0=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
+  sleep "$secs"
+  c1=$(awk '{print $14+$15}' /proc/$ui/stat); v1=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
+  echo "CPU over ${secs} s idle: $(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%.3f", (b-a)/t/s*100}') %  ($((c1 - c0)) ticks)"
+  echo "context switches over ${secs} s idle: $((v1 - v0)) ($(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%.2f", (b-a)/s}')/s)"
+  echo "VmRSS after: $(status_kb $ui VmRSS) kB" ;;
+*) echo "unknown mode '$mode'" >&2; exit 2 ;;
+esac
