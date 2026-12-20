@@ -17,8 +17,25 @@ stop() { kill "$dpid" 2>/dev/null; wait "$dpid" 2>/dev/null; rm -f "$XDG_RUNTIME
 trap 'stop' EXIT
 start || exit 1
 "$UI" --selftest; check "selftest against the daemon" $? 0
-for i in 1 2 3; do stop; start || exit 1; "$UI" --selftest >/dev/null; check "selftest after daemon restart $i" $? 0; done
+for i in 1 2 3; do stop; start || exit 1; "$UI" --selftest >/dev/null; check "selftest after daemon restart $i (fresh process; reconnect is covered by gui-sandbox.sh)" $? 0; done
 stop
+# Negative case: a daemon that answers hello ok and every other command with an error must fail the selftest.
+mock="$XDG_RUNTIME_DIR/freeseries/daemon.sock"
+python3 - "$mock" <<'PY' &
+import socket, sys, json, os
+p = sys.argv[1]
+s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(4)
+for _ in range(2):
+    c, _ = s.accept(); f = c.makefile("rw")
+    for line in f:
+        m = json.loads(line)
+        r = {"id": m["id"], "ok": {"protocol": 1, "owns": []}} if m["cmd"] == "hello" else {"id": m["id"], "err": "unknown command: " + m["cmd"]}
+        f.write(json.dumps(r) + "\n"); f.flush()
+PY
+mpid=$!
+for _ in $(seq 50); do [ -S "$mock" ] && break; sleep 0.1; done
+"$UI" --selftest >/dev/null 2>&1; check "selftest against an err-only daemon exits 1" $? 1
+kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null; rm -f "$mock"
 t0=$(date +%s); "$UI" --selftest 2>/dev/null; rc=$?; t1=$(date +%s)
 check "selftest without a daemon exits 1" $rc 1
 echo "(no-daemon selftest took $((t1-t0)) s)"

@@ -23,6 +23,9 @@ const AREAS: usize = 9;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(40);
 /// The reader wakes this often when the daemon is silent, to expire replies.
 const SWEEP: Duration = Duration::from_secs(5);
+/// Reconnect backoff: starts here, doubles per failed attempt, stops growing at `BACKOFF_MAX`.
+const BACKOFF_MIN: Duration = Duration::from_millis(200);
+const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
 // ---- tiny oneshot (no tokio sync dependency, no blocking pool thread) ----
 struct Slot {
@@ -82,13 +85,20 @@ fn sock_path() -> String {
 }
 /// `systemctl --user --no-block start freeseriesd` (plan 11.2); `FREESERIES_START_CMD` replaces it in tests.
 /// `--no-block` returns at once, so the child is reaped by `try_wait` and never lingers as a zombie.
+/// The dev instance never starts the installed unit (plan 3: a dev build runs next to the installed one without
+/// touching it); only an explicit `FREESERIES_START_CMD` starts a dev daemon.
 fn start_daemon() -> Option<std::process::Child> {
-    let cmd = std::env::var("FREESERIES_START_CMD").unwrap_or_else(|_| "systemctl --user --no-block start freeseriesd".into());
+    let cmd = match std::env::var("FREESERIES_START_CMD") {
+        Ok(c) => c,
+        Err(_) if instance_dir() != "freeseries" => return None,
+        Err(_) => "systemctl --user --no-block start freeseriesd".into(),
+    };
     let mut it = cmd.split_whitespace();
     let p = it.next()?;
     std::process::Command::new(p).args(it).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn().ok()
 }
-/// Connects, starting the daemon once (`started`) and retrying for 5 s.
+/// Connects, starting the daemon once (`started`) and retrying for 5 s. First launch only: the reader's
+/// reconnects use one `UnixStream::connect` per backoff step so a gone daemon costs no polling.
 fn connect(started: &mut bool) -> Option<UnixStream> {
     let p = sock_path();
     if let Ok(s) = UnixStream::connect(&p) {
@@ -118,7 +128,7 @@ enum HelloError {
 }
 
 /// `hello` on a fresh connection, read blocking (3 s). Returns the buffered reader, positioned after the reply.
-fn handshake(s: UnixStream, client: &str, token: Option<&str>, page: Option<&str>) -> Result<(BufReader<UnixStream>, Value), HelloError> {
+fn handshake(s: UnixStream, client: &str, token: Option<&str>, page: Option<&str>, minimized: bool) -> Result<(BufReader<UnixStream>, Value), HelloError> {
     let fail = |e: &dyn std::fmt::Display| HelloError::Failed(e.to_string());
     let mut w = s.try_clone().map_err(|e| fail(&e))?;
     s.set_read_timeout(Some(Duration::from_secs(3))).map_err(|e| fail(&e))?;
@@ -128,6 +138,10 @@ fn handshake(s: UnixStream, client: &str, token: Option<&str>, page: Option<&str
     }
     if let Some(p) = page {
         args["page"] = json!(p);
+    }
+    if minimized {
+        // A boot launch: the daemon must not raise the window that is already open for this hello.
+        args["minimized"] = json!(true);
     }
     let mut line = serde_json::to_vec(&json!({ "id": 0, "cmd": "hello", "args": args })).unwrap();
     line.push(b'\n');
@@ -168,7 +182,15 @@ fn send(l: &Link, cmd: &str, args: Value) -> Result<Reply, String> {
     l.pending.lock().unwrap().insert(id, (Instant::now() + REPLY_TIMEOUT, r.clone()));
     let mut line = serde_json::to_vec(&json!({"id": id, "cmd": cmd, "args": args})).unwrap();
     line.push(b'\n');
-    let ok = l.w.lock().unwrap().as_mut().map(|s| s.write_all(&line).is_ok()).unwrap_or(false);
+    let ok = l.w.lock().unwrap().as_mut().is_some_and(|s| {
+        let ok = s.write_all(&line).is_ok();
+        if !ok {
+            // A failed or partial write leaves half a line on the stream: drop the connection so the reader
+            // sees EOF, fails the pending requests and reconnects.
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+        ok
+    });
     if ok {
         Ok(r)
     } else {
@@ -182,12 +204,13 @@ fn raise(app: &tauri::AppHandle, token: Option<String>) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(window) = a.get_webview_window("main") else { return };
-        let _ = window.unminimize();
-        let _ = window.show();
+        // The startup id must be set before anything maps the window (GTK docs, plan 11.2).
         if let (Some(t), Ok(gw)) = (token.filter(|t| !t.is_empty()), window.gtk_window()) {
             use gtk::prelude::GtkWindowExt;
             gw.set_startup_id(&t);
         }
+        let _ = window.unminimize();
+        let _ = window.show();
         let _ = window.set_focus();
     });
 }
@@ -196,18 +219,28 @@ fn raise(app: &tauri::AppHandle, token: Option<String>) {
 /// reconnects with backoff, and says `hello` again on every new connection.
 fn reader(app: tauri::AppHandle, mut first: Option<BufReader<UnixStream>>, mut started: bool, page: Option<String>) {
     let l = link();
-    let mut backoff = Duration::from_millis(200);
+    let mut backoff = BACKOFF_MIN;
+    // `conn reconnecting` goes to the page once per outage, not once per attempt.
+    let mut announced = false;
+    let mut next_sweep = Instant::now() + SWEEP;
     loop {
         let mut r = match first.take() {
             Some(r) => r,
             None => {
-                let Some(s) = connect(&mut started) else {
-                    let _ = app.emit("conn", "reconnecting");
+                // One attempt per backoff step. Only the very first launch (daemon never seen) starts the
+                // daemon and polls for 5 s.
+                let s = if started { UnixStream::connect(sock_path()).ok() } else { connect(&mut started) };
+                started = true;
+                let Some(s) = s else {
+                    if !announced {
+                        announced = true;
+                        let _ = app.emit("conn", "reconnecting");
+                    }
                     std::thread::sleep(backoff);
-                    backoff = (backoff * 2).min(Duration::from_secs(3));
+                    backoff = (backoff * 2).min(BACKOFF_MAX);
                     continue;
                 };
-                match handshake(s, "ui", None, page.as_deref()) {
+                match handshake(s, "ui", None, page.as_deref(), false) {
                     Ok((r, hello)) => {
                         note_owns(&hello);
                         r
@@ -215,35 +248,40 @@ fn reader(app: tauri::AppHandle, mut first: Option<BufReader<UnixStream>>, mut s
                     // Another window took over while the daemon was down: this one is a stray.
                     Err(HelloError::AlreadyOpen) => std::process::exit(0),
                     Err(HelloError::Failed(_)) => {
-                        let _ = app.emit("conn", "reconnecting");
+                        if !announced {
+                            announced = true;
+                            let _ = app.emit("conn", "reconnecting");
+                        }
                         std::thread::sleep(backoff);
-                        backoff = (backoff * 2).min(Duration::from_secs(3));
+                        backoff = (backoff * 2).min(BACKOFF_MAX);
                         continue;
                     }
                 }
             }
         };
-        backoff = Duration::from_millis(200);
+        backoff = BACKOFF_MIN;
         *l.w.lock().unwrap() = r.get_ref().try_clone().ok().inspect(|w| {
             let _ = w.set_write_timeout(Some(Duration::from_secs(5)));
         });
         let _ = app.emit("conn", "connected");
         let mut line = String::new();
         loop {
+            // Expire replies that waited too long, on every pass: a chatty daemon never lets the read time out.
+            let now = Instant::now();
+            if now >= next_sweep {
+                next_sweep = now + SWEEP;
+                l.pending.lock().unwrap().retain(|_, (deadline, p)| {
+                    let keep = *deadline > now;
+                    if !keep {
+                        p.put(Err("timeout".into()));
+                    }
+                    keep
+                });
+            }
             match r.read_line(&mut line) {
                 Ok(0) => break,
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                    // Quiet daemon: fail replies that waited too long. A partial line stays in `line`.
-                    let now = Instant::now();
-                    l.pending.lock().unwrap().retain(|_, (deadline, p)| {
-                        let keep = *deadline > now;
-                        if !keep {
-                            p.put(Err("timeout".into()));
-                        }
-                        keep
-                    });
-                    continue;
-                }
+                // Quiet daemon. A partial line stays in `line`.
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
                 Err(_) => break,
                 Ok(_) => {}
             }
@@ -277,9 +315,11 @@ fn reader(app: tauri::AppHandle, mut first: Option<BufReader<UnixStream>>, mut s
         for (_, (_, p)) in l.pending.lock().unwrap().drain() {
             p.put(Err("disconnected".into()));
         }
+        announced = true;
         let _ = app.emit("conn", "reconnecting");
         started = true; // exit-75 restart path: systemd restarts the daemon, do not start it again
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(backoff);
+        backoff = (backoff * 2).min(BACKOFF_MAX);
     }
 }
 
@@ -288,13 +328,14 @@ async fn rpc(cmd: String, args: Option<Value>) -> Result<Value, String> {
     send(link(), &cmd, args.unwrap_or(Value::Null))?.await
 }
 
-/// `--selftest`: connect (starting the daemon if needed), `hello` and one `levels` round trip, no window, exit 0 when the daemon answers both.
+/// `--selftest`: connect (starting the daemon if needed), `hello` and one `list_outputs` round trip, no window.
+/// Exit 0 only when both are answered `ok`; an `err`, EOF or timeout is exit 1.
 fn selftest() -> i32 {
     let Some(s) = connect(&mut false) else {
         eprintln!("selftest: cannot connect to {}", sock_path());
         return 1;
     };
-    let (mut r, hello) = match handshake(s, "ctl", None, None) {
+    let (mut r, hello) = match handshake(s, "ctl", None, None, false) {
         Ok(x) => x,
         Err(HelloError::AlreadyOpen) => return 1,
         Err(HelloError::Failed(e)) => {
@@ -305,22 +346,20 @@ fn selftest() -> i32 {
     println!("selftest hello ok {hello}");
     r.get_ref().set_read_timeout(Some(Duration::from_secs(3))).ok();
     let mut w = r.get_ref().try_clone().unwrap();
-    let _ = writeln!(w, "{}", json!({"id": 1, "cmd": "levels", "args": {}}));
+    let _ = writeln!(w, "{}", json!({"id": 1, "cmd": "list_outputs", "args": {}}));
     let mut line = String::new();
     loop {
         line.clear();
         if r.read_line(&mut line).unwrap_or(0) == 0 {
-            eprintln!("selftest: EOF or timeout on levels");
+            eprintln!("selftest: EOF or timeout on list_outputs");
             return 1;
         }
         let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
         if v.get("event").is_some() {
             continue;
         }
-        // Any reply to the id proves the round trip. An `err` is reported but is not a failure: a daemon
-        // that lacks the engine handlers (before WP09) still answers.
-        if v.get("id") == Some(&json!(1)) && (v.get("ok").is_some() || v.get("err").is_some()) {
-            println!("selftest levels replied {}", line.trim());
+        if v.get("id") == Some(&json!(1)) && v.get("ok").is_some() {
+            println!("selftest list_outputs replied {}", line.trim());
             return 0;
         }
         eprintln!("selftest: bad reply {line}");
@@ -334,6 +373,7 @@ pub fn run() {
         std::process::exit(selftest());
     }
     let minimized = args.iter().any(|a| a == "--minimized");
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok().filter(|t| !t.is_empty());
     let page = args.iter().position(|a| a == "--page").and_then(|i| args.get(i + 1)).cloned();
     // One worker and one blocking thread are plenty: `rpc` is a hand-made future and never blocks.
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().expect("runtime");
@@ -344,8 +384,7 @@ pub fn run() {
     let mut started = false;
     let mut first = None;
     if let Some(s) = connect(&mut started) {
-        let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
-        match handshake(s, "ui", token.as_deref(), page.as_deref()) {
+        match handshake(s, "ui", token.as_deref(), page.as_deref(), minimized) {
             Ok((r, hello)) => {
                 note_owns(&hello);
                 *link().w.lock().unwrap() = r.get_ref().try_clone().ok().inspect(|w| {
@@ -360,6 +399,10 @@ pub fn run() {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![rpc])
         .setup(move |app| {
+            // The first window is activated with the launcher's token (plan 11.4); neither variable may reach
+            // the WebKit children.
+            std::env::remove_var("XDG_ACTIVATION_TOKEN");
+            std::env::remove_var("DESKTOP_STARTUP_ID");
             let h = app.handle().clone();
             std::thread::Builder::new().name("fs-reader".into()).spawn(move || reader(h, first, started, page))?;
             let w = app.get_webview_window("main").expect("main window");
@@ -377,6 +420,10 @@ pub fn run() {
                 }
             })?;
             if !minimized {
+                if let (Some(t), Ok(gw)) = (token.as_deref(), w.gtk_window()) {
+                    use gtk::prelude::GtkWindowExt;
+                    gw.set_startup_id(t);
+                }
                 let _ = w.show();
                 let _ = w.set_focus();
             }
