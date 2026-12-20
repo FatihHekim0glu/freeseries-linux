@@ -1319,6 +1319,51 @@ fn ten_bands() -> Value {
     json!({ "preampDb": -3.0, "bands": bands })
 }
 
+/// The engine's port buffers are sized for the client's `default.clock.quantum-limit`, not for the graph's
+/// quantum. With the limit at 2048 and a forced quantum of 4096 the unclamped daemon wrote past its output
+/// buffers and died with SIGSEGV (mem-trim heap measurer); the cycle is now cut to the limit.
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn a_forced_quantum_above_the_buffer_limit_does_not_crash_the_daemon() {
+    let conf = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").expect("sandbox XDG_CONFIG_HOME"))
+        .join("pipewire/client.conf.d");
+    std::fs::create_dir_all(&conf).unwrap();
+    std::fs::write(
+        conf.join("50-quantum-limit.conf"),
+        "context.properties = {\n    default.clock.quantum-limit = 2048\n}\n",
+    )
+    .unwrap();
+    let mut d = daemon_with_plan(&[(HEADPHONES, ten_bands())]);
+    d.ok(
+        "set_plan",
+        json!({ "plan": plan(&[(HEADPHONES, ten_bands())], ten_bands()) }),
+    );
+    d.wait_running(HEADPHONES, Duration::from_secs(5));
+    let env = Env::new();
+    let rig = make_rig(&env, "test.headphones");
+    rig.src.amp.store(0.1f32.to_bits(), Ordering::Relaxed);
+    env.pump(Duration::from_secs(2));
+    let force = |q: u32| {
+        run(
+            "pw-metadata",
+            &["-n", "settings", "0", "clock.force-quantum", &q.to_string()],
+        );
+        env.pump(Duration::from_millis(1500));
+    };
+    force(4096);
+    assert!(
+        d.child.try_wait().unwrap().is_none(),
+        "the daemon died at a forced quantum of 4096 with quantum-limit 2048"
+    );
+    assert_eq!(d.status()["state"], "running");
+    force(0);
+    assert!(
+        d.child.try_wait().unwrap().is_none(),
+        "the daemon died when the quantum came back"
+    );
+    drop(rig);
+}
+
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
 fn s1_budget_and_silence_cpu() {
@@ -1347,6 +1392,9 @@ fn s1_budget_and_silence_cpu() {
                     "rss_kb=14336",
                     "pss_kb=6144",
                     "private_dirty_kb=4096",
+                    // The trim gates (tools/linux/budget-assert.sh): stable where PSS is not.
+                    "private_dirty_kb=1900",
+                    "pss_shmem_kb=270",
                     "threads=4",
                     // §13: engine 1 per 30 s, main at most 1 per 10 s (3 over the 30 s window).
                     "wakeups.engine=1",
