@@ -132,6 +132,8 @@ pub struct Client {
     pub pid: Option<u32>,
     pub app_name: Option<String>,
     pub api: Option<String>,
+    /// `pipewire.access.portal.app_id`: the Flatpak app id the portal vouches for (the icon key, §7).
+    pub portal_app_id: Option<String>,
 }
 
 /// A `target.object` / `target.node` value in the `default` metadata (pre-work routing-defaults).
@@ -350,6 +352,7 @@ impl Client {
             "pipewire.sec.pid" => self.pid = parse_u32(value),
             "application.name" => self.app_name = v(),
             "client.api" => self.api = v(),
+            "pipewire.access.portal.app_id" if !value.is_empty() => self.portal_app_id = v(),
             _ => {}
         }
     }

@@ -195,8 +195,16 @@ pub fn has_stale_pin(s: &Snapshot, stream: u32) -> bool {
     }
 }
 
+/// The Flatpak app id the portal put on the stream's client.
+fn portal_app_id(s: &Snapshot, n: &Node) -> Option<String> {
+    n.client_id
+        .and_then(|c| s.clients.get(&c))
+        .and_then(|c| c.portal_app_id.clone())
+}
+
 /// `AppRouting::apps()`: one entry per pid, sorted by lowercased name (as on Windows). `path` is the icon
-/// key (§7): `application.icon-name`, else `application.id`, else the binary.
+/// key (§7): `application.icon-name`, else the portal app id (Flatpak), else `application.id`, else the
+/// binary, else the application name (matched against the `.desktop` `Name` by `icons`).
 pub fn apps(s: &Snapshot, own_pid: u32) -> Vec<AudioApp> {
     let mut by_pid: BTreeMap<u32, AudioApp> = BTreeMap::new();
     for (pid, n) in app_streams(s, own_pid) {
@@ -206,8 +214,10 @@ pub fn apps(s: &Snapshot, own_pid: u32) -> Vec<AudioApp> {
             path: n
                 .app_icon
                 .clone()
+                .or_else(|| portal_app_id(s, n))
                 .or_else(|| n.app_id.clone())
                 .or_else(|| n.app_binary.clone())
+                .or_else(|| n.app_name.clone())
                 .unwrap_or_default(),
             device: None,
         });
@@ -447,6 +457,7 @@ mod tests {
                 pid: Some(1234),
                 app_name: Some("pw-cat".into()),
                 api: None,
+                portal_app_id: None,
             },
         );
         s
@@ -594,6 +605,28 @@ mod tests {
         s.nodes.get_mut(&69).unwrap().app_icon = None;
         assert_eq!(apps(&s, 999)[0].path, "org.mozilla.firefox");
         assert_eq!(apps(&s, 999)[2].path, "mpv", "binary last");
+        // A Flatpak app: the portal's app id beats application.id; with nothing else the name is the key.
+        s.clients.insert(
+            68,
+            Client {
+                id: 68,
+                portal_app_id: Some("org.mozilla.firefox.Flatpak".into()),
+                ..Client::default()
+            },
+        );
+        assert_eq!(
+            apps(&s, 999)[0].path,
+            "org.mozilla.firefox.Flatpak",
+            "portal app id beats application.id"
+        );
+        s.nodes.get_mut(&70).unwrap().app_binary = None;
+        s.nodes.get_mut(&70).unwrap().client_id = Some(56);
+        s.nodes.get_mut(&70).unwrap().app_name = Some("Mpv Player".into());
+        assert_eq!(
+            apps(&s, 999).iter().find(|a| a.pid == 11).unwrap().path,
+            "Mpv Player",
+            "name last"
+        );
     }
 
     #[test]
