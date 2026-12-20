@@ -369,13 +369,13 @@ fn first_start_patch_and_reload() {
             .is_err()
     );
     assert!(
-        !st.patch(&Json::parse("{}").unwrap(), Instant::now())
+        !st.patch_from_ui(&Json::parse("{}").unwrap(), Instant::now())
             .unwrap()
     );
     assert!(st.is_empty(), "an empty patch is no upload");
     // A first upload equal to the defaults still marks the file as existing.
     let defaults = Json::parse(&Saved::default().to_json()).unwrap();
-    assert!(st.patch(&defaults, Instant::now()).unwrap());
+    assert!(st.patch_from_ui(&defaults, Instant::now()).unwrap());
     assert!(!st.is_empty());
     st.flush();
     let again = Settings::load(f.clone());
@@ -395,6 +395,116 @@ fn an_unreadable_file_is_kept_aside_not_overwritten() {
     assert_eq!(
         std::fs::read_to_string(d.join("settings.json.corrupt")).unwrap(),
         "{ not json"
+    );
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_daemon_side_patch_is_not_the_one_time_import() {
+    let d = tmp("import");
+    let f = d.join("settings.json");
+    let mut st = Settings::load(f.clone());
+    // dial -> balance at login, before any window: the file exists, but the window must still upload.
+    assert!(
+        st.patch(&Json::parse(r#"{"balance":0.5}"#).unwrap(), Instant::now())
+            .unwrap()
+    );
+    assert!(!st.is_empty());
+    assert_eq!(
+        st.state_json(),
+        "{}",
+        "state_get keeps asking for the upload"
+    );
+    let upload = Json::parse(r#"{"balance":0.1,"loud":true}"#).unwrap();
+    assert!(st.patch_from_ui(&upload, Instant::now()).unwrap());
+    assert!(st.state_json().contains(r#""loud":true"#));
+    st.flush();
+    // A restart: the file was read, so nothing is asked again.
+    assert!(Settings::load(f).state_json().contains(r#""loud":true"#));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_kept_aside_too() {
+    let d = tmp("badutf8");
+    std::fs::create_dir_all(&d).unwrap();
+    let f = d.join("settings.json");
+    std::fs::write(&f, [0xff, 0xfe, b'{', b'}']).unwrap();
+    let mut st = Settings::load(f.clone());
+    assert!(st.is_empty());
+    assert_eq!(
+        std::fs::read(d.join("settings.json.corrupt")).unwrap(),
+        [0xff, 0xfe, b'{', b'}']
+    );
+    st.patch_from_ui(&Json::parse(r#"{"loud":true}"#).unwrap(), Instant::now())
+        .unwrap();
+    st.flush();
+    assert!(
+        std::fs::read_to_string(&f)
+            .unwrap()
+            .contains(r#""loud":true"#)
+    );
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_failing_write_backs_off_and_recovers() {
+    let d = tmp("backoff");
+    std::fs::create_dir_all(&d).unwrap();
+    // A read-only directory: every write fails.
+    let ro = d.join("ro");
+    std::fs::create_dir_all(&ro).unwrap();
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let f = ro.join("settings.json");
+    let mut st = Settings::load(f);
+    let t0 = Instant::now();
+    st.patch(&Json::parse(r#"{"loud":true}"#).unwrap(), t0)
+        .unwrap();
+    let mut now = t0;
+    let mut tries = 0;
+    let mut last = None;
+    for _ in 0..200 {
+        let Some(due) = st.deadline() else { break };
+        if Some(due) != last {
+            tries += 1;
+            last = Some(due);
+        }
+        now = due;
+        st.tick(now);
+        if now > t0 + Duration::from_secs(600) {
+            break;
+        }
+    }
+    // 1 s, 2 s, 4 s ... capped at 60 s: about a dozen tries in ten minutes, not 1200.
+    assert!(tries <= 20, "{tries} tries in 600 s");
+    let gap = st.deadline().unwrap() - now;
+    assert_eq!(gap, Duration::from_secs(60));
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn apply_patch_reports_a_change_only_when_the_text_changed() {
+    let mut s = Saved::default();
+    assert!(!s.apply_patch(&Json::parse(r#"{"loud":false}"#).unwrap()));
+    assert!(s.apply_patch(&Json::parse(r#"{"loud":true}"#).unwrap()));
+    assert!(!s.apply_patch(&Json::parse(r#"{"loud":true}"#).unwrap()));
+}
+
+#[test]
+fn record_keys_keep_their_order_through_patch_and_file() {
+    let d = tmp("order");
+    let f = d.join("settings.json");
+    let mut st = Settings::load(f.clone());
+    let patch =
+        Json::parse(r#"{"assignments":{"zoom":"main","Firefox":"chat","10":"media","9":"main"}}"#)
+            .unwrap();
+    st.patch_from_ui(&patch, Instant::now()).unwrap();
+    st.flush();
+    let text = std::fs::read_to_string(&f).unwrap();
+    assert!(
+        text.contains(r#""assignments":{"9":"main","10":"media","zoom":"main","Firefox":"chat"}"#),
+        "{text}"
     );
     let _ = std::fs::remove_dir_all(d);
 }

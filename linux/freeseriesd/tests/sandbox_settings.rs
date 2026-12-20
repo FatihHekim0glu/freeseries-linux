@@ -76,12 +76,48 @@ struct Ui(BufReader<UnixStream>, UnixStream, u64);
 
 impl Ui {
     fn new() -> Ui {
+        Ui::hello("ui")
+    }
+    fn hello(kind: &str) -> Ui {
         let s = UnixStream::connect(socket()).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let mut ui = Ui(BufReader::new(s.try_clone().unwrap()), s, 0);
-        ui.call("hello", json!({ "client": "ui", "pid": 1 }))
+        ui.call("hello", json!({ "client": kind, "pid": 1 }))
             .unwrap();
         ui
+    }
+    /// One request whose `args` text is sent as written; the reply line as the daemon wrote it.
+    fn call_text(&mut self, cmd: &str, args: &str) -> String {
+        self.2 += 1;
+        let id = self.2;
+        self.1
+            .write_all(format!("{{\"id\":{id},\"cmd\":\"{cmd}\",\"args\":{args}}}\n").as_bytes())
+            .unwrap();
+        loop {
+            let mut line = String::new();
+            self.1
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            assert!(self.0.read_line(&mut line).unwrap() > 0, "reply");
+            if line.starts_with(&format!("{{\"id\":{id},")) {
+                return line;
+            }
+        }
+    }
+    /// The next `settings-changed` line, as written.
+    fn event_text(&mut self, within: Duration) -> Option<String> {
+        self.1.set_read_timeout(Some(within)).unwrap();
+        loop {
+            let mut line = String::new();
+            match self.0.read_line(&mut line) {
+                Ok(n) if n > 0 => {
+                    if line.starts_with("{\"event\":\"settings-changed\"") {
+                        return Some(line);
+                    }
+                }
+                _ => return None,
+            }
+        }
     }
     fn call(&mut self, cmd: &str, args: Value) -> Result<Value, String> {
         self.2 += 1;
@@ -191,11 +227,13 @@ fn state_patch_events_and_file() {
     );
     assert_eq!(written["autoSwitch"], true, "the rest is the defaults");
 
-    // state_get is what is stored; a patch from the window is not echoed back to it.
-    let state = ui.call("state_get", json!({})).unwrap();
-    assert_eq!(state["balance"], 0.25);
+    // A patch from ctl is not the window's one-time import: state_get still says "upload yours".
+    assert_eq!(ui.call("state_get", json!({})), Ok(json!({})));
+    // The window's first patch ends that; state_get is then what is stored, and the sender gets no echo.
     ui.call("settings_patch", json!({ "patch": { "bypass": true } }))
         .unwrap();
+    let state = ui.call("state_get", json!({})).unwrap();
+    assert_eq!(state["balance"], 0.25);
     assert!(
         ui.events(Duration::from_millis(300)).is_empty(),
         "the sender gets no event"
@@ -298,4 +336,55 @@ fn sigterm_flushes_and_restart_reads_back() {
     assert_eq!(state["assignments"], json!({ "Firefox": "chat" }));
     assert_eq!(state["later"], 7);
     assert!(!tmp.exists(), "the stale temp file is removed at start");
+}
+
+/// Records keep JavaScript's key order through the socket and the file (the library and follow-output
+/// depend on it): a patch with unsorted keys comes back unsorted from `state_get`, from the file and
+/// in the event, and a type-reset value is reported as the value the daemon holds.
+#[test]
+#[ignore]
+fn key_order_survives_rpc_and_file() {
+    let file = settings_file();
+    let _ = std::fs::remove_file(&file);
+    let _d = start();
+    let mut ui = Ui::new();
+    let mut ctl = Ui::hello("ctl");
+    let patch = r#"{"assignments":{"zoom":"main","Firefox":"chat","10":"media","9":"main"},"channels":{"main":{"presetName":"B"},"media":{"presetName":"C"},"chat":{"presetName":"A"}}}"#;
+    let reply = ui.call_text("settings_patch", &format!("{{\"patch\":{patch}}}"));
+    assert!(reply.contains("\"ok\":null"), "{reply}");
+    let state = ui.call_text("state_get", "{}");
+    let a = state.find("\"assignments\":").unwrap();
+    // JavaScript order: integer-like keys ascending, then insertion order (not sorted: zoom < Firefox).
+    assert!(
+        state[a..].starts_with(
+            r#""assignments":{"9":"main","10":"media","zoom":"main","Firefox":"chat"}"#
+        ),
+        "{state}"
+    );
+    let c = state.find("\"channels\":").unwrap();
+    let order: Vec<usize> = ["\"main\":{", "\"media\":{", "\"chat\":{"]
+        .iter()
+        .map(|k| c + state[c..].find(k).unwrap())
+        .collect();
+    assert!(order[0] < order[1] && order[1] < order[2], "{state}");
+    std::thread::sleep(Duration::from_millis(900));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let c = text.find("\"channels\":").unwrap();
+    let order: Vec<usize> = ["\"main\":{", "\"media\":{", "\"chat\":{"]
+        .iter()
+        .map(|k| c + text[c..].find(k).unwrap())
+        .collect();
+    assert!(order[0] < order[1] && order[1] < order[2], "{text}");
+
+    // The event to the window keeps the sender's order, and carries what the daemon holds.
+    let reply = ctl.call_text(
+        "settings_patch",
+        r#"{"patch":{"assignments":{"z":"main","b":"chat"},"loud":"x"}}"#,
+    );
+    assert!(reply.contains("\"ok\":null"), "{reply}");
+    let ev = ui.event_text(Duration::from_secs(2)).expect("event");
+    assert_eq!(
+        ev.trim_end(),
+        r#"{"event":"settings-changed","data":{"assignments":{"z":"main","b":"chat"},"loud":false}}"#
+    );
 }

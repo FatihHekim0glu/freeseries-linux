@@ -6,8 +6,14 @@
 //! shallow-merge patches, and write atomically (tmp, fsync, rename; mode 0600, since the file holds the
 //! agent token) at most every 500 ms from one main-loop hook, with a final flush at exit. No thread.
 //!
-//! Wrong-typed values reset that one field (as `load()` does); an unreadable file is kept as
-//! `settings.json.corrupt` before the first write replaces it.
+//! Wrong-typed values reset that one field (as `load()` does); a file that cannot be read or is not a JSON
+//! object is kept as `settings.json.corrupt` before the first write replaces it (when it cannot be moved
+//! aside, nothing is written over it). A failing write is retried with a growing delay (500 ms up to 60 s).
+//!
+//! The one-time localStorage import: `state_get` answers `{}` until the window itself has patched
+//! (`Settings::patch_from_ui`) or a file was loaded. Daemon-side patches (`patch`: dial, ctl, agent) never
+//! count, so they cannot make the UI skip the upload. WP21/WP22/WP25: patch freely; the file may then hold
+//! just your keys until the UI's first upload, which merges over them.
 //!
 use super::jsnum::to_js_string;
 use super::ordmap::OrdMap;
@@ -889,10 +895,12 @@ impl Saved {
     /// Shallow merge of top-level keys, like `{ ...saved, ...patch }` (the `settings_patch` RPC).
     /// A value of the wrong type resets that field to its default, exactly as `from_json` would on load,
     /// so the RPC layer should validate first if it wants to reject instead.
-    pub fn apply_patch(&mut self, patch: &Json) {
-        let Json::Obj(p) = patch else { return };
-        let Some(Json::Obj(mut cur)) = Json::parse(&self.to_json()) else {
-            return;
+    /// Returns whether the serialized settings changed.
+    pub fn apply_patch(&mut self, patch: &Json) -> bool {
+        let Json::Obj(p) = patch else { return false };
+        let old = self.to_json();
+        let Some(Json::Obj(mut cur)) = Json::parse(&old) else {
+            return false;
         };
         for (k, v) in p.iter() {
             if !matches!(v, Json::Undef) {
@@ -900,6 +908,7 @@ impl Saved {
             }
         }
         *self = Saved::from_obj(cur, false);
+        self.to_json() != old
     }
 }
 
@@ -930,6 +939,9 @@ impl SavedMic {
 /// Settings are written at most this often (plan §15: 30 patches a second make 2 writes a second).
 pub const WRITE_INTERVAL: Duration = Duration::from_millis(500);
 
+/// A failing write is retried at most this rarely.
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
 /// This area runs in the daemon (`hello.owns`, plan §15). The UI keeps running it while false.
 pub const OWNED: bool = true;
 
@@ -942,7 +954,13 @@ pub struct Settings {
     /// A settings file exists (it was read, or has been written). False means a first start: the UI then
     /// uploads its Stage-1 localStorage once.
     existed: bool,
+    /// The window has uploaded (or a file was loaded): `state_get` may answer the whole of `Saved`.
+    imported: bool,
     failing: bool,
+    /// The delay before the next retry of a failing write.
+    backoff: Duration,
+    /// The file could not be read and could not be moved aside: never write over it.
+    locked: bool,
 }
 
 impl Settings {
@@ -951,18 +969,19 @@ impl Settings {
     /// (they hold the agent token) are removed: the daemon is the only writer.
     pub fn load(path: PathBuf) -> Settings {
         sweep_temps(&path);
+        let mut locked = false;
+        let mut aside = |why: String| {
+            let aside = path.with_extension("json.corrupt");
+            log::warn!("{}: {why}; kept as {}", path.display(), aside.display());
+            if let Err(e) = std::fs::rename(&path, &aside) {
+                log::error!("could not move it aside ({e}): not writing over it");
+                locked = true;
+            }
+        };
         let (saved, existed) = match std::fs::read_to_string(&path) {
             Ok(text) => {
                 if !matches!(Json::parse(&text), Some(Json::Obj(_))) {
-                    let aside = path.with_extension("json.corrupt");
-                    log::warn!(
-                        "{} is not a settings object; kept as {}",
-                        path.display(),
-                        aside.display()
-                    );
-                    if let Err(e) = std::fs::rename(&path, &aside) {
-                        log::warn!("could not move it aside: {e}");
-                    }
+                    aside("not a settings object".into());
                     (Saved::default(), false)
                 } else {
                     (Saved::from_json(&text), true)
@@ -970,7 +989,7 @@ impl Settings {
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Saved::default(), false),
             Err(e) => {
-                log::warn!("{}: {e}; starting with defaults", path.display());
+                aside(format!("unreadable ({e})"));
                 (Saved::default(), false)
             }
         };
@@ -979,7 +998,10 @@ impl Settings {
             path,
             throttle: WriteThrottle::new(WRITE_INTERVAL),
             existed,
+            imported: existed,
             failing: false,
+            backoff: WRITE_INTERVAL,
+            locked,
         }
     }
 
@@ -992,10 +1014,10 @@ impl Settings {
         !self.existed
     }
 
-    /// What `state_get` answers: `{}` while there is no file (the UI's cue to upload its localStorage),
-    /// else the whole of `Saved`.
+    /// What `state_get` answers: `{}` until the window has uploaded or a file was loaded (the UI's cue to
+    /// upload its localStorage), else the whole of `Saved`.
     pub fn state_json(&self) -> String {
-        if self.existed {
+        if self.imported {
             self.saved.to_json()
         } else {
             "{}".into()
@@ -1005,15 +1027,25 @@ impl Settings {
     /// Shallow merge of top-level keys (`{...saved, ...patch}`). Returns whether anything changed; only a
     /// change schedules a write. A patch that is not an object is an error.
     pub fn patch(&mut self, patch: &Json, now: Instant) -> Result<bool, String> {
+        self.patch_as(patch, now, false)
+    }
+
+    /// `patch` from the window. The first one, even an all-default upload, marks the import done and
+    /// makes the file exist (that is how an all-default localStorage is remembered).
+    pub fn patch_from_ui(&mut self, patch: &Json, now: Instant) -> Result<bool, String> {
+        self.patch_as(patch, now, true)
+    }
+
+    fn patch_as(&mut self, patch: &Json, now: Instant, from_ui: bool) -> Result<bool, String> {
         if !matches!(patch, Json::Obj(_)) {
             return Err("settings_patch: patch must be an object".into());
         }
-        let before = self.saved.clone();
-        self.saved.apply_patch(patch);
-        // The first patch makes the file exist even when every value equals the default: that is how
-        // the UI's one-time upload of an all-default localStorage is remembered.
-        let first = !self.existed && !matches!(patch, Json::Obj(o) if o.iter().next().is_none());
-        let changed = self.saved != before || first;
+        let nonempty = matches!(patch, Json::Obj(o) if o.iter().next().is_some());
+        let mut changed = self.saved.apply_patch(patch);
+        if from_ui && !self.imported && nonempty {
+            self.imported = true;
+            changed = true;
+        }
         if changed {
             self.existed = true;
             self.throttle.touch(now);
@@ -1041,19 +1073,27 @@ impl Settings {
     }
 
     fn write(&mut self, now: Instant) {
+        if self.locked {
+            return;
+        }
         match write_atomic(&self.path, self.saved.to_json().as_bytes()) {
             Ok(()) => {
                 if self.failing {
                     log::info!("{} written again", self.path.display());
                 }
                 self.failing = false;
+                self.backoff = WRITE_INTERVAL;
+                self.throttle = WriteThrottle::new(WRITE_INTERVAL);
             }
             Err(e) => {
-                // Keep the change and try again at the next interval; say so once, not twice a second.
+                // Keep the change and try again later, with a growing delay (a read-only config dir must
+                // not cost two wakeups a second); say so once.
                 if !self.failing {
                     log::error!("could not write {}: {e}", self.path.display());
                 }
                 self.failing = true;
+                self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
+                self.throttle = WriteThrottle::new(self.backoff);
                 self.throttle.touch(now);
             }
         }
@@ -1112,17 +1152,33 @@ pub fn on_change(f: impl Fn(&Saved) + 'static) {
 }
 
 /// Merges `patch` (main loop). Returns whether anything changed. Listeners run when it did.
+/// Daemon-side policy patches with this; it does not count as the UI's one-time import.
 pub fn patch(patch: &Json) -> Result<bool, String> {
+    merge(patch, false)
+}
+
+/// `patch` for a patch the window sent (`settings_patch` from the UI).
+pub fn patch_from_ui(patch: &Json) -> Result<bool, String> {
+    merge(patch, true)
+}
+
+fn merge(patch: &Json, from_ui: bool) -> Result<bool, String> {
     let changed = STORE.with(|s| {
-        s.borrow_mut()
+        let mut s = s.borrow_mut();
+        let s = s
             .as_mut()
-            .ok_or_else(|| "settings are not loaded yet".to_string())?
-            .patch(patch, Instant::now())
+            .ok_or_else(|| "settings are not loaded yet".to_string())?;
+        if from_ui {
+            s.patch_from_ui(patch, Instant::now())
+        } else {
+            s.patch(patch, Instant::now())
+        }
     })?;
     if changed {
-        let saved = with(Saved::clone);
         let listeners: Vec<Listener> = LISTENERS.with(|l| l.borrow().clone());
-        if let Some(saved) = saved {
+        if !listeners.is_empty()
+            && let Some(saved) = with(Saved::clone)
+        {
             for f in listeners {
                 f(&saved);
             }

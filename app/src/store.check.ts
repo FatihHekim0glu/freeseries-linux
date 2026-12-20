@@ -67,5 +67,62 @@ function daemon(state: unknown) {
   check("daemon wins: missing keys come from EMPTY", loaded.hotkeys === true && same(loaded.screen, EMPTY.screen));
 }
 
+// 4. A patch that fails (daemon restarting) is not forgotten: the next save and a reconnect resend it.
+{
+  let down = true;
+  const sent: unknown[] = [];
+  const invoke = async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === "state_get") return {};
+    if (down) throw new Error("reconnecting");
+    sent.push(args!.patch);
+    return null;
+  };
+  let reconnect = () => {};
+  const store = await daemonSettings(invoke, local(null), { onConnected: (cb) => (reconnect = cb) });
+  store.save({ ...EMPTY, balance: 0.5 });
+  await store.flush().then(() => check("failed patch: flush rejects", false), () => {});
+  down = false;
+  store.save({ ...EMPTY, balance: 0.5, loud: true });
+  await store.flush();
+  check("failed patch: resent with the next one", same(sent, [{ balance: 0.5, loud: true }]), sent);
+  // Reconnect without a new save.
+  down = true;
+  store.save({ ...EMPTY, balance: 0.5, loud: true, bypass: true });
+  await store.flush().catch(() => {});
+  down = false;
+  reconnect();
+  await new Promise((r) => setTimeout(r, 10));
+  check("reconnect: resent", same(sent[1], { bypass: true }) && sent.length === 2, sent);
+}
+
+// 5. Changes in flight are sent together afterwards, once; the daemon's own changes reach load() and onChange.
+{
+  const sent: Record<string, unknown>[] = [];
+  let release = () => {};
+  const invoke = async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === "state_get") return { ...EMPTY };
+    sent.push(args!.patch as Record<string, unknown>);
+    if (sent.length === 1) await new Promise<void>((r) => (release = r));
+    return null;
+  };
+  let push = (_: Record<string, unknown>) => {};
+  const store = await daemonSettings(invoke, local(null), { onChanged: (cb) => (push = cb) });
+  store.save({ ...EMPTY, balance: 0.1 });
+  store.save({ ...EMPTY, balance: 0.2 });
+  store.save({ ...EMPTY, balance: 0.3 });
+  await new Promise((r) => setTimeout(r, 5));
+  check("in flight: one at a time", sent.length === 1, sent);
+  release();
+  await store.flush();
+  check("in flight: the latest goes next, once", sent.length === 2 && same(sent[1], { balance: 0.3 }), sent);
+  const seen: unknown[] = [];
+  store.onChange((c) => seen.push(c));
+  push({ assignments: { a: "main" } });
+  check("daemon change: merged and announced", same(store.load().assignments, { a: "main" }) && same(seen, [{ assignments: { a: "main" } }]));
+  store.save({ ...store.load() });
+  await store.flush();
+  check("daemon change: not echoed back", sent.length === 2, sent);
+}
+
 if (failed) throw new Error(`${failed} store checks failed`);
 console.log("store checks: ok");

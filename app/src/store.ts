@@ -160,33 +160,99 @@ export function changedKeys(prev: Record<string, unknown>, next: Record<string, 
   return patch;
 }
 
+/** What the daemon pushes and reconnects; both optional (tests run without them). */
+export interface DaemonHooks {
+  /** `settings-changed`: the daemon (or ctl, or the agent) changed whole top-level values. */
+  onChanged?(cb: (changed: Record<string, unknown>) => void): void;
+  /** The daemon is reachable again (api.ts `onConnection` "connected"): unsent changes go out. */
+  onConnected?(cb: () => void): void;
+}
+
+/** A settings store the daemon backs. */
+export interface DaemonSettingsStore extends SettingsStore {
+  /**
+   * Subscribes to changes that came from the daemon (`settings-changed`), after they were merged into
+   * `load()`. The owner of the React state (App.tsx) applies them there; until it does, its next change
+   * to such a key sends its stale whole value back (the daemon's merge is shallow).
+   */
+  onChange(cb: (changed: Partial<Saved>) => void): () => void;
+  /** Resolves when everything saved so far was acknowledged, or rejects when the daemon cannot be reached. */
+  flush(): Promise<void>;
+}
+
 /**
  * Settings kept by the daemon (hello.owns has "settings"). `state_get` answers once, here; after that
  * `load()` is synchronous like localStorage's, and `save()` sends the top-level keys that changed as
  * `settings_patch` (the daemon merges, debounces and writes). A daemon with no settings file yet answers
  * `{}`: the Stage-1 localStorage, if there is any, is migrated by `local.load()` and uploaded once.
+ *
+ * Only what the daemon acknowledged counts as sent: a patch that failed (the daemon restarting) is
+ * diffed again, and resent, at the next `save()` or when the daemon is reachable again. One patch is in
+ * flight at a time; changes made meanwhile go out together after it.
  */
-export async function daemonSettings(invoke: Rpc, local: SettingsStore & { has(): boolean } = localSettingsWithHas()): Promise<SettingsStore> {
+export async function daemonSettings(invoke: Rpc, local: SettingsStore & { has(): boolean } = localSettingsWithHas(), hooks: DaemonHooks = {}): Promise<DaemonSettingsStore> {
   const state = await invoke("state_get");
-  let last: Saved;
-  if (state && typeof state === "object" && Object.keys(state).length) last = { ...EMPTY, ...state };
+  let acked: Saved; // what the daemon is known to hold
+  if (state && typeof state === "object" && Object.keys(state).length) acked = { ...EMPTY, ...state };
   else if (local.has()) {
-    last = local.load();
-    await invoke("settings_patch", { patch: last });
-  } else last = EMPTY;
+    acked = local.load();
+    await invoke("settings_patch", { patch: acked });
+  } else acked = EMPTY;
+  let current: Saved = acked;
+  let inflight: Promise<void> | null = null;
+  const listeners = new Set<(changed: Partial<Saved>) => void>();
+
+  const send = (): Promise<void> => {
+    if (inflight) return inflight;
+    const patch = changedKeys({ ...acked }, { ...current });
+    if (!Object.keys(patch).length) return Promise.resolve();
+    const run = invoke("settings_patch", { patch }).then(() => {
+      acked = { ...acked, ...patch } as Saved;
+    });
+    inflight = run.then(
+      () => {
+        inflight = null;
+        return send(); // what changed while it was in flight
+      },
+      (e) => {
+        inflight = null;
+        throw e;
+      },
+    );
+    return inflight;
+  };
+
+  hooks.onChanged?.((changed) => {
+    acked = { ...acked, ...changed } as Saved;
+    current = { ...current, ...changed } as Saved;
+    listeners.forEach((cb) => cb(changed as Partial<Saved>));
+  });
+  hooks.onConnected?.(() => void send().catch(() => {}));
   return {
-    load: () => last,
+    load: () => current,
     save(saved) {
-      const patch = changedKeys({ ...last }, { ...saved });
-      if (!Object.keys(patch).length) return;
-      last = saved;
-      invoke("settings_patch", { patch }).catch(() => {}); // a daemon that is down: the page reloads when it is back
+      current = saved;
+      send().catch(() => {}); // unacknowledged keys are diffed again next time
     },
+    onChange(cb) {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    flush: () => send(),
   };
 }
 
 function localSettingsWithHas(key = "freeseries"): SettingsStore & { has(): boolean } {
   return { ...localSettings(key), has: () => localStorage.getItem(key) !== null };
+}
+
+async function tauriHooks(): Promise<DaemonHooks> {
+  const { listen } = await import("@tauri-apps/api/event");
+  const { onConnection } = await import("./api.ts");
+  return {
+    onChanged: (cb) => void listen<Record<string, unknown>>("settings-changed", (e) => cb(e.payload)),
+    onConnected: (cb) => void onConnection((state) => state === "connected" && cb()),
+  };
 }
 
 /** The settings store for this run: the daemon's on Linux when it owns the area, else localStorage. */
@@ -195,11 +261,14 @@ export async function chooseSettings(): Promise<SettingsStore> {
   if (platform !== "linux" || !("__TAURI_INTERNALS__" in globalThis)) return localSettings();
   const { transport } = await import("./api.ts");
   const invoke = await transport();
+  let owns = false;
   try {
     const hello = await invoke("hello", { client: "ui" });
-    if (Array.isArray(hello?.owns) && hello.owns.includes("settings")) return await daemonSettings(invoke);
+    owns = Array.isArray(hello?.owns) && hello.owns.includes("settings");
   } catch {
     // no daemon: App's own hello reports it, and the page keeps running on localStorage
   }
-  return localSettings();
+  // The daemon owns settings: a failing state_get or upload is an error, not a quiet switch to localStorage
+  // (which the daemon would never see).
+  return owns ? await daemonSettings(invoke, undefined, await tauriHooks()) : localSettings();
 }

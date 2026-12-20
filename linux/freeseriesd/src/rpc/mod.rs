@@ -20,7 +20,9 @@ pub mod settings;
 pub mod setup;
 pub mod spatial;
 
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::daemon::{ExitReason, Main, cx};
@@ -35,6 +37,9 @@ pub struct Call<'a> {
     /// The `args` object (`Value::Null` when the request had none).
     pub args: &'a Value,
     pub client: ClientId,
+    /// The `args` text as the client wrote it, key order and number spelling intact (`serde_json::Value`
+    /// sorts keys). `None` when the request had no args or the `Call` was built by hand (tests).
+    pub raw_args: Option<&'a RawValue>,
     id: &'a Value,
 }
 
@@ -44,6 +49,8 @@ pub enum Handled {
     NotMine,
     /// The reply.
     Now(Result<Value, String>),
+    /// The reply, as JSON text that is sent unparsed (stored JSON keeps its key order).
+    Raw(Result<Box<RawValue>, String>),
     /// A `Responder` from `Call::later` will reply.
     Later,
 }
@@ -77,6 +84,7 @@ impl<'a> Call<'a> {
             cmd,
             args,
             client,
+            raw_args: None,
             id,
         }
     }
@@ -181,18 +189,40 @@ pub fn owns() -> Vec<&'static str> {
 
 /// One line from `client`. Returns the request id and the reply, or `None` when a `Responder` answers.
 pub fn dispatch_line(client: ClientId, line: &[u8]) -> Option<(Value, Result<Value, String>)> {
-    let msg: Value = match serde_json::from_slice(line) {
+    /// The envelope; `args` stays text until a handler asks for it (as `Value` below, or raw).
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        id: Option<Value>,
+        cmd: Option<Value>,
+        #[serde(borrow)]
+        args: Option<&'a RawValue>,
+    }
+    let env: Envelope = match serde_json::from_slice(line) {
         Ok(v) => v,
-        Err(e) => return Some((Value::Null, Err(format!("not JSON: {e}")))),
+        Err(e) => {
+            // Valid JSON that is not an object (or has a bad `args`) is "no cmd", as before.
+            return Some(match serde_json::from_slice::<Value>(line) {
+                Ok(_) => (Value::Null, Err("no cmd".into())),
+                Err(_) => (Value::Null, Err(format!("not JSON: {e}"))),
+            });
+        }
     };
-    let id = msg.get("id").cloned().unwrap_or(Value::Null);
-    let Some(cmd) = msg.get("cmd").and_then(Value::as_str) else {
+    let id = env.id.unwrap_or(Value::Null);
+    let Some(cmd) = env.cmd.as_ref().and_then(Value::as_str) else {
         return Some((id, Err("no cmd".into())));
     };
-    let args = msg.get("args").unwrap_or(&Value::Null);
-    let call = Call::new(cmd, args, client, &id);
+    let args: Value = match env.args {
+        Some(raw) => serde_json::from_str(raw.get()).unwrap_or(Value::Null),
+        None => Value::Null,
+    };
+    let mut call = Call::new(cmd, &args, client, &id);
+    call.raw_args = env.args;
     match dispatch(&call) {
         Handled::Now(r) => Some((id, r)),
+        Handled::Raw(r) => {
+            ipc::reply_raw(client, &id, r);
+            None
+        }
         Handled::Later => None,
         Handled::NotMine => Some((id, Err(format!("unknown command: {cmd}")))),
     }
