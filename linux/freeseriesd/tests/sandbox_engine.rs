@@ -1492,7 +1492,16 @@ fn s1_budget_and_silence_cpu() {
         "the S1 budget failed:\n{}",
         String::from_utf8_lossy(&out.stdout)
     );
-    assert!(playing <= 0.5, "S1 CPU {playing:.2} % is over 0.5 %");
+    // The same limit as budget-assert.sh (0.75 % since G6.9; FS_S1_CPU_MILLI overrides it, in thousandths of a percent).
+    let limit = std::env::var("FS_S1_CPU_MILLI")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(750.0)
+        / 1000.0;
+    assert!(
+        playing <= limit,
+        "S1 CPU {playing:.2} % is over {limit:.2} %"
+    );
     assert!(
         asleep <= 0.1,
         "silence with a sleeping engine {asleep:.2} % is over 0.1 %"

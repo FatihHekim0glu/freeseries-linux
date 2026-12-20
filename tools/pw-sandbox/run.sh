@@ -54,7 +54,7 @@ if [ "$INNER" = 0 ]; then
   # Whitelist environment: nothing that points at the live session survives.
   # Toolchain and CI variables (FSD_KWIN: socket of a private headless KWin; CI_REQUIRE_ALL, FS_REQUIRE_SOFA: a skip
   # fails) pass only when set: an empty CARGO_TARGET_DIR is an error for cargo.
-  tool=(); for v in CARGO_HOME RUSTUP_HOME CARGO_TARGET_DIR FSD_KWIN CI_REQUIRE_ALL FS_REQUIRE_SOFA; do if [ -n "${!v:-}" ]; then tool+=("$v=${!v}"); fi; done
+  tool=(); for v in CARGO_HOME RUSTUP_HOME CARGO_TARGET_DIR FSD_KWIN CI_REQUIRE_ALL FS_REQUIRE_SOFA FS_S1_CPU_MILLI; do if [ -n "${!v:-}" ]; then tool+=("$v=${!v}"); fi; done
   env -i HOME="$HOME" PATH="$PATH" LANG="${LANG:-C.UTF-8}" TERM="${TERM:-dumb}" ${tool[@]+"${tool[@]}"} \
       SANDBOX_PULSE="${SANDBOX_PULSE:-}" SANDBOX_NO_HEADPHONES="${SANDBOX_NO_HEADPHONES:-}" \
       SANDBOX_KEEP="$keep" SANDBOX_DIR="$dir" WIREPLUMBER_DEBUG="${WIREPLUMBER_DEBUG:-}" PIPEWIRE_DEBUG="${PIPEWIRE_DEBUG:-}" \
