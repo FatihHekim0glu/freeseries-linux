@@ -323,30 +323,65 @@ fn s1_s2_and_analyser() {
     let pid = d.pid();
     let p = pid.to_string();
 
+    // The analyser's first use faults in code and data pages that stay in RSS, so one on/off round runs BEFORE
+    // the S1 snapshot: the release below measures the steady state, not that one-off (the review of WP26
+    // saw 192 kB over the 100 kB limit without it).
+    let spectrum = |d: &mut Daemon| {
+        d.ok("set_analysing", json!({ "on": true }));
+        for _ in 0..10 {
+            d.ok(
+                "channel_spectrum",
+                json!({ "channel": "media", "afterEq": true, "bands": 32 }),
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    spectrum(&mut d);
+    d.ok("set_analysing", json!({ "on": false }));
+    std::thread::sleep(Duration::from_secs(3));
+
+    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.5 % unless FS_S1_CPU_MILLI says
+    // otherwise); the rest of the test still runs, and the failures are asserted together at the end.
+    let mut failed: Vec<&str> = Vec::new();
     cpu_by_thread(pid, 10);
-    // S1: three channels, music into Media, 10-band EQs (the plan's "agent on" is a separate row).
-    assert!(
-        assert_script(&["state", "S1", &p, "--secs", "30", "--quantum", "1024"]),
-        "the S1 budget failed (plan 13)"
-    );
-    // Analyser on (the UI is open) costs a little; off, the pages go back within 100 KB after 10 s.
-    let s1 = snap(pid);
-    d.ok("set_analysing", json!({ "on": true }));
-    for _ in 0..10 {
-        d.ok(
-            "channel_spectrum",
-            json!({ "channel": "media", "afterEq": true, "bands": 32 }),
-        );
-        std::thread::sleep(Duration::from_millis(100));
+    // S1: three channels, music into Media, 10-band EQs (the plan's "agent on" is the next row).
+    if !assert_script(&["state", "S1", &p, "--secs", "30", "--quantum", "1024"]) {
+        failed.push("the S1 budget (plan 13)");
     }
-    let rss_on = rollup(pid, "Rss");
-    println!("analyser on: Rss {} kB (transient budget: +512 kB)", rss_on);
+    // Analyser on (the UI is open) costs a little (+0.5 MB transient); off, the pages go back within 100 KB
+    // after 10 s.
+    let s1 = snap(pid);
+    spectrum(&mut d);
+    println!("analyser on: Rss {} kB", rollup(pid, "Rss"));
+    if !assert_script(&["delta", &p, s1.to_str().unwrap(), "rss_kb=512"]) {
+        failed.push("the analyser transient (+0.5 MB while on)");
+    }
     d.ok("set_analysing", json!({ "on": false }));
     std::thread::sleep(Duration::from_secs(10));
-    assert!(
-        assert_script(&["delta", &p, s1.to_str().unwrap(), "rss_kb=100"]),
-        "the analyser left more than 100 KB behind"
+    if !assert_script(&["delta", &p, s1.to_str().unwrap(), "rss_kb=100"]) {
+        failed.push("the analyser release (back within 100 KB)");
+    }
+
+    // Agent on: +1 thread, <= +0.2 MB (the MCP endpoint), then off again for S2.
+    d.ok(
+        "set_agent",
+        json!({ "enabled": true, "token": "budget-test-token-0123456789" }),
     );
+    std::thread::sleep(Duration::from_secs(3));
+    if !assert_script(&[
+        "state",
+        "S1",
+        &p,
+        "--secs",
+        "20",
+        "--quantum",
+        "1024",
+        "--agent",
+    ]) {
+        failed.push("the S1 budget with the agent on");
+    }
+    d.ok("set_agent", json!({ "enabled": false, "token": "" }));
+    std::thread::sleep(Duration::from_secs(2));
 
     // S2: a recorder on FreeSeries Mic at strength 1 (RNNoise + voice filter).
     d.ok("set_mic_strength", json!({ "strength": 1.0 }));
@@ -376,7 +411,10 @@ fn s1_s2_and_analyser() {
     unsafe { libc::kill(rec.id() as i32, libc::SIGINT) };
     let _ = rec.wait();
     drop(music);
-    assert!(s2, "the S2 budget failed (plan 13)");
+    if !s2 {
+        failed.push("the S2 budget (plan 13)");
+    }
+    assert!(failed.is_empty(), "failed: {failed:?}");
 }
 
 // ---- UI open and close -------------------------------------------------------------------------------

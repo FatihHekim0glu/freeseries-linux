@@ -24,7 +24,8 @@
 #                    PLUS any process whose environment carries that pid's non-live XDG_RUNTIME_DIR: a leaked WebKit helper
 #                    is reparented to the subreaper (systemd --user) when the UI exits, so ancestry alone misses it (verified).
 #   budget-assert.sh rt-clean <pid> [--secs 10]  data-loop.0 made no unexpected wakeups: prints its rate, fails > 110 % of 48000/quantum
-#       S1 CPU limit: 0.75 % (re-baselined, see the comment in the S1 case), FS_S1_CPU_MILLI=500 for the literal section 13.
+#       S1 CPU limit: the literal 0.5 % of section 13; FS_S1_CPU_MILLI=<thousandths of a percent> (e.g. 750) is an explicit,
+#       per-run opt-in to a re-baselined limit (the decision is the integrator's: PLAN-CORRECTIONS C5 gives no number).
 # Units: 1 MB = 1024 kB, as in tools/budget.sh. Exit: 0 pass, 1 budget exceeded, 2 usage / measurement error, 3 soft limit exceeded.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -46,11 +47,11 @@ case $cmd in
     [ -d /proc/$pid ] || { echo "no such pid $pid" >&2; exit 2; }
     case $st in # cpu limit in thousandths of a percent of one core ("" = not in section 13)
       S0) rss=12288; pss=5120; pd=3072; thr=4; cpu=100 ;;
-      # S1 CPU: section 13 says 0.5 %, but the verified pre-work (PLAN-CORRECTIONS C5) measured the graph-scheduling floor alone at
-      # 0.22-0.44 % and said to re-baseline. WP26 measured 0.51-0.69 % in the sandbox (no real-time scheduling, a busy machine;
-      # the WP09 test measures 0.54 % there too, all of it in data-loop.0). The default is therefore 0.75 %; FS_S1_CPU_MILLI
-      # (thousandths of a percent) restores the literal 0.5 % (500).
-      S1) rss=14336; pss=6144; pd=4096; thr=4; cpu=${FS_S1_CPU_MILLI:-750}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
+      # S1 CPU: section 13 says 0.5 %. The verified pre-work (PLAN-CORRECTIONS C5) measured the graph-scheduling floor
+      # alone at 0.22-0.44 % and said to re-baseline, without a number; WP26 measured 0.50-0.69 % in the sandbox (no
+      # real-time scheduling, a busy machine, all in data-loop.0). The default stays at the literal 0.5 % until the
+      # integrator or user decides; FS_S1_CPU_MILLI=750 opts in for one run.
+      S1) rss=14336; pss=6144; pd=4096; thr=4; cpu=${FS_S1_CPU_MILLI:-500}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
       S2) rss=15872; pss=""; pd=5120; thr=4; cpu="" ;;
       *) echo "unknown state $st (S0 S1 S2)" >&2; exit 2 ;;
     esac
