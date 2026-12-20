@@ -836,3 +836,14 @@ Later packages must know: WP25 calls `mcp::set_handler(policy_agent)` once at st
 **BLOCKED / notes:** root `clippy` without `--no-deps` fails on `engine.rs` collapsible_if (not WP12).
 
 **Later packages must know:** WP18 should show `mic_snapshot.notice` beside the noise-reduction control when non-null.
+
+## WP17 merge (2026-12-20)
+
+**Gate: green** on merge 94d3783 (plus this note). Landed: the Linux thin Tauri client (`app/src-tauri/src/linux_client.rs`): `rpc` command, reader thread, hello/already-open, reconnect with 0.2 s..30 s backoff, strict `--selftest` (list_outputs must reply ok), close = hide, activation token before show, `minimized` in hello; Windows-only deps and `lib.rs` gated; `capabilities/linux.json`; two sandbox tests.
+
+- Checks: root crate `cargo test --lib --bins --tests` 46 pass; freeseriesd build/test/clippy ok (73 + integration pass); app/src-tauri release build with `--features custom-protocol`, clippy release all-targets clean; Windows guard (`git diff master -- examples app/src-tauri/tauri.conf.json .github/workflows/build.yml`) empty; root `--lib` Windows check ok; `app/src-tauri` Windows `cargo check --all-targets` ok with clang/llvm-rc and the `build/build` symlink. `tools/pw-sandbox/run.sh app/src-tauri/tests/selftest-sandbox.sh`: 6 PASS; `gui-sandbox.sh`: 13 PASS, 0 FAIL.
+- Out-of-ownership files approved by the integrator: `app/src-tauri/Cargo.lock` (+3 edges, no new crates), `capabilities/linux.json`, the two test scripts.
+- Pre-existing, not WP17: `cargo test`/`clippy --all-targets` on the root crate on Linux fails to compile `examples/headset_probe.rs` (Windows-only deps); use `--lib --bins --tests`.
+- Measurements (reviewer, headless kwin, stub daemon): client 161.9 MB RSS / 62.0 USS, WebKitNetworkProcess 65.8 / 26.8, WebKitWebProcess 197.1 / 101.0; total 424.8 / 189.8 against the 450 / 200 budget. USS is within 5% of the limit before the spectrum draws; WP26 must re-measure. Not re-measured by the integrator; daemon unchanged so tools/budget.sh was not rerun.
+- BLOCKED: Windows CI dispatch (needs push); live focus check for the activation token (plan section 21 item 8); optional Stage-1 exit after a long daemon absence not done.
+- Later packages must know: GUI tests need `cargo build --release --features custom-protocol` (otherwise the window shows the dev-URL error page) and run under `tools/pw-sandbox/run.sh`. WP06/WP14: do not send `raise` for a refused hello with `minimized: true`, and avoid racing the old UI after an exit-75 restart. WP18/WP26: the first-launch `--page` only goes to the daemon in hello; the webview needs a command or initial event to learn it. Add the memory numbers to docs/linux-measurements.md (WP00 owns it).
