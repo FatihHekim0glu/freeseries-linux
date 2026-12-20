@@ -386,6 +386,9 @@ fn quit_flushes_the_exit_hooks_writes() {
 fn many_clients_neither_spin_nor_flood() {
     let mut d = start();
     let pid = d.0.id();
+    // start()'s probe client has left; let the daemon reap it now, because a reap re-arms the log-once
+    // flag and would let a second "accept failed" line appear in the middle of the burst below.
+    std::thread::sleep(Duration::from_millis(300));
     let log = sandbox().join("freeseriesd.log");
     let lines = |what: &str| std::fs::read_to_string(&log).unwrap().lines().filter(|l| l.contains(what)).count();
 
