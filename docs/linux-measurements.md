@@ -59,3 +59,19 @@ Caveats: nodes are not linked or running (no graph traffic); no pulse clients ar
 Restarts on the same server cost more than the first start (re-measured in review, 4 nodes, `SANDBOX_PULSE=1`): the first start was pipewire +956 kB RSS / +956 kB Private_Dirty; restarts 2 to 4 were +1.43 to +1.48 MB RSS and Private_Dirty. wireplumber grew +196, +268, +304, +380 kB across the 4 starts (about 60 kB more per restart); pipewire-pulse stayed at 0. Use pipewire about +1.45 MB and wireplumber +0.2 to +0.4 MB as the steady-state baseline, not the cold figures above.
 
 Within budget. The delta includes the daemon's own client object. Links, the engine filter and the voice filter are measured by WP09/WP12/WP30 (pre-work pw-filter C6: later starts cost more than the first).
+
+## WP27 Level 2 spatial: the filter-chain helper (sandbox, 14-channel 1024-tap HeSuVi-layout WAV, 48 kHz, quantum 1024)
+
+`tools/pw-sandbox/run.sh cargo test --release -p freeseriesd --test sandbox_spatial -- --ignored --exact --nocapture an_idle_chain_costs_nothing_and_playing_starts_cleanly`. One helper (`pipewire -c spatial-main.conf`) per channel that has the switch on; 8 convolver pairs (16 convolvers).
+
+| State | Rss | Pss | Private_Dirty | Voluntary context switches / 10 s | CPU ticks / 10 s |
+|---|---|---|---|---|---|
+| idle (switch on, nothing plays into the 7.1 sink) | 8.9 MB | 4.1 MB | 2.3 MB | 0 | 0 |
+| playing (an 8-channel stream into the 7.1 sink) | 15.7 MB | 9.3 MB | 5.5 MB | 469 | 12 (about 1.2 % of a core) |
+| idle again after the stream ended | | | | 1 | 0 |
+
+- Idle is free because the chain's stereo output is linked into the channel only while a stream is linked into the 7.1 sink (the daemon follows the registry's links). With the link held permanently, the same idle chain cost 469 wakeups and 8 ticks per 10 s (the channel sink drives the graph every quantum), 8 times the section 13 silence budget of 0.1 %.
+- Start-up is clean: a 3 s tone played into the 7.1 sink arrives at the channel monitor as 143 996 of 144 000 frames (the link is made as the stream arrives).
+- Daemon memory (`memory_returns_when_the_switch_goes_off`, audio flowing through the chain in the on phase, 4 on/off cycles): Private_Dirty S1 2232 kB, after the cycles 2260, 2276, 2276, 2280 kB (within 100 kB of S1). The helper's memory is its own process and is returned in full when the switch goes off.
+- Why a helper process: PipeWire 1.6.12's filter-graph plugins keep memory after a module unload. A `pw-cli` load/unload of the same module in the sandbox kept about 770 kB after the first cycle and then grew about 20 kB per cycle; the `sofa` plugin about 3.3 MB per cycle on the daemon's heap. The earlier "+230 kB per cycle" figure for the builtin convolver was not reproduced; the helper decision stands on the figures above.
+- `spatial=true` (Level 1 detection, `get_state`'s `freeseries_device.spatial_sound`) shows for a channel only while a stream plays into its 7.1 sink, because the detection needs the chain's output linked into the channel. `get_state` has a single `freeseries_device` (Main), so Media and Chat surround is not visible there.

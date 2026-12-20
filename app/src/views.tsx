@@ -757,6 +757,67 @@ function CorrectionPicker(p: { autoEq: AutoEqApi; current: NamedPreset | null; o
   );
 }
 
+type SpatialState = { available: boolean; hrir: string | null; kind: string | null; channels: Record<string, boolean>; error: string | null };
+const SPATIAL_CHANNELS: Record<string, string> = { main: "FreeSeries", media: "FreeSeries Media", chat: "FreeSeries Chat" };
+
+/** Linux only (plan 6.7, Level 2): a per-channel "Virtual surround" switch. The daemon runs a binaural filter-chain in front of the channel while it is on; the HRIR file is the user's. */
+function VirtualSurround() {
+  const [st, setSt] = useState<SpatialState | null>(null);
+  const [path, setPath] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const call = async (cmd: string, args?: Record<string, unknown>) => {
+    const { transport } = await import("./api");
+    return (await transport())(cmd, args);
+  };
+  const refresh = () => call("spatial_state").then((v) => setSt(v as SpatialState), () => setSt(null));
+  useEffect(() => {
+    void refresh();
+    // The daemon says `devices` when a chain stopped by itself (a helper that died, an HRIR that would not load).
+    let off: (() => void) | undefined;
+    let gone = false;
+    import("@tauri-apps/api/event")
+      .then(({ listen }) => listen("devices", () => void refresh()))
+      .then((un) => (gone ? un() : (off = un)), () => {});
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
+  const act = (cmd: string, args: Record<string, unknown>) =>
+    call(cmd, args).then(
+      () => setError(null),
+      (e) => setError(String(e)),
+    ).then(refresh);
+  const channels = st ? Object.keys(st.channels) : [];
+  if (!st?.available || channels.length === 0) return null;
+  return (
+    <>
+      <ul className="group group-below">
+        {channels.map((id) => (
+          <li key={id}>
+            <label className="row">
+              <span className="row-title">Virtual surround on {SPATIAL_CHANNELS[id] ?? id}</span>
+              <input type="checkbox" role="switch" className="switch" checked={st.channels[id]} disabled={!st.hrir} onChange={(e) => void act("spatial_set", { channel: id, on: e.target.checked })} />
+            </label>
+          </li>
+        ))}
+        <li className="row">
+          <input className="text" placeholder="Full path of an HRIR file (.wav in the HeSuVi layout, or .sofa)" value={path} onChange={(e) => setPath(e.target.value)} aria-label="HRIR file" />
+          <button className="button" disabled={!path.trim()} onClick={() => void act("spatial_hrir", { path: path.trim() }).then(() => setPath(""))}>
+            {st.hrir ? "Change" : "Use"}
+          </button>
+        </li>
+      </ul>
+      <p className="hint hint-below">
+        {st.hrir
+          ? `Using ${st.hrir}. FreeSeries does not move apps for you: in your system sound settings, send an app's sound to the channel's "Virtual Surround" device (7.1). An app that FreeSeries itself routes to a channel is put back on the channel. The EQ comes after the surround.`
+          : "Virtual surround needs an HRIR file, which FreeSeries does not ship. Pick your own."}
+      </p>
+      {(error ?? st.error) && <p className="notice">{error ?? st.error}</p>}
+    </>
+  );
+}
+
 export function Devices(p: {
   devices: Device[];
   detected: Device | undefined;
@@ -946,6 +1007,7 @@ export function Devices(p: {
           )}
         </p>
       )}
+      {platform === "linux" && <VirtualSurround />}
       {p.outputs.length > 1 && (
         <ul className="group group-below">
           <li>
