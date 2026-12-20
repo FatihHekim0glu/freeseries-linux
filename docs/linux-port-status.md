@@ -1105,3 +1105,19 @@ Fix round list (G3)
 - [x] G3.R4 hotkeys both stages
 - [x] G3.R5 access hint
 - [~] G3.R6 guards only; behavioural proxy-log test open (G6)
+
+## G4 (2026-12-20): merged, gate on linux-port
+
+Merge of wp/G4 (Stage 2 flip of the eight policy areas, close = exit in gui-sandbox, and the fix round): the Stage 1 tests of sandbox_mcp (3), portal (5) and dbus_desktop (4) converted to Stage 2 (daemon answers itself, binds at start, no hidden launch, tray click opens the window visible); stale FORCE_ENV/OWNS_ALL comments now say "inert test hook"; `rpc/input.rs` `action` checks its id before the hook (an unknown id no longer reaches a window as a bogus `hotkey` event). Deviation: G4 also edited `sandbox_engine.rs` (G9's, merged) and `sandbox_handback.rs` (unowned); reviewed as sound.
+
+Gate (gate-target): root lib, freeseriesd tests, clippy -D warnings (freeseriesd, --no-deps), Windows guard and unchanged-files diff all ok. Sandbox/dbus, dist, one per sandbox: sandbox_mcp 4/4, portal 8/10 (the two private-kwin idle tests need FSD_KWIN, as on base), dbus_stage2 1/1, dbus_desktop all but `the_menu_answers_what_plasma_asks` (pre-existing G6.3 thread-set bug), sandbox_daemon 5/5, sandbox_handback 9/9, `s0_budget` and `ui_open_close_cycles` ok; gui-sandbox.sh 14 PASS 0 FAIL; ui-budget.sh rc 0 (Private_Dirty +60 kB over 20 cycles, xruns 0, 0 of 4288 blocks low). Memory (dist): S0 RSS 8320, PSS 4088, Private_Dirty 908 kB (<= 940), threads 3; S1 RSS 9908, PSS 5097, Private_Dirty 1700 (<= 1900), Pss_Shmem 233, threads 4; S2 RSS 10548, Private_Dirty 1916 (<= 2200). Only failing row: the known S1 CPU 0.60-0.63 % > 0.5 %.
+
+Left for G6/G10: remove the now-inert FREESERIES_*_FORCE / OWNS_ALL env from tests and tools, ui-budget.sh still drives `set_plan`; a tray click while a surviving UI unit has not yet reconnected can start a second window (ListUnits guard runs only at start); the_menu_answers_what_plasma_asks; kwin idle tests.
+
+Fix round (G4)
+- [x] G4.1 sandbox_mcp conversions
+- [x] G4.2 portal conversions
+- [x] G4.3 dbus_desktop conversions (menu test stays G6.3)
+- [x] G4.4 out-of-list edits acknowledged
+- [x] G4.5 stale comments, gui-sandbox header
+- [x] G4.6 report corrections
