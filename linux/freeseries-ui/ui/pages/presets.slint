@@ -30,6 +30,7 @@ export global PresetsState {
     in-out property <int> open-request: 0;        // +1 opens the popover (when the picker is shown already)
     in-out property <bool> open-pending: false;   // open as soon as the picker exists (after a navigation)
     in property <length> max-h: 600px;            // window height - 80 (PK-02)
+    in-out property <bool> popup-open: false;     // for the trigger's expanded state
     in-out property <int> close-request: 0;       // +1 closes it (Rust: after an import or a compare start)
 
     callback opened();                            // the popover was opened: refresh the device rule and the text
@@ -37,6 +38,7 @@ export global PresetsState {
     callback save(string);
     callback remove(string);
     callback import-file();
+    callback import-path(string);
     callback export-file();
     callback start-compare();
     callback set-rule(bool);
@@ -100,13 +102,16 @@ export component PresetPicker inherits Rectangle {
     visible: !Shell.comparing;
     init => { if (PresetsState.open-pending) { PresetsState.open-pending = false; root.open(); } }
     changed req => { PresetsState.open-pending = false; if (!Shell.comparing) { root.open(); } }
-    changed creq => { pop.close(); }
+    changed creq => { root.shut(); }
+    function shut() { PresetsState.popup-open = false; pop.close(); }
     function open() {
         PresetsState.error = "";
         PresetsState.opened();
+        PresetsState.popup-open = true;
         pop.show();
     }
 
+    trigger-focus := FocusScope { width: 0px; height: 0px; }
     trigger := Rectangle {
         y: (parent.height - self.height) / 2;
         height: Theme.control-h;
@@ -116,6 +121,8 @@ export component PresetPicker inherits Rectangle {
         background: ta.has-hover ? Theme.raise-hover : Theme.raise;
         accessible-role: button;
         accessible-label: "Preset " + PresetsState.current-name;
+        accessible-expandable: true;
+        accessible-expanded: PresetsState.popup-open;
         lay := HorizontalLayout {
             padding-left: 12px;
             padding-right: 10px;
@@ -145,6 +152,14 @@ export component PresetPicker inherits Rectangle {
             border-radius: Theme.r-panel;
             border-width: 1px;
             border-color: Theme.line-2;
+            esc := FocusScope {
+              init => { self.focus(); }
+              width: parent.width;
+              height: parent.height;
+              key-pressed(e) => {
+                if (e.text == Key.Escape) { root.shut(); trigger-focus.focus(); return accept; }
+                reject
+              }
             fl := Flickable {
                 x: 0px;
                 width: parent.width;
@@ -160,7 +175,7 @@ export component PresetPicker inherits Rectangle {
                     Head { text: "Built in"; }
                     PresetList {
                         names: PresetsState.builtin-names; details: PresetsState.builtin-details; current: PresetsState.builtin-current;
-                        pick(n) => { PresetsState.load(n, false); pop.close(); }
+                        pick(n) => { PresetsState.load(n, false); root.shut(); }
                     }
                     Head { text: "Yours"; }
                     if PresetsState.yours-names.length == 0: Text {
@@ -172,7 +187,7 @@ export component PresetPicker inherits Rectangle {
                     if PresetsState.yours-names.length > 0: PresetList {
                         names: PresetsState.yours-names; details: PresetsState.yours-details; current: PresetsState.yours-current;
                         removable: true;
-                        pick(n) => { PresetsState.load(n, true); pop.close(); }
+                        pick(n) => { PresetsState.load(n, true); root.shut(); }
                         remove(n) => { PresetsState.remove(n); }
                     }
                     HorizontalLayout {
@@ -205,6 +220,18 @@ export component PresetPicker inherits Rectangle {
                             }
                         }
                         FsButton { text: "Export file"; clicked => { PresetsState.export-file(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        ipath := FsText {
+                            placeholder: "Full path of a preset file";
+                            accepted(t) => { PresetsState.import-path(t); ipath.text = ""; }
+                        }
+                        FsButton {
+                            text: "Use";
+                            enabled: ipath.text != "";
+                            clicked => { PresetsState.import-path(ipath.text); ipath.text = ""; }
+                        }
                     }
                     if PresetsState.error != "": Notice { text: PresetsState.error; }
 
@@ -278,9 +305,10 @@ export component PresetPicker inherits Rectangle {
                     }
                     HorizontalLayout {
                         alignment: start;
-                        FsLink { text: "Open Devices"; clicked => { pop.close(); PresetsState.open-devices(); } }
+                        FsLink { text: "Open Devices"; clicked => { root.shut(); PresetsState.open-devices(); } }
                     }
                 }
+            }
             }
             // Scroll thumb (the popover is taller than the window on small windows)
             if inner.preferred-height + 28px > fl.height: Rectangle {

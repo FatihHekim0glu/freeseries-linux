@@ -8,3 +8,4 @@ target-review/
 /packaging/arch/src
 /packaging/arch/pkg
 packaging/arch/*.pkg.tar.*
+/target-uitest

@@ -280,6 +280,7 @@ fn populated_pages_show_and_answer() {
     u.shot("pop-bands");
 }
 
+
 // ---- the Equalizer page (P1) ----
 
 const GRAPH: &str = "groupbox:Frequency response. Double-click to add a band.";
@@ -542,4 +543,305 @@ fn eq_analyser_runs_only_while_the_graph_is_shown() {
     assert_eq!(u.wait_exit(5000), Some(0));
     pause(500);
     assert!(!on(), "the daemon kept the analyser on after the window closed");
+}
+
+/// A fake playback client in the sandbox PipeWire (a `pw-cat` of silence) with its own application name.
+struct Player(std::process::Child);
+impl Player {
+    fn start(app: &str) -> Player {
+        Player::with(app, "/dev/zero")
+    }
+    fn with(app: &str, src: &str) -> Player {
+        use std::process::{Command, Stdio};
+        Player(
+            Command::new("pw-cat")
+                .args(["--playback", "--raw", "--format", "s16", "--rate", "48000", "--channels", "2", "--latency", "1024", "-P"])
+                .arg(format!("{{ application.name=\"{app}\" application.process.binary=\"{app}\" node.name=\"fake-{app}\" }}"))
+                .arg("-")
+                .stdin(std::fs::File::open(src).unwrap())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("pw-cat"),
+        )
+    }
+}
+impl Drop for Player {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn app_device(name: &str) -> Option<serde_json::Value> {
+    ctl("audio_apps", json!({})).as_array()?.iter().find(|a| a["name"] == name).map(|a| a["device"].clone())
+}
+
+#[test]
+fn mixer_drag_an_app_between_channels_pins_and_restores() {
+    let _g = serial();
+    let mut u = Ui::start("mixer-drag", None);
+    start_audio(&mut u);
+    if setting("channels").as_object().is_none_or(|c| !c.contains_key("media")) || ctl("list_outputs", json!({})).to_string().matches("FreeSeries Media").count() == 0 {
+        let _ = ctl_try("add_channel_device", json!({}));
+    }
+    let alpha = Player::start("alpha");
+    let _beta = Player::start("beta");
+    let t = std::time::Instant::now();
+    while (app_device("alpha").is_none() || app_device("beta").is_none()) && t.elapsed() < Duration::from_secs(10) {
+        pause(200);
+    }
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.wait_for("has:alpha, in");
+    u.wait_for("has:beta, in");
+    u.shot("mixer-before");
+    println!("{:?}", u.labels());
+    // drag alpha onto the Media strip
+    let a = u.get("has:alpha, in").unwrap();
+    let m = u.get("groupbox:Media channel").or_else(|| u.get("has:Media channel")).expect("media strip");
+    let (ax, ay) = (a["x"].as_f64().unwrap() as f32 + a["w"].as_f64().unwrap() as f32 / 2.0, a["y"].as_f64().unwrap() as f32 + a["h"].as_f64().unwrap() as f32 / 2.0);
+    let (mx, my) = (m["x"].as_f64().unwrap() as f32 + m["w"].as_f64().unwrap() as f32 / 2.0, m["y"].as_f64().unwrap() as f32 + m["h"].as_f64().unwrap() as f32 / 2.0);
+    u.drag_xy((ax, ay), (mx, my));
+    wait_setting("assignments", 5000, |v| v["alpha"] == json!("media"));
+    u.wait("alpha to be pinned in the daemon", 8000, |_| app_device("alpha").is_some_and(|d| d.as_str().is_some_and(|s| s.contains("media") || s.contains("Media"))));
+    u.shot("mixer-after-drag");
+    assert!(app_device("beta").is_some_and(|d| d.is_null()), "beta untouched");
+    // the app leaves and a new stream of it starts: the daemon pins it again with no help from the window
+    drop(alpha);
+    pause(800);
+    let _alpha2 = Player::start("alpha");
+    let t = std::time::Instant::now();
+    while !app_device("alpha").is_some_and(|d| d.as_str().is_some()) && t.elapsed() < Duration::from_secs(8) {
+        pause(200);
+    }
+    assert!(app_device("alpha").is_some_and(|d| d.as_str().is_some()), "restored pin: {:?}", app_device("alpha"));
+    // keyboard: back to main with the arrow
+    u.wait_for("has:alpha, in");
+    u.click("has:alpha, in");
+    u.key("Left");
+    wait_setting("assignments", 5000, |v| v.get("alpha").is_none());
+}
+
+/// Test notes go to a file in the run directory (stdout of a passing test is captured).
+fn note(s: &str) {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(work_dir().join("notes.txt")).unwrap();
+    writeln!(f, "{s}").unwrap();
+}
+
+/// (context switches, cpu ticks) of every thread of the window process.
+fn proc_cost(pid: u32) -> (u64, u64) {
+    let (mut cs, mut cpu) = (0, 0);
+    for t in std::fs::read_dir(format!("/proc/{pid}/task")).unwrap().flatten() {
+        let st = std::fs::read_to_string(t.path().join("status")).unwrap_or_default();
+        for l in st.lines() {
+            if let Some(v) = l.strip_prefix("voluntary_ctxt_switches:").or_else(|| l.strip_prefix("nonvoluntary_ctxt_switches:")) {
+                cs += v.trim().parse::<u64>().unwrap_or(0);
+            }
+        }
+        let stat = std::fs::read_to_string(t.path().join("stat")).unwrap_or_default();
+        let f: Vec<&str> = stat.rsplit_once(')').map(|x| x.1).unwrap_or("").split_whitespace().collect();
+        cpu += f.get(11).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + f.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    }
+    (cs, cpu)
+}
+
+#[test]
+fn mixer_meters_cost_nothing_when_silent_or_hidden() {
+    let _g = serial();
+    let mut u = Ui::start("mixer-cost", None);
+    start_audio(&mut u);
+    let pid = u.pid();
+    let measure = |label: &str| -> (u64, u64) {
+        pause(1500);
+        let a = proc_cost(pid);
+        pause(6000);
+        let b = proc_cost(pid);
+        let d = (b.0 - a.0, b.1 - a.1);
+        note(&format!("COST {label}: {} context switches, {} cpu ticks in 6 s", d.0, d.1));
+        d
+    };
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    // no app has a stream: the meter timer ends after about a second
+    let none = measure("mixer, no streams");
+    assert!(none.0 <= 6, "no wakeups without streams: {none:?}");
+    // a silent stream: the slow poll (500 ms)
+    let silent = Player::start("quiet");
+    pause(1500);
+    let quiet = measure("mixer, one silent stream (500 ms poll)");
+    // loud: 50 ms poll, the meters move
+    drop(silent);
+    let _loud = Player::with("loud", "/dev/urandom");
+    pause(500);
+    let main_dev = ctl("list_outputs", json!({})).as_array().unwrap().iter().find(|d| d["name"].as_str().is_some_and(|n| n.starts_with("FreeSeries") && !n.contains("Media") && !n.contains("Chat"))).map(|d| d["id"].clone());
+    note(&format!("MAIN {main_dev:?}"));
+    let pid = ctl("audio_apps", json!({})).as_array().unwrap().iter().find(|a| a["name"] == "loud").unwrap()["pid"].clone();
+    note(&format!("ASSIGN {:?}", ctl_try("assign_app", json!({"pid": pid, "device": main_dev}))));
+    pause(1500);
+    let loud = measure("mixer, one loud stream (50 ms poll)");
+    note(&format!("LEVELS {}", ctl("levels", json!({}))));
+    println!("labels {:?}", u.labels().into_iter().filter(|l| l.contains("dB") || l.contains("level")).collect::<Vec<_>>());
+    u.shot("mixer-loud");
+    // hidden: another page, streams still playing
+    u.click("button:Settings");
+    u.wait_page("settings");
+    let hidden = measure("settings page, loud stream running");
+    assert!(hidden.0 <= 6, "a hidden mixer costs nothing: {hidden:?}");
+    assert!(loud.0 > quiet.0, "loud polls faster than silent");
+}
+
+#[test]
+fn mixer_mute_volume_and_the_output_correction_link() {
+    let _g = serial();
+    let mut u = Ui::start("mixer-mute", None);
+    start_audio(&mut u);
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.wait_for("button:has:Mute");
+    let muted = |v: &serde_json::Value| v["main"]["muted"] == json!(true);
+    u.click("button:has:Mute");
+    wait_setting("channels", 5000, muted);
+    u.click("button:has:Mute");
+    wait_setting("channels", 5000, |v| v["main"]["muted"] == json!(false));
+    // a drag on the fader lowers the volume in the daemon
+    let f = u.get("slider:has:volume").expect("fader");
+    let (x, y, h) = (f["x"].as_f64().unwrap() as f32, f["y"].as_f64().unwrap() as f32, f["h"].as_f64().unwrap() as f32);
+    let w = f["w"].as_f64().unwrap() as f32;
+    u.drag_xy((x + w / 2.0, y + h * 0.1), (x + w / 2.0, y + h * 0.6));
+    wait_setting("channels", 5000, |v| v["main"]["volume"].as_f64().is_some_and(|v| v < 0.9));
+    // the output strip's correction thumb opens Devices
+    u.click("button:Headphone correction");
+    u.wait_page("devices");
+}
+
+#[test]
+fn mixer_preset_button_opens_the_picker_on_the_channel_page() {
+    let _g = serial();
+    let mut u = Ui::start("mixer-picker", None);
+    start_audio(&mut u);
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.wait_for("button:has:Preset for");
+    u.click("button:has:Preset for");
+    u.wait_page("channel");
+    // the popover lists the built-in presets
+    u.wait_for("button:has:Flat");
+}
+
+/// Elements of a PopupWindow report positions relative to the popup, and the popup is placed once, when it opens:
+/// at the trigger's x then, 6 px under it. `open_popover` clicks the trigger and returns that origin.
+fn open_popover(u: &mut Ui) -> (f32, f32) {
+    let t = u.get("button:has:Preset ").expect("trigger");
+    let f = |k: &str| t[k].as_f64().unwrap() as f32;
+    let o = (f("x"), f("y") + f("h") + 6.0);
+    u.click_xy(f("x") + f("w") / 2.0, f("y") + f("h") / 2.0);
+    o
+}
+
+fn pclick(u: &mut Ui, o: (f32, f32), sel: &str) {
+    let e = u.get(sel).unwrap_or_else(|| panic!("no popup element {sel}"));
+    let f = |k: &str| e[k].as_f64().unwrap() as f32;
+    u.click_xy(o.0 + f("x") + f("w") / 2.0, o.1 + f("y") + f("h") / 2.0);
+}
+
+fn open_channel_page(u: &mut Ui) {
+    u.wait_for("button:Mixer");
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.click("button:has:Everything");
+    u.wait_page("channel");
+}
+
+fn preset_name() -> String {
+    ctl("ui_shell", json!({}))["channels"][0]["presetName"].as_str().unwrap_or("").to_string()
+}
+
+#[test]
+fn presets_pick_save_import_and_delete() {
+    let _g = serial();
+    let mut u = Ui::start("presets", None);
+    open_channel_page(&mut u);
+    u.wait_for("button:has:Preset ");
+    let o = open_popover(&mut u);
+    u.wait_for("has:Bass boost");
+    u.shot("popover");
+    // built-ins come from the daemon, in its order
+    for n in ["Flat", "Footsteps", "Bass boost", "Voice clarity"] {
+        assert!(u.exists(&format!("listitem:{n}")), "built-in {n} missing");
+    }
+    // pick: the daemon's settings follow, the popover closes
+    pclick(&mut u, o, "listitem:Bass boost");
+    wait_setting("channels", 5000, |v| v["main"]["presetName"] == "Bass boost");
+    u.wait_gone("listitem:Footsteps");
+    // save under a name; the channel takes the name, the library has it
+    let o = open_popover(&mut u);
+    u.wait_for("textinput:");
+    pclick(&mut u, o, "textinput:");
+    u.type_text("P2 mine");
+    u.key("Enter");
+    wait_setting("library", 5000, |v| v.as_array().is_some_and(|a| a.iter().any(|p| p["name"] == "P2 mine")));
+    wait_setting("channels", 5000, |v| v["main"]["presetName"] == "P2 mine");
+    // a built-in name is refused with a visible notice and no library entry
+    u.wait_for("text:P2 mine");
+    pclick(&mut u, o, "textinput:");
+    u.type_text("Flat");
+    u.key("Enter");
+    u.wait_for("has:built-in names are taken");
+    // no portal here: a typed full path imports a preset file (PK-08); the channel takes the file's name
+    let dir = std::env::temp_dir().join(format!("p2-preset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("P2 imported.txt");
+    std::fs::write(&file, "Preamp: -3 dB\nFilter 1: ON PK Fc 100 Hz Gain 3 dB Q 1.0\n").unwrap();
+    pclick(&mut u, o, "textinput:#1");
+    u.type_text(&file.to_string_lossy());
+    u.key("Enter");
+    wait_setting("channels", 5000, |v| v["main"]["presetName"] == "P2 imported");
+    std::fs::remove_dir_all(&dir).ok();
+    let o = open_popover(&mut u);
+    u.wait_for("button:Delete P2 mine");
+    // delete from "Yours"
+    u.shot("before-delete");
+    pclick(&mut u, o, "button:Delete P2 mine");
+    wait_setting("library", 5000, |v| v.as_array().is_none_or(|a| a.iter().all(|p| p["name"] != "P2 mine")));
+    // Escape closes the popover
+    u.key("Escape");
+    u.wait_gone("listitem:Footsteps");
+    ctl("preset_use", json!({"channel": "main", "name": "Flat"}));
+}
+
+#[test]
+fn presets_device_rule_and_blind_compare_start() {
+    let _g = serial();
+    let mut u = Ui::start("presets2", None);
+    start_audio(&mut u);
+    open_channel_page(&mut u);
+    ctl("preset_use", json!({"channel": "main", "name": "Footsteps"}));
+    u.wait_for("button:has:Preset Footsteps");
+    let o = open_popover(&mut u);
+    // the per-device rule: a switch "Load Footsteps whenever <device> plays"
+    u.wait_for("switch:has:Load Footsteps whenever");
+    let sw = "switch:has:Load Footsteps whenever";
+    assert!(!u.checked(sw));
+    u.shot("rule-before");
+    pclick(&mut u, o, sw);
+    pause(500);
+    let rule_on = |v: &serde_json::Value| v.as_array().is_some_and(|a| a.iter().any(|o| o["presets"]["main"] == "Footsteps"));
+    wait_setting("outputs", 5000, rule_on);
+    u.wait("the switch to be on", 3000, |u| u.checked(sw));
+    u.shot("rule-on");
+    pclick(&mut u, o, sw);
+    wait_setting("outputs", 5000, |v| !rule_on(v));
+    u.wait("the switch to be off", 3000, |u| !u.checked(sw));
+    // (the "(edited)" rule that disables the switch is covered by the daemon unit test in ui_presets.rs)
+    // blind compare from the picker: Start sends both names, the daemon begins a test, the window shows it
+    pclick(&mut u, o, "button:Start");
+    u.wait_for("button:Reveal");
+    let c = ctl("compare_state", json!({}));
+    println!("{c}");
+    assert!(c.to_string().contains("Footsteps"), "no comparison in the daemon: {c}");
+    u.shot("compare");
+    ctl("finish_comparison", json!({"keep": null}));
+    ctl("preset_use", json!({"channel": "main", "name": "Flat"}));
 }

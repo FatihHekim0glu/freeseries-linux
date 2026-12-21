@@ -36,7 +36,7 @@ struct St {
     status: Value,
     headset: Value,
     icons: HashMap<String, Option<Image>>,
-    thumbs: HashMap<String, Image>,
+    thumbs: HashMap<u64, Image>,
     /// `channels` as edited by the faders, until the coalesced patch has been sent.
     pending: Option<Value>,
     held: HashMap<String, f32>,
@@ -96,7 +96,10 @@ pub fn init(app: &AppWindow, client: &Client) {
         });
     });
     st.on_edit(|key| shell::navigate("channel", key.as_str()));
-    st.on_pick(|key| shell::navigate("channel", key.as_str()));
+    st.on_pick(|key| {
+        shell::navigate("channel", key.as_str());
+        crate::pages::presets::open_picker();
+    });
     st.on_open_output(|| match ST.with(|s| s.borrow().out_id.clone()) {
         Some(id) => crate::pages::devices::open_correction(&id),
         None => shell::navigate("devices", ""),
@@ -145,6 +148,10 @@ pub fn init(app: &AppWindow, client: &Client) {
         sync_levels();
     });
     c.on_settings(|_| if shown() {
+        // A fader being dragged already shows its value; the echo of our own patch would only rebuild everything.
+        if ST.with(|s| s.borrow().pending.is_some()) || FLUSH.with(|t| t.running()) {
+            return;
+        }
         render();
     });
     c.on_conn(|up| if up && shown() { load_all() });
@@ -257,6 +264,8 @@ fn refresh_apps() {
             });
             if shown() {
                 render();
+                // Any stream (notification, loopback, no pid too) can make sound: wake the meters for a while.
+                sync_levels();
             }
         }
         Err(e) => set_error(&e),
@@ -282,20 +291,37 @@ fn channels() -> Vec<Channel> {
     ST.with(|s| model::channels_of(&s.borrow().devices, source.as_deref()))
 }
 
-fn channels_json() -> Value {
-    ST.with(|s| s.borrow().pending.clone()).or_else(|| Client::get().settings_get("channels")).unwrap_or_else(|| json!({}))
-}
-
-/// A fader or mute edit: shown at once, sent after a short pause so a drag is one patch every 50 ms, not one per pixel.
+/// A fader or mute edit: shown at once (only the edited strip's row), sent after a short pause so a drag is one patch
+/// every 50 ms, not one per pixel. The kept `pending` value is changed in place: nothing is cloned or rebuilt per move.
 fn set_channel(key: &str, f: impl FnOnce(&mut Value)) {
-    let mut ch = channels_json();
+    let mut ch = ST.with(|s| s.borrow_mut().pending.take()).or_else(|| Client::get().settings_get("channels")).unwrap_or_else(|| json!({}));
     if !ch.is_object() {
         ch = json!({});
     }
     let entry = ch.as_object_mut().unwrap().entry(key.to_string()).or_insert_with(|| json!({"volume": 1.0, "muted": false, "presetName": "Flat", "preset": {"preampDb": 0, "bands": []}}));
     f(entry);
+    let volume = entry.get("volume").and_then(Value::as_f64).unwrap_or(1.0);
+    let muted = entry.get("muted").and_then(Value::as_bool).unwrap_or(false);
     ST.with(|s| s.borrow_mut().pending = Some(ch));
-    render();
+    let mut done = false;
+    if shown() {
+        if let Some(a) = window() {
+            let strips = a.global::<MixerState>().get_strips();
+            if let Some(i) = (0..strips.row_count()).find(|i| strips.row_data(*i).is_some_and(|s| s.key == key)) {
+                let mut row = strips.row_data(i).unwrap();
+                if row.volume != volume as f32 || row.muted != muted {
+                    row.volume = volume as f32;
+                    row.muted = muted;
+                    row.db = db_text(volume).into();
+                    strips.set_row_data(i, row);
+                }
+                done = true;
+            }
+        }
+    }
+    if !done {
+        render();
+    }
     FLUSH.with(|t| {
         if !t.running() {
             t.start(TimerMode::SingleShot, Duration::from_millis(50), flush);
@@ -515,7 +541,29 @@ fn band_gain_db(kind: &str, fc: f64, gain: f64, q: f64, freq: f64) -> f64 {
 
 /// Cached by preset text and colour: a strip keeps its image until its sound changes.
 fn thumb(preset: Option<&Value>, color: u32) -> Image {
-    let key = format!("{color:x}{}", preset.map(|p| p.to_string()).unwrap_or_default());
+    let key = {
+        use std::hash::{Hash, Hasher};
+        fn walk(v: &Value, h: &mut std::collections::hash_map::DefaultHasher) {
+            match v {
+                Value::Null => 0u8.hash(h),
+                Value::Bool(b) => b.hash(h),
+                Value::Number(n) => n.as_f64().unwrap_or(0.0).to_bits().hash(h),
+                Value::String(s) => s.hash(h),
+                Value::Array(a) => a.iter().for_each(|x| walk(x, h)),
+                Value::Object(o) => o.iter().for_each(|(k, x)| {
+                    k.hash(h);
+                    walk(x, h)
+                }),
+            }
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        color.hash(&mut h);
+        preset.is_some().hash(&mut h);
+        if let Some(p) = preset {
+            walk(p, &mut h);
+        }
+        h.finish()
+    };
     if let Some(i) = ST.with(|s| s.borrow().thumbs.get(&key).cloned()) {
         return i;
     }
@@ -818,6 +866,16 @@ fn tick() {
             s.levels_fast = fast;
             changed.then_some(fast)
         });
+        // Nothing plays and no app has a stream: no sound can appear without an `apps` event, so stop the timer
+        // altogether (zero wakeups); `refresh_apps` starts it again when a stream shows up.
+        let nothing = ST.with(|s| {
+            let s = s.borrow();
+            s.calm >= 20 && s.apps.is_empty()
+        });
+        if nothing {
+            LEVELS.with(|t| t.stop());
+            return;
+        }
         if let Some(f) = fast {
             set_interval(if f { 50 } else { 500 });
         }

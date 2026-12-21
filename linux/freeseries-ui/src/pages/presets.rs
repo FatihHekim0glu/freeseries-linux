@@ -17,6 +17,8 @@ struct St {
     builtin: Vec<(String, usize)>,
     /// `device` of `presets_state`: {id, name, rule} or null.
     device: Value,
+    /// `correctionId` of `presets_state`: the playing output, else the first saved one.
+    correction: Option<String>,
 }
 thread_local! { static ST: RefCell<St> = RefCell::new(St { channel: "main".into(), ..Default::default() }); }
 
@@ -177,6 +179,7 @@ fn fetch_state() {
                         .collect();
                 }
                 s.device = v.get("device").cloned().unwrap_or(Value::Null);
+                s.correction = v.get("correctionId").and_then(Value::as_str).map(str::to_string);
             });
             render();
         }
@@ -222,20 +225,25 @@ pub fn init(app: &AppWindow, client: &Client) {
             }
         });
     });
+    // Import by typed path (no portal: PK-08): the same daemon call as the file dialog.
+    fn import_path(weak: slint::Weak<AppWindow>, channel: String, path: String) {
+        Client::get().call("preset_import_file", json!({ "channel": channel, "path": path }), move |r| {
+            let Some(app) = weak.upgrade() else { return };
+            let st = app.global::<PresetsState>();
+            match r {
+                Ok(_) => st.set_close_request(st.get_close_request() + 1),
+                Err(e) => st.set_error(e.as_str().into()),
+            }
+        });
+    }
+    let weak = app.as_weak();
+    st.on_import_path(move |p| import_path(weak.clone(), chan(), p.trim().to_string()));
     let weak = app.as_weak();
     st.on_import_file(move || {
         let weak = weak.clone();
-        portal::open("Import an Equalizer APO preset", move |path| {
+        portal::open_with("Import an Equalizer APO preset", &[portal::PRESET_FILES], move |path| {
             let Some(path) = path else { return };
-            let weak2 = weak.clone();
-            Client::get().call("preset_import_file", json!({ "channel": chan(), "path": path.to_string_lossy() }), move |r| {
-                let Some(app) = weak2.upgrade() else { return };
-                let st = app.global::<PresetsState>();
-                match r {
-                    Ok(_) => st.set_close_request(st.get_close_request() + 1),
-                    Err(e) => st.set_error(e.as_str().into()),
-                }
-            });
+            import_path(weak.clone(), chan(), path.to_string_lossy().into_owned());
         });
     });
     let weak = app.as_weak();
@@ -243,7 +251,7 @@ pub fn init(app: &AppWindow, client: &Client) {
         let Some(app) = weak.upgrade() else { return };
         let name = format!("{} ParametricEQ.txt", base(&app.global::<PresetsState>().get_current_name()));
         let weak = weak.clone();
-        portal::save("Export the preset", &name, move |path| {
+        portal::save_with("Export the preset", &name, &[portal::PRESET_FILES], move |path| {
             let Some(path) = path else { return };
             Client::get().call("preset_export_file", json!({ "channel": chan(), "path": path.to_string_lossy() }), move |r| {
                 if let (Err(e), Some(app)) = (r, weak.upgrade()) {
@@ -279,7 +287,14 @@ pub fn init(app: &AppWindow, client: &Client) {
             fetch_state();
         });
     });
-    st.on_open_devices(|| shell::navigate("devices", ""));
+    // The footer link: Devices with the correction picker of the playing output open (NAV-18); else the first saved output; none: Devices.
+    st.on_open_devices(|| {
+        let id = ST.with(|s| s.borrow().correction.clone());
+        match id {
+            Some(id) => crate::pages::devices::open_correction(&id),
+            None => shell::navigate("devices", ""),
+        }
+    });
     let weak = app.as_weak();
     st.on_opened(move || {
         if let Some(app) = weak.upgrade() {
