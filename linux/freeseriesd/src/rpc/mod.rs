@@ -274,7 +274,6 @@ pub fn dispatch_line(client: ClientId, line: &[u8]) -> Option<(Value, Result<Val
 pub fn dispatch(call: &Call) -> Handled {
     type Handler = fn(&Call) -> Handled;
     const HANDLERS: &[Handler] = &[
-    const HANDLERS: [Handler; 15] = [
         core,
         engine::handle,
         compare::handle,
