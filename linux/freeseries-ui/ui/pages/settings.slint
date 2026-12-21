@@ -1,15 +1,152 @@
-// Package page "settings": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/settings.rs fills in (app.global::<SettingsState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Settings (views.tsx Settings) and Log (views.tsx Log). State and callbacks live in SettingsState; src/pages/settings.rs fills it.
+import { Theme, Hint, FsButton, FsLink, FsSwitch, Group, Row, Kbd, Notice, PageScroll, Card } from "../theme.slint";
+
+export struct LogLine { time: string, level: string, text: string }
 
 export global SettingsState {
-    // in property <...> and callback ... for this page
+    in-out property <bool> starts-on-login;
+    in property <string> startup-label: "Start on login";
+    in property <string> startup-error;
+    in-out property <bool> hotkeys-on: true;
+    in property <bool> hotkeys-known;           // the portal told what it bound
+    in property <string> hk-next;
+    in property <string> hk-prev;
+    in property <string> hk-bypass;
+    in property <string> hk-hint;
+    in-out property <bool> agent-on;
+    in property <string> agent-url;
+    in property <string> agent-token;
+    in property <string> agent-error;
+    in property <string> connect-cmd;
+    in property <int> problems;
+    in property <string> version;
+    in property <string> close-hint;
+    in property <[LogLine]> log;
+    callback set-startup(bool);
+    callback set-hotkeys(bool);
+    callback set-agent(bool);
+    callback copy-command();
+    callback open-setup();
+    callback open-log();
+    callback back-to-settings();
+    callback open-log-folder();
+}
+
+component H2 inherits Rectangle {
+    in property <string> text;
+    height: 28px;
+    Text { y: 16px; x: 0px; width: parent.width; horizontal-alignment: left; text: root.text; font-size: 13px; font-weight: 600; color: Theme.ink; }
+}
+
+component KeyRow inherits Row {
+    in property <string> keys;
+    in property <bool> used;
+    opacity: root.used ? 1 : 0.5;
+    if SettingsState.hotkeys-known && root.keys == "": Text { text: "No key bound"; color: Theme.dim; font-size: Theme.fs-body; vertical-alignment: center; }
+    if root.keys != "": Kbd { text: root.keys; y: (parent.height - self.height) / 2; }
+}
+
+component Selectable inherits TextInput {
+    read-only: true;
+    color: Theme.dim;
+    font-size: Theme.fs-body;
+    wrap: word-wrap;
+    selection-background-color: Theme.selection;
+    selection-foreground-color: Theme.ink;
 }
 
 export component SettingsPage inherits Rectangle {
-    PageStub { title: "Settings"; }
+    property <bool> copied: false;
+    Timer { interval: 2s; running: root.copied; triggered => { root.copied = false; } }
+    // Off-screen text holder: select-all + copy() is the toolkit's way to the clipboard.
+    cp := TextInput { x: -10px; y: -10px; width: 4px; height: 4px; read-only: true; opacity: 0; text: SettingsState.connect-cmd; }
+    PageScroll {
+        pad-top: 0px;
+        VerticalLayout {
+            max-width: 720px;
+            spacing: Theme.sp-md;
+        H2 { text: "Startup"; height: 38px; }
+        Group {
+            Row { first: true; title: SettingsState.startup-label;
+                FsSwitch { y: (parent.height - self.height) / 2; label: SettingsState.startup-label; checked <=> SettingsState.starts-on-login; toggled(v) => { SettingsState.set-startup(v); } } }
+        }
+        Hint { text: "Starts in the tray and picks up your devices and EQ from last time, so your audio works before you open anything."; }
+        if SettingsState.startup-error != "": Notice { text: SettingsState.startup-error; }
+
+        H2 { text: "Keyboard shortcuts"; }
+        Group {
+            Row { first: true; title: "Work in any app, including games";
+                FsSwitch { y: (parent.height - self.height) / 2; label: "Work in any app, including games"; checked <=> SettingsState.hotkeys-on; toggled(v) => { SettingsState.set-hotkeys(v); } } }
+            KeyRow { title: "Next sound preset"; keys: SettingsState.hk-next; used: SettingsState.hotkeys-on; }
+            KeyRow { title: "Previous sound preset"; keys: SettingsState.hk-prev; used: SettingsState.hotkeys-on; }
+            KeyRow { title: "EQ on / bypass"; keys: SettingsState.hk-bypass; used: SettingsState.hotkeys-on; }
+        }
+        if SettingsState.hotkeys-on && SettingsState.hk-hint != "": Hint { text: SettingsState.hk-hint; }
+
+        H2 { text: "AI agents"; }
+        Group {
+            Row { first: true; title: "Let an agent tune your sound";
+                FsSwitch { y: (parent.height - self.height) / 2; label: "Let an agent tune your sound"; checked <=> SettingsState.agent-on; toggled(v) => { SettingsState.set-agent(v); } } }
+            if SettingsState.connect-cmd != "": Row { title: "Connect Claude Code";
+                FsButton { y: (parent.height - self.height) / 2; text: root.copied ? "Copied" : "Copy command";
+                    clicked => { cp.select-all(); cp.copy(); root.copied = true; } } }
+        }
+        if SettingsState.agent-url != "": Selectable { text: "Any other MCP client: " + SettingsState.agent-url + " with the header Authorization: Bearer " + SettingsState.agent-token; }
+        Hint { text: "Tell an agent what bothers you and it tunes the EQ with you: it reads your setup, measures what is playing, changes a channel's sound and looks up your headphones' correction. It can't install anything or touch other apps, and only programs on this PC with the token can connect. What it replaces is kept in your presets as “(before agent)”."; }
+        if SettingsState.agent-error != "": Notice { text: SettingsState.agent-error; }
+
+        H2 { text: "Audio device"; }
+        Group {
+            Row { first: true; title: "Install or repair the FreeSeries audio device";
+                FsButton { y: (parent.height - self.height) / 2; text: "Open setup"; clicked => { SettingsState.open-setup(); } } }
+        }
+
+        H2 { text: "Closing the window"; }
+        Hint { text: SettingsState.close-hint; }
+
+        H2 { text: "Log"; }
+        Group {
+            Row { first: true;
+                title: SettingsState.problems == 0 ? "No glitches or errors since the app started" : SettingsState.problems == 1 ? "1 problem since the app started" : SettingsState.problems + " problems since the app started";
+                FsLink { y: (parent.height - self.height) / 2; text: "Open folder"; clicked => { SettingsState.open-log-folder(); } }
+                FsButton { y: (parent.height - self.height) / 2; text: "View log"; clicked => { SettingsState.open-log(); } } }
+        }
+
+        H2 { text: "About"; }
+        Group {
+            Row { first: true; title: "Version";
+                Selectable { wrap: no-wrap; text: SettingsState.version; horizontal-alignment: right; vertical-alignment: center; width: self.preferred-width + 4px; } }
+            Row { title: "License"; Text { text: "Free software, AGPL-3.0"; color: Theme.dim; font-size: Theme.fs-body; vertical-alignment: center; } }
+        }
+        Hint { text: "No account and no telemetry. FreeSeries only goes online to fetch a headphone preset when you search for one."; }
+        }
+    }
 }
-// Log (view "log", opened from Settings) lives here too.
+
+// Log (view "log", opened from Settings)
 export component LogPage inherits Rectangle {
-    PageStub { title: "Log"; }
+    PageScroll {
+        pad-x: Theme.sp-xxl;
+        HorizontalLayout {
+            spacing: Theme.sp-md;
+            Hint { horizontal-stretch: 1; text: SettingsState.log.length == 0 ? "Nothing logged yet. Engine events show up here as they happen." : SettingsState.problems == 0 ? "No glitches or errors since the app started." : SettingsState.problems == 1 ? "1 problem since the app started. The full history is in the log files." : SettingsState.problems + " problems since the app started. The full history is in the log files."; }
+            FsButton { text: "Back to Settings"; kind: "quiet"; clicked => { SettingsState.back-to-settings(); } }
+            FsButton { text: "Open log folder"; clicked => { SettingsState.open-log-folder(); } }
+        }
+        if SettingsState.log.length > 0: Card {
+            VerticalLayout {
+                padding: 8px;
+                padding-left: 16px;
+                padding-right: 16px;
+                for l in SettingsState.log: HorizontalLayout {
+                    spacing: 12px;
+                    padding-top: 3px;
+                    padding-bottom: 3px;
+                    Text { width: 72px; text: l.time; color: Theme.faint; font-size: Theme.fs-label; vertical-alignment: top; }
+                    Text { horizontal-stretch: 1; text: l.text; wrap: word-wrap; font-size: Theme.fs-label;
+                        color: l.level == "warn" ? #ffd38a : l.level == "error" ? #ff9a92 : Theme.ink; }
+                }
+            }
+        }
+    }
 }
