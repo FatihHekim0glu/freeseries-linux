@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Call, Handled};
 use crate::daemon::cx;
+use crate::ipc::Peer;
 use crate::policy::jsnum::to_js_string;
 use crate::policy::ordmap::OrdMap;
 use crate::policy::settings::{self, Json, NamedPreset, Saved, SavedChannel};
@@ -46,13 +47,17 @@ fn channel_arg(call: &Call) -> Result<String, String> {
 }
 
 /// A daemon-side patch, told to the window as `settings-changed` (as `plan.rs` does).
-fn apply(patch: Patch) -> Result<(), String> {
+/// Started by the window (its own intent): it counts as the UI's import, so `state_get` returns the saved
+/// settings to a reopened window.
+fn apply(call: &Call, patch: Patch) -> Result<(), String> {
     let mut obj = OrdMap::new();
     for (k, v) in patch {
         obj.insert(k.into(), v);
     }
     let patch = Json::Obj(obj);
-    if settings::patch(&patch)?
+    let from_ui = matches!(call.peer(), Some((Peer::Ui, _)));
+    let changed = if from_ui { settings::patch_from_ui(&patch)? } else { settings::patch(&patch)? };
+    if changed
         && let Json::Obj(keys) = &patch
         && let Some(ui) = crate::ipc::ui_client()
         && let Some(Json::Obj(mut now)) =
@@ -74,12 +79,20 @@ fn apply(patch: Patch) -> Result<(), String> {
 /// Runs a pure change on the saved settings and writes what it patches.
 fn change(call: &Call, f: fn(&Saved, &Call) -> Result<Patch, String>) -> Result<Value, String> {
     let patch = settings::with(|s| f(s, call)).ok_or("settings are not loaded yet")??;
-    apply(patch)?;
+    apply(call, patch)?;
     Ok(Value::Null)
 }
 
 /// Flat, a built-in or a saved preset by name.
 fn find(s: &Saved, name: &str) -> Option<Preset> {
+    find_from(s, name, false)
+}
+
+/// `library_first`: a "Yours" row, which may share a built-in's name.
+fn find_from(s: &Saved, name: &str, library_first: bool) -> Option<Preset> {
+    if library_first && let Some(n) = s.library.iter().find(|n| n.name == name) {
+        return Some(n.preset.clone());
+    }
     if name == "Flat" {
         return Some(plan::FLAT);
     }
@@ -112,7 +125,8 @@ fn put(s: &Saved, key: &str, preset: Preset, name: Option<&str>) -> Patch {
 fn use_preset(s: &Saved, call: &Call) -> Result<Patch, String> {
     let key = channel_arg(call)?;
     let name: String = call.get("name")?;
-    let preset = find(s, &name).ok_or_else(|| format!("no preset called \"{name}\""))?;
+    let yours = call.arg("source").and_then(Value::as_str) == Some("library");
+    let preset = find_from(s, &name, yours).ok_or_else(|| format!("no preset called \"{name}\""))?;
     // Flat is applied without a name: `applyPreset(FLAT)`.
     Ok(put(s, &key, preset, (name != "Flat").then_some(name.as_str())))
 }
@@ -177,7 +191,10 @@ fn state(call: &Call) -> Result<Value, String> {
 fn device_of(s: &Saved, key: &str, active: Option<&str>) -> Option<Value> {
     let id = active?;
     let out = s.outputs.iter().find(|o| o.id == id);
-    let name = out.map(|o| o.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(id);
+    let name = out
+        .map(|o| plan::short_name(&o.name))
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Unknown device");
     let rule = out
         .and_then(|o| o.presets.as_ref())
         .and_then(|p| p.get(key).cloned());
@@ -244,7 +261,7 @@ fn import_file(call: &Call) -> Result<Value, String> {
     let bands = preset.bands.len();
     let patch = settings::with(|s| put(s, &key, preset, Some(&name)))
         .ok_or("settings are not loaded yet")?;
-    apply(patch)?;
+    apply(call, patch)?;
     Ok(json!({"name": name, "bands": bands}))
 }
 
@@ -264,7 +281,7 @@ fn rule(call: &Call) -> Result<Value, String> {
     let active = playing();
     let patch = settings::with(|s| rule_patch(s, &key, active.as_deref(), on))
         .ok_or("settings are not loaded yet")??;
-    apply(patch)?;
+    apply(call, patch)?;
     Ok(Value::Null)
 }
 
@@ -353,5 +370,21 @@ mod tests {
         let d = device_of(&s, "main", Some("o1")).unwrap();
         assert_eq!(d["name"], "Cans");
         assert!(d["rule"].is_null());
+    }
+
+    #[test]
+    fn a_patch_from_the_window_makes_state_get_answer_the_library() {
+        use std::time::Instant;
+        let dir = std::env::temp_dir().join(format!("fs-ui-presets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let patch = Json::parse(r#"{"library":[{"name":"Mine","preset":{"preampDb":0,"bands":[]}}]}"#).unwrap();
+        let mut a = settings::Settings::load(dir.join("a.json"));
+        assert_eq!(a.state_json(), "{}");
+        a.patch(&patch, Instant::now()).unwrap();
+        assert_eq!(a.state_json(), "{}", "a daemon-side patch is not the window's import");
+        let mut b = settings::Settings::load(dir.join("b.json"));
+        b.patch_from_ui(&patch, Instant::now()).unwrap();
+        assert!(b.state_json().contains("Mine"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

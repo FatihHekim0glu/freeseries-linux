@@ -48,7 +48,10 @@ fn library_of(settings: &Value) -> Vec<(String, usize)> {
 fn render() {
     let Some(app) = ST.with(|s| s.borrow().app.as_ref().and_then(|a| a.upgrade())) else { return };
     let client = Client::get();
-    let settings = client.settings();
+    let settings = json!({
+        "channels": client.settings_get("channels").unwrap_or(Value::Null),
+        "library": client.settings_get("library").unwrap_or(Value::Null),
+    });
     let (channel, builtin, device) = ST.with(|s| {
         let s = s.borrow();
         (s.channel.clone(), s.builtin.clone(), s.device.clone())
@@ -81,6 +84,10 @@ fn render() {
     all.extend(y_names.iter().cloned());
 
     let st = app.global::<PresetsState>();
+    // The compare pair is kept by name: rows may come and go while the popover is open.
+    let old = st.get_all_names();
+    let old_a = old.row_data(st.get_pair_a() as usize);
+    let old_b = old.row_data(st.get_pair_b() as usize);
     st.set_current_name(current.as_str().into());
     st.set_builtin_names(strs(b_names));
     st.set_builtin_details(strs(b_details));
@@ -88,6 +95,17 @@ fn render() {
     st.set_yours_names(strs(y_names));
     st.set_yours_details(strs(y_details));
     st.set_yours_current(y_current);
+    if let (Some(a), Some(b)) = (old_a, old_b) {
+        let pos = |n: &SharedString| all.iter().position(|x| x == n.as_str());
+        if let (Some(i), Some(j)) = (pos(&a), pos(&b)) {
+            st.set_pair_a(i as i32);
+            st.set_pair_b(j as i32);
+        } else {
+            let i = all.iter().position(|n| *n == cur_base).unwrap_or(0);
+            st.set_pair_a(i as i32);
+            st.set_pair_b(all.iter().position(|n| *n != all[i]).unwrap_or(0) as i32);
+        }
+    }
     st.set_all_names(strs(all));
 
     // "On this device"
@@ -130,6 +148,9 @@ fn on_opened(app: &AppWindow) {
     st.set_pair_a(a as i32);
     st.set_pair_b(b as i32);
     st.set_copied(false);
+    st.set_clip_text("".into());
+    let scale = app.window().scale_factor();
+    st.set_max_h((app.window().size().height as f32 / scale - 80.0).max(200.0));
     fetch_state();
     let channel = ST.with(|s| s.borrow().channel.clone());
     let weak = app.as_weak();
@@ -166,6 +187,8 @@ fn fetch_state() {
 pub fn open_picker() {
     if let Some(app) = ST.with(|s| s.borrow().app.as_ref().and_then(|a| a.upgrade())) {
         let st = app.global::<PresetsState>();
+        // The picker exists only on the channel page: if it is not there yet it opens itself on creation.
+        st.set_open_pending(true);
         st.set_open_request(st.get_open_request() + 1);
     }
 }
@@ -184,7 +207,11 @@ pub fn init(app: &AppWindow, client: &Client) {
     let st = app.global::<PresetsState>();
     let chan = || ST.with(|s| s.borrow().channel.clone());
 
-    st.on_load(move |name| intent("preset_use", json!({ "channel": chan(), "name": name.as_str() })));
+    st.on_load(move |name, yours| {
+        let src = if yours { "library" } else { "builtin" };
+        intent("preset_use", json!({ "channel": chan(), "name": name.as_str(), "source": src }))
+    });
+    st.on_has_text(|t| !t.trim().is_empty());
     st.on_remove(move |name| intent("preset_remove", json!({ "name": name.as_str() })));
     let weak = app.as_weak();
     st.on_save(move |name| {
@@ -267,9 +294,17 @@ pub fn init(app: &AppWindow, client: &Client) {
             render();
         }
     });
-    client.on_settings(|_| render());
+    client.on_settings(|changed| {
+        let hit = |k: &str| changed.get(k).is_some();
+        if hit("channels") || hit("library") || hit("outputs") {
+            render();
+        }
+    });
     #[cfg(feature = "shot")]
-    shot_open();
+    {
+        shot_open();
+        rig(app);
+    }
     client.on_conn(|up| {
         if up {
             fetch_state();
@@ -283,4 +318,45 @@ pub fn shot_open() {
     if let Some(ms) = std::env::var("FREESERIES_PRESETS_OPEN").ok().and_then(|v| v.parse::<u64>().ok()) {
         slint::Timer::single_shot(std::time::Duration::from_millis(ms), open_picker);
     }
+}
+
+/// Test rig (`--features shot`): FREESERIES_PRESETS_RIG="open,click:715:140,type:Mine,enter,..." runs one step
+/// every 700 ms from 1 s after start, with real pointer and key events (PointerPressed/Released, KeyPressed).
+#[cfg(feature = "shot")]
+pub fn rig(app: &AppWindow) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{LogicalPosition, SharedString};
+    let Ok(script) = std::env::var("FREESERIES_PRESETS_RIG") else { return };
+    let steps: Vec<String> = script.split(',').map(str::to_string).collect();
+    let w = app.as_weak();
+    let t = Box::leak(Box::new(slint::Timer::default()));
+    let mut i = 0usize;
+    t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(700), move || {
+        let Some(app) = w.upgrade() else { return };
+        let Some(step) = steps.get(i) else { return };
+        i += 1;
+        let win = app.window();
+        let mut p = step.splitn(3, ':');
+        match p.next().unwrap_or("") {
+            "open" => open_picker(),
+            "click" => {
+                let pos = LogicalPosition::new(p.next().unwrap().parse().unwrap(), p.next().unwrap().parse().unwrap());
+                win.dispatch_event(WindowEvent::PointerMoved { position: pos });
+                win.dispatch_event(WindowEvent::PointerPressed { position: pos, button: PointerEventButton::Left });
+                win.dispatch_event(WindowEvent::PointerReleased { position: pos, button: PointerEventButton::Left });
+            }
+            "type" => {
+                for c in p.next().unwrap().chars() {
+                    let t = SharedString::from(c.to_string());
+                    win.dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
+                    win.dispatch_event(WindowEvent::KeyReleased { text: t });
+                }
+            }
+            "enter" => {
+                win.dispatch_event(WindowEvent::KeyPressed { text: "\n".into() });
+                win.dispatch_event(WindowEvent::KeyReleased { text: "\n".into() });
+            }
+            _ => {}
+        }
+    });
 }

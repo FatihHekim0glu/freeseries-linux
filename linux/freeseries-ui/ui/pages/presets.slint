@@ -18,20 +18,22 @@ export global PresetsState {
     in property <[string]> all-names;             // Flat, built-ins, library: the two compare selects
     in-out property <int> pair-a: 0;
     in-out property <int> pair-b: 1;
-    in property <string> clip-text;               // the channel's curve as Equalizer APO text (for "Copy as text")
+    in-out property <string> clip-text;               // the channel's curve as Equalizer APO text (for "Copy as text")
     // "On this device"
     in property <bool> has-device: false;
     in property <string> rule-label;
     in property <string> rule-hint;
-    in property <bool> rule-on: false;
+    in-out property <bool> rule-on: false;
     in property <bool> rule-enabled: false;
     in-out property <string> error;               // the amber notice inside the popover
     in-out property <bool> copied: false;
-    in-out property <int> open-request: 0;        // +1 opens the popover
+    in-out property <int> open-request: 0;        // +1 opens the popover (when the picker is shown already)
+    in-out property <bool> open-pending: false;   // open as soon as the picker exists (after a navigation)
+    in property <length> max-h: 600px;            // window height - 80 (PK-02)
     in-out property <int> close-request: 0;       // +1 closes it (Rust: after an import or a compare start)
 
     callback opened();                            // the popover was opened: refresh the device rule and the text
-    callback load(string);
+    callback load(string, bool /* a "Yours" row */);
     callback save(string);
     callback remove(string);
     callback import-file();
@@ -39,6 +41,7 @@ export global PresetsState {
     callback start-compare();
     callback set-rule(bool);
     callback open-devices();
+    pure callback has-text(string) -> bool;      // not blank once trimmed
 }
 
 export component PresetsPage inherits Rectangle { }
@@ -95,7 +98,8 @@ export component PresetPicker inherits Rectangle {
     property <int> creq: PresetsState.close-request;
     width: Shell.comparing ? 0px : Math.min(340px, lay.preferred-width);
     visible: !Shell.comparing;
-    changed req => { if (!Shell.comparing) { root.open(); } }
+    init => { if (PresetsState.open-pending) { PresetsState.open-pending = false; root.open(); } }
+    changed req => { PresetsState.open-pending = false; if (!Shell.comparing) { root.open(); } }
     changed creq => { pop.close(); }
     function open() {
         PresetsState.error = "";
@@ -134,14 +138,14 @@ export component PresetPicker inherits Rectangle {
         x: 0px;
         y: root.height / 2 + Theme.control-h / 2 + 6px;
         width: 380px;
-        height: Math.min(inner.preferred-height + 28px, 600px);
+        height: Math.min(inner.preferred-height + 28px, PresetsState.max-h);
         close-policy: close-on-click-outside;
         Rectangle {
             background: Theme.popover;
             border-radius: Theme.r-panel;
             border-width: 1px;
             border-color: Theme.line-2;
-            Flickable {
+            fl := Flickable {
                 x: 0px;
                 width: parent.width;
                 height: parent.height;
@@ -156,7 +160,7 @@ export component PresetPicker inherits Rectangle {
                     Head { text: "Built in"; }
                     PresetList {
                         names: PresetsState.builtin-names; details: PresetsState.builtin-details; current: PresetsState.builtin-current;
-                        pick(n) => { PresetsState.load(n); pop.close(); }
+                        pick(n) => { PresetsState.load(n, false); pop.close(); }
                     }
                     Head { text: "Yours"; }
                     if PresetsState.yours-names.length == 0: Text {
@@ -168,7 +172,7 @@ export component PresetPicker inherits Rectangle {
                     if PresetsState.yours-names.length > 0: PresetList {
                         names: PresetsState.yours-names; details: PresetsState.yours-details; current: PresetsState.yours-current;
                         removable: true;
-                        pick(n) => { PresetsState.load(n); pop.close(); }
+                        pick(n) => { PresetsState.load(n, true); pop.close(); }
                         remove(n) => { PresetsState.remove(n); }
                     }
                     HorizontalLayout {
@@ -180,9 +184,10 @@ export component PresetPicker inherits Rectangle {
                         }
                         save := FsButton {
                             text: "Save";
-                            enabled: name.text != "";
+                            enabled: name.text.is-empty ? false : PresetsState.has-text(name.text);
                             clicked => {
-                                if (name.text != "") { PresetsState.save(name.text); name.text = ""; }
+                                if (PresetsState.has-text(name.text)) { PresetsState.save(name.text); }
+                                name.text = "";
                             }
                         }
                     }
@@ -192,6 +197,7 @@ export component PresetPicker inherits Rectangle {
                         FsButton { text: "Import file"; clicked => { PresetsState.import-file(); } }
                         FsButton {
                             text: PresetsState.copied ? "Copied" : "Copy as text";
+                            enabled: PresetsState.clip-text != "";
                             clicked => {
                                 clip.select-all();
                                 clip.copy();
@@ -251,7 +257,7 @@ export component PresetPicker inherits Rectangle {
                         FsSwitch {
                             y: (parent.height - self.height) / 2;
                             label: PresetsState.rule-label;
-                            checked: PresetsState.rule-on;
+                            checked <=> PresetsState.rule-on;
                             enabled: PresetsState.rule-enabled;
                             toggled(on) => { PresetsState.set-rule(on); }
                         }
@@ -273,6 +279,15 @@ export component PresetPicker inherits Rectangle {
                         FsLink { text: "Open Devices"; clicked => { pop.close(); PresetsState.open-devices(); } }
                     }
                 }
+            }
+            // Scroll thumb (the popover is taller than the window on small windows)
+            if inner.preferred-height + 28px > fl.height: Rectangle {
+                x: parent.width - 6px;
+                width: 3px;
+                border-radius: 1.5px;
+                background: Theme.line-3;
+                height: Math.max(24px, fl.height * fl.height / (inner.preferred-height + 28px));
+                y: -fl.content-y / (inner.preferred-height + 28px) * fl.height;
             }
             // "Copy as text": a clipboard is only reachable through a TextInput's copy(); this one is never seen.
             clip := TextInput {
