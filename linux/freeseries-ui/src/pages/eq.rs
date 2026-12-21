@@ -786,7 +786,15 @@ fn spectrum_frame(live: bool) {
     let img = ST.with(|s| {
         let mut s = s.borrow_mut();
         let s = &mut *s;
-        if !s.shown || !s.analysing || s.geo.w < 8.0 {
+        if !s.shown || !s.analysing {
+            return None;
+        }
+        if s.geo.w < 8.0 {
+            // No graph on screen (the empty state: no output yet): nothing to draw, so poll slowly, not 25 times a second
+            if !s.slow {
+                s.slow = true;
+                retime = Some(IDLE_FRAME);
+            }
             return None;
         }
         let now = Instant::now();

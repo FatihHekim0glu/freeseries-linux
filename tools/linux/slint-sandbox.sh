@@ -157,8 +157,13 @@ launch)
 budget-assert)
   secs=${1:-20}; page=${2:-mixer}; ticks=$(getconf CLK_TCK)
   # Limits: a little above the measured open window (docs/linux-measurements.md, "Slint window"), dist build, mixer page.
-  lim_rss=${RSS_KB:-__RSS__}; lim_pss=${PSS_KB:-__PSS__}; lim_pd=${PD_KB:-__PD__}; lim_thr=${THREADS:-__THR__}
-  lim_cpu=${CPU_MILLI:-__CPU__}; lim_csw=${CSW_PER_S_X100:-__CSW__}
+  # Measured (unswapped, idle, no outputs): RSS 21.5-24.9 MB, PSS 15.3-18.8 MB, Private_Dirty 5.7-9.2 MB, 6 threads, 0 wakeups on
+  # mixer and settings, 0.03 % and 12 wakeups/s on EQ (the 4 Hz analyser poll), 1 wakeup/s on devices (3 s default_output poll).
+  lim_rss=${RSS_KB:-28000}; lim_pss=${PSS_KB:-21500}; lim_pd=${PD_KB:-11500}; lim_thr=${THREADS:-6}
+  case $page in
+    eq|ear|mic|devices) lim_cpu=${CPU_MILLI:-120}; lim_csw=${CSW_PER_S_X100:-2000} ;;
+    *) lim_cpu=${CPU_MILLI:-30}; lim_csw=${CSW_PER_S_X100:-100} ;;
+  esac
   "$UI" --page "$page" >"$W/ui.log" 2>&1 & ui=$!; pids+=("$ui")
   # up and settled: the window is mapped and drawn (RSS above 10 MB) and stops growing (a slow machine takes a while)
   prev=0
@@ -169,13 +174,19 @@ budget-assert)
   done
   check "window visible in the compositor" "$(vis)" N1
   sleep 2
+  # memory: the larger of a reading now and one after the idle window (a host short of memory swaps an idle window out,
+  # which only ever lowers a reading)
+  rss0=$(status_kb $ui VmRSS); pss0=$(smaps $ui Pss); pd0=$(smaps $ui Private_Dirty)
   c0=$(awk '{print $14+$15}' /proc/$ui/stat); v0=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
   sleep "$secs"
   c1=$(awk '{print $14+$15}' /proc/$ui/stat); v1=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
   rss=$(status_kb $ui VmRSS); pss=$(smaps $ui Pss); pd=$(smaps $ui Private_Dirty); thr=$(ls /proc/$ui/task | wc -l)
+  [ "$rss0" -gt "$rss" ] && rss=$rss0; [ "$pss0" -gt "$pss" ] && pss=$pss0; [ "$pd0" -gt "$pd" ] && pd=$pd0
   cpu=$(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%d", (b-a)/t/s*100000}')
   csw=$(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%d", (b-a)/s*100}')
   tail -5 "$W/ui.log"; echo "open window ($page, ${secs} s idle): VmSwap $(status_kb $ui VmSwap) kB, RssAnon $(status_kb $ui RssAnon) kB, RSS $rss kB, PSS $pss kB, Private_Dirty $pd kB, threads $thr, CPU $cpu/1000 %, context switches $csw/100 per s"
+  # A host short of memory swaps an idle window out: the readings are then too LOW (never too high), so a pass proves nothing.
+  [ "$(status_kb $ui VmSwap)" -gt 0 ] 2>/dev/null && echo "NOTE the window was partly swapped out (VmSwap > 0): memory readings are low, run again on a quiet host"
   le() { if [ "$2" -le "$3" ]; then echo "PASS $1 $2 <= $3"; else echo "FAIL $1 $2 > $3"; fail=1; fi; }
   le "RSS kB" "$rss" "$lim_rss"; le "PSS kB" "$pss" "$lim_pss"; le "Private_Dirty kB" "$pd" "$lim_pd"
   le "threads" "$thr" "$lim_thr"; le "CPU (1/1000 %)" "$cpu" "$lim_cpu"; le "context switches (x100 per s)" "$csw" "$lim_csw"

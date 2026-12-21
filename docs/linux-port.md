@@ -418,7 +418,9 @@ The default is active links and an active engine, which keeps the real sink runn
 | `rpc/agent.rs` (G1.3), `rpc/input.rs` (G1.4) | agent_status; hotkeys_state; events `agent`, `hotkeys` |
 | `rpc/settings.rs` (WP20) | state_get, settings_patch; event `settings-changed` |
 
-### 11.2 Thin Tauri client (`app/src-tauri/src/linux_client.rs`)
+### 11.2 Thin Tauri client (`app/src-tauri/src/linux_client.rs`), now the OPTIONAL window
+
+**The default window is the native Slint one (`linux/freeseries-ui`, installed as `/usr/bin/freeseries`).** It speaks the same UI socket protocol (11.1) as this client, keeps the look of `app/src/styles.css` and has the same pages (mixer, EQ with presets, devices and setup, mic, headset, compare and ear test, settings, log). It is one process with no WebKit, GTK, GPU or async runtime, and no timer while a page is idle (`freeseries-ui/README.md` has the seams; `docs/linux-measurements.md`, "Slint window", the numbers; a budget test, `tools/linux/slint-sandbox.sh budget-assert`, is the `slint` stage of `tools/ci-linux.sh`). The Tauri client below stays buildable (package `freeseries-ui-webkit`, `/usr/bin/freeseries-webkit`, `FREESERIES_WEBKIT=1`); the daemon starts it when it is the only one installed or when `FREESERIES_UI` names it.
 
 - **Process.** One Tauri command, `rpc(cmd, args)`. A reader thread demultiplexes replies and re-emits daemon events with `app.emit`, under the same names the Windows shell uses.
   - On EOF it reconnects with backoff and emits a "reconnecting" state; this covers the exit-75 restart path.
@@ -670,8 +672,9 @@ Rejected crates: tokio, zbus, ksni (fallback only), ashpd, hidapi, cpal, reqwest
 
 **PKGBUILD** (`packaging/arch/`), `pkgbase=freeseries`:
 - `freeseries`: `freeseriesd`, the user unit, the udev rule, the desktop file (app id `dev.freeseries.app`, `TryExec=freeseries`), hicolor icons, licences. Depends: pipewire, wireplumber, libpipewire, curl, dbus.
-- `freeseries-ui`: `/usr/bin/freeseries`. Depends: freeseries, webkit2gtk-4.1, gtk3.
-- makedepends: rustup or rust, clang, pkgconf, nodejs, npm.
+- `freeseries-ui`: the Slint window, `/usr/bin/freeseries`. Depends: freeseries, dbus, fontconfig, libxkbcommon, wayland.
+- `freeseries-ui-webkit` (optional, only built with `FREESERIES_WEBKIT=1`): the WebKit client, `/usr/bin/freeseries-webkit`. Depends: freeseries, webkit2gtk-4.1, gtk3.
+- makedepends: rustup or rust, clang, pkgconf (nodejs, npm, webkit2gtk-4.1, gtk3 only with `FREESERIES_WEBKIT=1`).
 - No AppImage (it bundles its own WebKit and breaks the units and the udev rule) and no Flatpak.
 
 **Other:**
