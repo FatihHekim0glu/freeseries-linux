@@ -28,6 +28,12 @@ libc = "0.2"
 png = "0.18"
 # Test rigs only (feature uitest): element queries (accessible label / id) of the window, used by src/uitest.rs.
 i-slint-backend-testing = { version = "=1.19.1", optional = true }
+# XDG activation of an existing window on Wayland (src/activation.rs). Versions and features are the ones winit
+# already pulls in, so the lock file only gains edges.
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", default-features = false, features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

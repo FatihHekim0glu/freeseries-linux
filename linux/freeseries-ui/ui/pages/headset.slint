@@ -170,6 +170,7 @@ export component HeadsetPage inherits Rectangle {
                         FsSwitch {
                             label: "ChatMix dial";
                             checked <=> HeadsetState.dial;
+                            toggled(v) => { HeadsetState.dial = v; HeadsetState.set-dial(v); }
                         }
                     }
                 }
@@ -184,6 +185,7 @@ export component HeadsetPage inherits Rectangle {
                             label: "Show the balance on the display";
                             enabled: HeadsetState.dial;
                             checked <=> HeadsetState.show-balance;
+                            toggled(v) => { HeadsetState.show-balance = v; HeadsetState.set-show-balance(v); }
                         }
                     }
                 }
@@ -238,6 +240,7 @@ export component HeadsetPage inherits Rectangle {
                         FsSwitch {
                             label: "Move the screen by a pixel";
                             checked <=> HeadsetState.shift;
+                            toggled(v) => { HeadsetState.shift = v; HeadsetState.set-shift(v); }
                         }
                     }
                 }
@@ -250,7 +253,7 @@ export component HeadsetPage inherits Rectangle {
                         Select {
                             options: HeadsetState.idle-options;
                             current <=> HeadsetState.idle;
-                            selected(k) => { HeadsetState.pick-idle(k); }
+                            selected(k) => { HeadsetState.idle = k; HeadsetState.pick-idle(k); }
                         }
                     }
                 }

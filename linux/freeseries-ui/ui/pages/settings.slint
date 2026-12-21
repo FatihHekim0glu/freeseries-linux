@@ -98,7 +98,7 @@ export component SettingsPage inherits Rectangle {
         H2 { text: "Startup"; first: true; }
         Group {
             Row { first: true; title: SettingsState.startup-label;
-                FsSwitch { y: (parent.height - self.height) / 2; label: SettingsState.startup-label; checked <=> SettingsState.starts-on-login; toggled(v) => { SettingsState.set-startup(v); } } }
+                FsSwitch { y: (parent.height - self.height) / 2; label: SettingsState.startup-label; checked <=> SettingsState.starts-on-login; toggled(v) => { SettingsState.starts-on-login = v; SettingsState.set-startup(v); } } }
         }
         HintP { text: "Starts in the tray and picks up your devices and EQ from last time, so your audio works before you open anything."; }
         if SettingsState.startup-error != "": NoticeP { text: SettingsState.startup-error; }

@@ -2,6 +2,7 @@
 // on (order, play here, remove), virtual surround, auto switching, available devices, the headphone correction (AutoEq) and
 // Start/Stop. All state is built by src/pages/devices.rs; nothing here keeps a timer or an animation running.
 import { Theme, Tooltip, Hint, FsButton, FsLink, IconButton, FsSwitch, FsText, Group, Row, Rule, PageScroll, StatusDot } from "../theme.slint";
+import { Shell } from "../shell.slint";
 
 export struct DevOut { id: string, name: string, order: int, state: string, pinned: bool, can-play: bool, unused: bool, tip: string }
 export struct DevAvail { id: string, name: string }
@@ -209,6 +210,7 @@ component OutRowItem inherits Rectangle {
             Tipped {
                 tip: root.o.state == "offline" ? "Offline" : "Online";
                 StatusDot {
+                    live: Shell.shown;
                     state: root.o.state == "playing" ? "running" : root.o.state;
                     accessible-role: image;
                     accessible-label: root.o.state;

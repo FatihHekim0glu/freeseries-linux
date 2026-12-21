@@ -64,6 +64,8 @@ pub struct Channel {
     pub device: Device,
 }
 
+/// Kept only for the Mixer page (src/pages/mixer.rs). The shell no longer uses it: the daemon decides the channel list
+/// (`ui_shell.channels`, rpc/ui_shell.rs); the Mixer should read it from there and this copy should go.
 /// One channel per FreeSeries virtual device, the main one first; a manually picked `source` is one channel too.
 pub fn channels_of(devices: &[Device], source: Option<&str>) -> Vec<Channel> {
     if let Some(main) = find_virtual(devices) {

@@ -26,6 +26,7 @@ export global Shell {
     in property <string> status-battery: "";
     // Connection to the daemon: connected | reconnecting
     in property <string> conn: "reconnecting";
+    in property <bool> shown: true;               // window visible and motion not reduced: the status dot may pulse
     in property <bool> dev: false;                // the dev instance: shows the amber "dev" tag
     // Window and toasts
     in-out property <bool> maximized: false;
@@ -38,7 +39,6 @@ export global Shell {
     callback win-minimize();
     callback win-toggle-maximize();
     callback win-close();
-    callback win-drag();
 }
 
 export global Titles {

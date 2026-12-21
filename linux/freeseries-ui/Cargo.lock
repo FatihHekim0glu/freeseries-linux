@@ -1129,9 +1129,13 @@ dependencies = [
  "i-slint-core",
  "libc",
  "png",
+ "raw-window-handle",
  "serde_json",
  "slint",
  "slint-build",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
