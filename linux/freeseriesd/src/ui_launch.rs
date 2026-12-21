@@ -54,7 +54,11 @@ pub fn ui_exe() -> String {
 fn default_ui(dir: &Path) -> String {
     let native = dir.join("freeseries");
     let webkit = dir.join("freeseries-webkit");
-    let pick = if !native.exists() && webkit.exists() { webkit } else { native };
+    let pick = if !native.exists() && webkit.exists() {
+        webkit
+    } else {
+        native
+    };
     pick.to_string_lossy().into_owned()
 }
 
@@ -423,11 +427,23 @@ mod tests {
         let d = std::env::temp_dir().join(format!("fs-ui-default-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let want = |n: &str| d.join(n).to_string_lossy().into_owned();
-        assert_eq!(default_ui(&d), want("freeseries"), "nothing installed: the native path (the error names it)");
+        assert_eq!(
+            default_ui(&d),
+            want("freeseries"),
+            "nothing installed: the native path (the error names it)"
+        );
         std::fs::write(d.join("freeseries-webkit"), "").unwrap();
-        assert_eq!(default_ui(&d), want("freeseries-webkit"), "only the optional WebKit client installed");
+        assert_eq!(
+            default_ui(&d),
+            want("freeseries-webkit"),
+            "only the optional WebKit client installed"
+        );
         std::fs::write(d.join("freeseries"), "").unwrap();
-        assert_eq!(default_ui(&d), want("freeseries"), "both installed: the native window wins");
+        assert_eq!(
+            default_ui(&d),
+            want("freeseries"),
+            "both installed: the native window wins"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
