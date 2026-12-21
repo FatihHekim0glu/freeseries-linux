@@ -348,7 +348,14 @@ fn s0_budget() {
         if i == 0 {
             // The full 30 s window once: a timer that first fires late (an engine watch, say) must still fail a row.
             assert!(
-                assert_script(&["state", "S0", &pid.to_string(), "--secs", "30", "--skip-tight"]),
+                assert_script(&[
+                    "state",
+                    "S0",
+                    &pid.to_string(),
+                    "--secs",
+                    "30",
+                    "--skip-tight"
+                ]),
                 "the S0 budget failed (plan 13)"
             );
         }

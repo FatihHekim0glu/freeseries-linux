@@ -56,7 +56,11 @@ fn apply(call: &Call, patch: Patch) -> Result<(), String> {
     }
     let patch = Json::Obj(obj);
     let from_ui = matches!(call.peer(), Some((Peer::Ui, _)));
-    let changed = if from_ui { settings::patch_from_ui(&patch)? } else { settings::patch(&patch)? };
+    let changed = if from_ui {
+        settings::patch_from_ui(&patch)?
+    } else {
+        settings::patch(&patch)?
+    };
     if changed
         && let Json::Obj(keys) = &patch
         && let Some(ui) = crate::ipc::ui_client()
@@ -126,9 +130,15 @@ fn use_preset(s: &Saved, call: &Call) -> Result<Patch, String> {
     let key = channel_arg(call)?;
     let name: String = call.get("name")?;
     let yours = call.arg("source").and_then(Value::as_str) == Some("library");
-    let preset = find_from(s, &name, yours).ok_or_else(|| format!("no preset called \"{name}\""))?;
+    let preset =
+        find_from(s, &name, yours).ok_or_else(|| format!("no preset called \"{name}\""))?;
     // Flat is applied without a name: `applyPreset(FLAT)`.
-    Ok(put(s, &key, preset, (name != "Flat").then_some(name.as_str())))
+    Ok(put(
+        s,
+        &key,
+        preset,
+        (name != "Flat").then_some(name.as_str()),
+    ))
 }
 
 fn store_preset(s: &Saved, call: &Call) -> Result<Patch, String> {
@@ -307,7 +317,10 @@ fn compare(call: &Call) -> Result<Value, String> {
     let pair = settings::with(|s| -> Result<[NamedPreset; 2], String> {
         let one = |n: &str| {
             find(s, n)
-                .map(|preset| NamedPreset { name: n.into(), preset })
+                .map(|preset| NamedPreset {
+                    name: n.into(),
+                    preset,
+                })
                 .ok_or_else(|| format!("no preset called \"{n}\""))
         };
         Ok([one(&a)?, one(&b)?])
@@ -331,42 +344,82 @@ mod tests {
 
     #[test]
     fn file_names_lose_parametric_eq_and_txt() {
-        assert_eq!(name_of_file(Path::new("/x/HD 650 ParametricEQ.txt")), "HD 650");
+        assert_eq!(
+            name_of_file(Path::new("/x/HD 650 ParametricEQ.txt")),
+            "HD 650"
+        );
         assert_eq!(name_of_file(Path::new("/x/mine.TXT")), "mine");
         assert_eq!(name_of_file(Path::new("/x/plain")), "plain");
     }
 
     #[test]
     fn only_apo_text_is_a_preset() {
-        let p = parse_apo("Preamp: -6.2 dB\nFilter 1: ON PK Fc 105 Hz Gain -2.5 dB Q 0.70\n").unwrap();
+        let p =
+            parse_apo("Preamp: -6.2 dB\nFilter 1: ON PK Fc 105 Hz Gain -2.5 dB Q 0.70\n").unwrap();
         assert_eq!((p.preamp_db, p.bands.len()), (-6.2, 1));
         assert!(parse_apo("hello world").is_err());
     }
 
-    fn run(f: fn(&Saved, &Call) -> Result<Patch, String>, s: &Saved, args: Value) -> Result<Patch, String> {
+    fn run(
+        f: fn(&Saved, &Call) -> Result<Patch, String>,
+        s: &Saved,
+        args: Value,
+    ) -> Result<Patch, String> {
         let id = Value::Null;
         f(s, &Call::new("t", &args, Default::default(), &id))
     }
 
     #[test]
     fn use_store_remove_and_rule() {
-        let s = saved(r#"{"channels":{"main":{"volume":1,"muted":false,"presetName":"Flat","preset":{"preampDb":0,"bands":[]}}},"outputs":[{"id":"o1","name":"Cans"}]}"#);
-        let patch = run(use_preset, &s, json!({"channel": "main", "name": "Bass boost"})).unwrap();
+        let s = saved(
+            r#"{"channels":{"main":{"volume":1,"muted":false,"presetName":"Flat","preset":{"preampDb":0,"bands":[]}}},"outputs":[{"id":"o1","name":"Cans"}]}"#,
+        );
+        let patch = run(
+            use_preset,
+            &s,
+            json!({"channel": "main", "name": "Bass boost"}),
+        )
+        .unwrap();
         let channels = to_js_string(&patch[0].1);
-        assert!(channels.contains("\"presetName\":\"Bass boost\""), "{channels}");
+        assert!(
+            channels.contains("\"presetName\":\"Bass boost\""),
+            "{channels}"
+        );
         assert!(run(use_preset, &s, json!({"channel": "main", "name": "Nope"})).is_err());
 
-        assert_eq!(run(store_preset, &s, json!({"channel": "main", "name": "  "})).unwrap_err(), "Give it a name.");
-        assert!(run(store_preset, &s, json!({"channel": "main", "name": "Bass boost"})).is_err());
-        let p = run(store_preset, &s, json!({"channel": "main", "name": " Mine "})).unwrap();
+        assert_eq!(
+            run(store_preset, &s, json!({"channel": "main", "name": "  "})).unwrap_err(),
+            "Give it a name."
+        );
+        assert!(
+            run(
+                store_preset,
+                &s,
+                json!({"channel": "main", "name": "Bass boost"})
+            )
+            .is_err()
+        );
+        let p = run(
+            store_preset,
+            &s,
+            json!({"channel": "main", "name": " Mine "}),
+        )
+        .unwrap();
         assert!(to_js_string(&p[0].1).contains("\"name\":\"Mine\""));
         let s2 = saved(r#"{"library":[{"name":"Mine","preset":{"preampDb":0,"bands":[]}}]}"#);
         let p = run(remove_preset, &s2, json!({"name": "Mine"})).unwrap();
         assert_eq!(to_js_string(&p[0].1), "[]");
 
-        assert_eq!(rule_patch(&s, "main", None, true).unwrap_err(), "Start audio first.");
+        assert_eq!(
+            rule_patch(&s, "main", None, true).unwrap_err(),
+            "Start audio first."
+        );
         let p = rule_patch(&s, "main", Some("o1"), true).unwrap();
-        assert!(to_js_string(&p[0].1).contains("\"presets\":{\"main\":\"Flat\"}"), "{}", to_js_string(&p[0].1));
+        assert!(
+            to_js_string(&p[0].1).contains("\"presets\":{\"main\":\"Flat\"}"),
+            "{}",
+            to_js_string(&p[0].1)
+        );
         let d = device_of(&s, "main", Some("o1")).unwrap();
         assert_eq!(d["name"], "Cans");
         assert!(d["rule"].is_null());
@@ -377,11 +430,17 @@ mod tests {
         use std::time::Instant;
         let dir = std::env::temp_dir().join(format!("fs-ui-presets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let patch = Json::parse(r#"{"library":[{"name":"Mine","preset":{"preampDb":0,"bands":[]}}]}"#).unwrap();
+        let patch =
+            Json::parse(r#"{"library":[{"name":"Mine","preset":{"preampDb":0,"bands":[]}}]}"#)
+                .unwrap();
         let mut a = settings::Settings::load(dir.join("a.json"));
         assert_eq!(a.state_json(), "{}");
         a.patch(&patch, Instant::now()).unwrap();
-        assert_eq!(a.state_json(), "{}", "a daemon-side patch is not the window's import");
+        assert_eq!(
+            a.state_json(),
+            "{}",
+            "a daemon-side patch is not the window's import"
+        );
         let mut b = settings::Settings::load(dir.join("b.json"));
         b.patch_from_ui(&patch, Instant::now()).unwrap();
         assert!(b.state_json().contains("Mine"));

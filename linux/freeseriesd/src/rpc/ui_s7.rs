@@ -55,7 +55,9 @@ fn match_db(_: &Call) -> Result<Value, String> {
 }
 
 fn set_tone(tone: Option<Tone>) -> Result<(), String> {
-    let engine = cx().engine().ok_or_else(|| "the audio engine is not running".to_string())?;
+    let engine = cx()
+        .engine()
+        .ok_or_else(|| "the audio engine is not running".to_string())?;
     rt::set_probe(&engine.dsp(), tone);
     crate::pw::backend::follow_passivity();
     Ok(())
@@ -85,7 +87,11 @@ fn play(s: &EarState) -> Result<(), String> {
     if s.done() {
         return set_tone(None);
     }
-    set_tone(Some(Tone { hz: EAR_BANDS[s.band] as f32, db: s.db as f32, reference_db: REFERENCE_DB as f32 }))
+    set_tone(Some(Tone {
+        hz: EAR_BANDS[s.band] as f32,
+        db: s.db as f32,
+        reference_db: REFERENCE_DB as f32,
+    }))
 }
 
 fn hook() {
@@ -102,8 +108,10 @@ fn hook() {
 /// The output the pages act on: the playing one, or the first (`editingOutput`).
 fn editing() -> Option<(String, String)> {
     let active = active_id();
-    settings::with(|s| plan::editing_output(&s.outputs, active.as_deref()).map(|o| (o.id.clone(), o.name.clone())))
-        .flatten()
+    settings::with(|s| {
+        plan::editing_output(&s.outputs, active.as_deref()).map(|o| (o.id.clone(), o.name.clone()))
+    })
+    .flatten()
 }
 
 fn active_id() -> Option<String> {
@@ -119,19 +127,35 @@ fn today() -> String {
         let t = libc::time(std::ptr::null_mut());
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut tm);
-        format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
+        format!(
+            "{:04}-{:02}-{:02}",
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday
+        )
     }
 }
 
 fn patch(v: Value) -> Result<(), String> {
-    let j = crate::policy::settings::Json::parse(&v.to_string()).ok_or("could not build the settings patch")?;
+    let j = crate::policy::settings::Json::parse(&v.to_string())
+        .ok_or("could not build the settings patch")?;
     settings::patch(&j).map(|_| ())
 }
 
 /// Sets `earTest` on output `id` (whole `outputs` array patched, as the settings merge replaces arrays).
-fn store_result(id: &str, correction: &Option<String>, points: &[crate::policy::eqmath::EarPoint]) -> Result<(), String> {
-    let mut outputs = settings::with(|s| serde_json::to_value(&s.outputs).unwrap_or(Value::Null)).unwrap_or(Value::Null);
-    for o in outputs.as_array_mut().into_iter().flatten().filter(|o| o["id"] == id) {
+fn store_result(
+    id: &str,
+    correction: &Option<String>,
+    points: &[crate::policy::eqmath::EarPoint],
+) -> Result<(), String> {
+    let mut outputs = settings::with(|s| serde_json::to_value(&s.outputs).unwrap_or(Value::Null))
+        .unwrap_or(Value::Null);
+    for o in outputs
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter(|o| o["id"] == id)
+    {
         o["earTest"] = json!({ "date": today(), "correction": correction, "points": points });
     }
     patch(json!({ "outputs": outputs }))
@@ -150,14 +174,24 @@ fn ear_begin(_: &Call) -> Result<Value, String> {
         None
     } else {
         settings::with(|s| {
-            s.outputs.iter().find(|o| o.id == id).and_then(|o| o.correction.clone().flatten()).map(|c| c.name)
+            s.outputs
+                .iter()
+                .find(|o| o.id == id)
+                .and_then(|o| o.correction.clone().flatten())
+                .map(|c| c.name)
         })
         .flatten()
     };
     let s = eqmath::start_ear();
     play(&s)?;
     let v = view(&s);
-    EAR.with(|e| *e.borrow_mut() = Some(Run { state: s, output: id, correction }));
+    EAR.with(|e| {
+        *e.borrow_mut() = Some(Run {
+            state: s,
+            output: id,
+            correction,
+        })
+    });
     Ok(v)
 }
 
@@ -180,14 +214,22 @@ fn ear_answer(call: &Call) -> Result<Value, String> {
 
 /// `ear_save {}`: the editing output's stored ear test as the library preset "Ear test, {device}".
 fn ear_save(_: &Call) -> Result<Value, String> {
-    let Some((id, name)) = editing() else { return Err("no output saved yet".into()) };
-    let points = settings::with(|s| s.outputs.iter().find(|o| o.id == id).and_then(|o| o.ear_test.clone()))
-        .flatten()
-        .map(|t| t.points)
-        .ok_or("no ear test result yet")?;
+    let Some((id, name)) = editing() else {
+        return Err("no output saved yet".into());
+    };
+    let points = settings::with(|s| {
+        s.outputs
+            .iter()
+            .find(|o| o.id == id)
+            .and_then(|o| o.ear_test.clone())
+    })
+    .flatten()
+    .map(|t| t.points)
+    .ok_or("no ear test result yet")?;
     let preset_name = format!("Ear test, {}", plan::short_name(&name));
     let preset = serde_json::to_value(eqmath::ear_preset(&points)).map_err(|e| e.to_string())?;
-    let mut lib = settings::with(|s| serde_json::to_value(&s.library).unwrap_or(Value::Null)).unwrap_or(Value::Null);
+    let mut lib = settings::with(|s| serde_json::to_value(&s.library).unwrap_or(Value::Null))
+        .unwrap_or(Value::Null);
     let arr = lib.as_array_mut().ok_or("library is not a list")?;
     arr.retain(|p| p["name"] != preset_name.as_str());
     arr.push(json!({ "name": preset_name, "preset": preset }));

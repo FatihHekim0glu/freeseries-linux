@@ -66,7 +66,11 @@ fn search(call: &Call) -> Result<Value, String> {
 }
 
 /// The entry with exactly this name and path in an index stream.
-pub fn find_path(r: impl BufRead, name: &str, path: &str) -> std::io::Result<Option<autoeq::Entry>> {
+pub fn find_path(
+    r: impl BufRead,
+    name: &str,
+    path: &str,
+) -> std::io::Result<Option<autoeq::Entry>> {
     let mut hit = None;
     autoeq::for_each_entry(r, |e| {
         if e.name == name && e.path == path {
@@ -87,7 +91,9 @@ fn fetch(call: &Call) -> Handled {
     let path: Option<String> = call.get("path").ok().filter(|p: &String| !p.is_empty());
     let cx = cx();
     let found = match &path {
-        Some(p) => autoeq::open_index(&cx).and_then(|r| find_path(r, &name, p).map_err(|e| e.to_string())),
+        Some(p) => {
+            autoeq::open_index(&cx).and_then(|r| find_path(r, &name, p).map_err(|e| e.to_string()))
+        }
         None => autoeq::find_cached(&cx, &name),
     };
     let entry = match found {
@@ -123,7 +129,10 @@ mod tests {
         assert_eq!(h[0]["source"], "Rtings");
         assert_eq!(hits(INDEX.as_bytes(), "a", 40).unwrap().len(), 0);
         assert_eq!(hits(INDEX.as_bytes(), "apple", 1).unwrap().len(), 1);
-        assert_eq!(hits(INDEX.as_bytes(), "hd 600", 40).unwrap()[0]["source"], "oratory1990 on GRAS 43AG-7");
+        assert_eq!(
+            hits(INDEX.as_bytes(), "hd 600", 40).unwrap()[0]["source"],
+            "oratory1990 on GRAS 43AG-7"
+        );
     }
 
     #[test]
@@ -133,8 +142,14 @@ mod tests {
         let h = hits(idx.as_bytes(), "hd 650", 40).unwrap();
         assert_eq!(h.len(), 2);
         let p2 = h[1]["path"].as_str().unwrap();
-        let e = find_path(idx.as_bytes(), "Sennheiser HD 650", p2).unwrap().unwrap();
+        let e = find_path(idx.as_bytes(), "Sennheiser HD 650", p2)
+            .unwrap()
+            .unwrap();
         assert_eq!(e.source, "crinacle");
-        assert!(find_path(idx.as_bytes(), "Sennheiser HD 650", "nope").unwrap().is_none());
+        assert!(
+            find_path(idx.as_bytes(), "Sennheiser HD 650", "nope")
+                .unwrap()
+                .is_none()
+        );
     }
 }

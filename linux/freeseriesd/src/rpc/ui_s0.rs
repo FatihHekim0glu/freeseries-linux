@@ -33,7 +33,17 @@ mod tests {
     #[test]
     fn status_event_matches_snapshot_shape() {
         assert_eq!(status_event(&Status::Stopped), json!({"state": "stopped"}));
-        assert_eq!(status_event(&Status::Running { output: "pw:x".into() }), json!({"state": "running", "output": "pw:x"}));
-        assert_eq!(status_event(&Status::Reconnecting { error: "gone".into() }), json!({"state": "reconnecting", "error": "gone"}));
+        assert_eq!(
+            status_event(&Status::Running {
+                output: "pw:x".into()
+            }),
+            json!({"state": "running", "output": "pw:x"})
+        );
+        assert_eq!(
+            status_event(&Status::Reconnecting {
+                error: "gone".into()
+            }),
+            json!({"state": "reconnecting", "error": "gone"})
+        );
     }
 }

@@ -24,13 +24,21 @@ mod tests {
     #[test]
     fn other_commands_are_not_ours() {
         let (args, id) = (json!({}), json!(1));
-        assert!(matches!(handle(&Call::new("headset_set", &args, 1, &id)), Handled::NotMine));
+        assert!(matches!(
+            handle(&Call::new("headset_set", &args, 1, &id)),
+            Handled::NotMine
+        ));
     }
 
     #[test]
     fn bad_arguments_are_refused() {
         let id = json!(1);
-        for args in [json!({}), json!({"key": "sidetone"}), json!({"key": "sidetone", "value": "x"}), json!({"value": 1})] {
+        for args in [
+            json!({}),
+            json!({"key": "sidetone"}),
+            json!({"key": "sidetone", "value": "x"}),
+            json!({"value": 1}),
+        ] {
             match handle(&Call::new("headset_setting", &args, 1, &id)) {
                 Handled::Now(Err(e)) => assert!(e.contains("headset_setting"), "{e}"),
                 _ => panic!("expected a refusal for {args}"),

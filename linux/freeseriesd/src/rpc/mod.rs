@@ -22,8 +22,8 @@ pub mod setup;
 pub mod spatial;
 pub mod ui_devices;
 pub mod ui_headset;
-pub mod ui_s0;
 pub mod ui_presets;
+pub mod ui_s0;
 pub mod ui_s7;
 
 use serde::Deserialize;
