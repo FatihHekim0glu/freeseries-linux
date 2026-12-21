@@ -2,7 +2,7 @@
 // with the page title, page-specific header controls and the window buttons, then the page.
 // Pages are separate components in ui/pages/*.slint; `if` creates a page only while it is shown, so a hidden
 // page costs no memory and its Rust module (src/pages/*.rs) can stop its streams on the page change.
-import { Theme, Swatch, StatusDot, Toast, Cap } from "theme.slint";
+import { Theme, Swatch, StatusDot, Toast, Cap, Tooltip } from "theme.slint";
 import { Shell, Titles, NavItem } from "shell.slint";
 import { EqPage, EqHeader, EqState } from "pages/eq.slint";
 import { PresetPicker, PresetsState } from "pages/presets.slint";
@@ -101,6 +101,7 @@ component WinButton inherits Rectangle {
     in property <string> glyph;
     in property <string> label;
     in property <bool> close: false;
+    out property <bool> hovered: ta.has-hover;
     callback clicked();
     width: 46px;
     background: ta.has-hover ? (root.close ? Theme.close-hover : Theme.raise) : transparent;
@@ -269,7 +270,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         WinButton { glyph: "M1 5 L9 5"; label: "Minimize"; clicked => { Shell.win-minimize(); } }
                         WinButton { glyph: "M1.5 1.5 L8.5 1.5 L8.5 8.5 L1.5 8.5 Z"; label: "Maximize"; clicked => { Shell.win-toggle-maximize(); } }
-                        WinButton { glyph: "M1.5 1.5 L8.5 8.5 M8.5 1.5 L1.5 8.5"; label: "Close. Audio keeps running."; close: true; clicked => { Shell.win-close(); } }
+                        close-button := WinButton { glyph: "M1.5 1.5 L8.5 8.5 M8.5 1.5 L1.5 8.5"; label: "Close"; close: true; clicked => { Shell.win-close(); } }
                     }
                 }
             }
@@ -289,6 +290,14 @@ export component AppWindow inherits Window {
                 if Shell.page == "log": LogPage { }
             }
         }
+    }
+
+    // the close button's tooltip: the window ends, the daemon keeps the audio running (no hover timer)
+    Tooltip {
+        text: "Close. Audio keeps running.";
+        shown: close-button.hovered;
+        x: root.width - self.width - 6px;
+        y: Theme.toolbar-h - 10px;
     }
 
     // toast, above everything

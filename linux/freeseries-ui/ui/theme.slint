@@ -101,21 +101,21 @@ export component Swatch inherits Rectangle {
 export component StatusDot inherits Rectangle {
     // "running" / "online" green, "offline" red, "reconnecting" amber, else faint
     in property <string> state: "";
-    // The pulse (reconnecting only, 1.2 s: opacity 1 -> .35 -> 1) is a 600 ms timer that exists only while a dot
-    // pulses; every other state has no timer and no animation, so an idle window wakes up never.
-    property <bool> dim: false;
+    // The pulse (reconnecting only, 1.2 s, opacity 1 -> .35 -> 1) is eight 150 ms steps of a timer that exists only
+    // while a dot pulses (7 wakeups a second, no animation that would redraw every frame); every other state has
+    // no timer, so an idle window wakes up never.
+    property <float> phase: 0;
     width: 8px;
     height: 8px;
     border-radius: 4px;
-    opacity: root.dim ? 0.35 : 1;
-    animate opacity { duration: 600ms; easing: ease-in-out; }
-    changed state => { root.dim = false; }
+    opacity: root.state == "reconnecting" ? [1.0, 0.9, 0.65, 0.4, 0.35, 0.4, 0.65, 0.9][root.phase] : 1;
+    changed state => { root.phase = 0; }
     if root.state == "reconnecting": Rectangle {
         width: 0px;
         height: 0px;
         Timer {
-            interval: 600ms;
-            triggered => { root.dim = !root.dim; }
+            interval: 150ms;
+            triggered => { root.phase = Math.mod(root.phase + 1, 8); }
         }
     }
     background: root.state == "running" || root.state == "online" ? Theme.go : root.state == "offline" ? Theme.red : root.state == "reconnecting" ? Theme.amber : Theme.faint;
@@ -231,6 +231,17 @@ export component FsSwitch inherits Rectangle {
         border-radius: 8px;
         background: root.checked ? Theme.ground : #c9cacd;
         animate x { duration: Theme.t-switch; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
+    // Space and Enter toggle it, as the React checkbox does (Tab reaches it).
+    FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") {
+                root.toggled(!root.checked);
+                return accept;
+            }
+            reject
+        }
     }
     TouchArea {
         enabled: root.enabled;

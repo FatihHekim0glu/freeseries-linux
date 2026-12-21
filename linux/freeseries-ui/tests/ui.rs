@@ -179,6 +179,48 @@ fn ear_test_starts_answers_and_stops() {
 }
 
 #[test]
+fn raise_with_a_token_opens_the_page_the_second_launch_names() {
+    let _g = serial();
+    let mut u = Ui::start("raise", Some("settings"));
+    u.wait_page("settings");
+    let second = |page: &str| {
+        let st = std::process::Command::new(env!("CARGO_BIN_EXE_freeseries-ui")).args(["--page", page]).env("XDG_ACTIVATION_TOKEN", "fs-test-token").status().expect("second launch");
+        assert!(st.success(), "a second launch exits 0 at once");
+    };
+    second("mic");
+    u.wait_page("mic");
+    // `compare`: the channel page (of the channel the comparison runs on; none runs here, so the editing channel)
+    second("compare");
+    u.wait_page("channel");
+    // the window is still alive and answers after the activation request
+    assert!(u.exists("button:Close"));
+}
+
+#[test]
+fn first_page_and_state_come_from_the_daemon() {
+    let _g = serial();
+    let shell = ctl("ui_shell", json!({}));
+    let first = shell["firstPage"].as_str().unwrap().to_string();
+    assert!(["setup", "mixer", "devices"].contains(&first.as_str()), "{first}");
+    assert!(ctl("ui_state_get", json!({})).as_object().is_some_and(|o| !o.is_empty()), "ui_state_get answers the whole of Saved");
+    let mut u = Ui::start("firstpage", None);
+    u.wait_page(&first);
+    // the sidebar's status block is the daemon's line
+    let line = shell["status"]["line"].as_str().unwrap().to_string();
+    if !line.is_empty() && shell["status"]["state"] != "running" {
+        u.wait_for(&line);
+    }
+}
+
+#[test]
+fn selftest_flag_asks_the_daemon_and_opens_no_window() {
+    let _g = serial();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_freeseries-ui")).arg("--selftest").output().expect("selftest");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(Ui::windows_left().is_empty());
+}
+
+#[test]
 fn zz_close_ends_the_process_and_leaves_nothing() {
     let _g = serial();
     let mut u = Ui::start("close", None);

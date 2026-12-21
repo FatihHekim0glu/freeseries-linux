@@ -216,12 +216,14 @@ export component PresetPicker inherits Rectangle {
                             min-width: 0px;
                             options: PresetsState.all-names;
                             current <=> PresetsState.pair-a;
+                            selected(k) => { PresetsState.pair-a = k; }
                         }
                         Select {
                             horizontal-stretch: 1;
                             min-width: 0px;
                             options: PresetsState.all-names;
                             current <=> PresetsState.pair-b;
+                            selected(k) => { PresetsState.pair-b = k; }
                         }
                         FsButton {
                             text: "Start";
@@ -259,7 +261,7 @@ export component PresetPicker inherits Rectangle {
                             label: PresetsState.rule-label;
                             checked <=> PresetsState.rule-on;
                             enabled: PresetsState.rule-enabled;
-                            toggled(on) => { PresetsState.set-rule(on); }
+                            toggled(on) => { PresetsState.rule-on = on; PresetsState.set-rule(on); }
                         }
                     }
                     if PresetsState.has-device: Text {
