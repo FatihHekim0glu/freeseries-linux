@@ -48,6 +48,7 @@ export global MicState {
     in property <string> preamp-shown;
     in property <string> preamp-raw;
     in property <image> graph;
+    in property <image> spec-graph;
     in property <string> readout;
     in property <length> readout-x;
     in property <length> readout-y;
@@ -69,13 +70,13 @@ export global MicState {
     callback graph-move(length, length);
     callback graph-up();
     callback graph-double(length, length);
-    callback graph-scroll(length, length, length);
+    callback graph-scroll(length, length, length) -> bool;
     callback select-band(int);
     callback remove-band(int);
     callback add-band();
     callback set-kind(int, int);
     callback edit-field(int, int, string);   // band, 0 freq 1 gain 2 q (3 preamp, band -1), text
-    callback step-field(int, int, int, bool);
+    callback step-field(int, int, int, bool) -> string;
     callback lower-preamp();
 }
 
@@ -103,10 +104,17 @@ component MicSwitch inherits Rectangle {
         background: root.checked ? Theme.ground : #c9cacd;
         animate x { duration: Theme.t-switch; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.toggled(!root.checked); return accept; }
+            reject
+        }
+    }
     TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.toggled(!root.checked); }
+        clicked => { fs.focus(); root.toggled(!root.checked); }
     }
 }
 
@@ -138,6 +146,14 @@ component MicSlider inherits Rectangle {
         border-width: 1px;
         border-color: #00000080;
     }
+    fs := FocusScope {
+        key-pressed(e) => {
+            let d = root.step > 0 ? root.step : (root.maximum - root.minimum) / 20;
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.changed(Math.max(root.minimum, root.value - d)); return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.changed(Math.min(root.maximum, root.value + d)); return accept; }
+            reject
+        }
+    }
     ta := TouchArea {
         mouse-cursor: pointer;
         function set(x: length) {
@@ -146,7 +162,7 @@ component MicSlider inherits Rectangle {
             let v = root.step > 0 ? root.minimum + Math.round((raw - root.minimum) / root.step) * root.step : raw;
             if (v != root.value) { root.changed(v); }
         }
-        pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.set(self.mouse-x); } }
+        pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { fs.focus(); self.set(self.mouse-x); } }
         moved => { if (self.pressed) { self.set(self.mouse-x); } }
         double-clicked => { root.reset(); }
     }
@@ -159,13 +175,13 @@ component NumCell inherits Rectangle {
     in property <string> label;
     in property <bool> selected: false;
     callback edited(string);
-    callback step(int, bool);
+    callback step(int, bool) -> string;
     callback focused();
     height: 30px;
     border-radius: Theme.r-control;
     border-width: 1px;
-    border-color: ti.has-focus ? Theme.line-3 : root.selected ? Theme.line-2 : transparent;
-    background: ti.has-focus ? Theme.well : root.selected ? Theme.raise : transparent;
+    border-color: ti.has-focus ? Theme.mic : root.selected ? Theme.mic : Theme.line-2;
+    background: Theme.well;
     accessible-role: text-input;
     accessible-label: root.label;
     ti := TextInput {
@@ -174,18 +190,18 @@ component NumCell inherits Rectangle {
         height: parent.height;
         text: root.shown;
         vertical-alignment: center;
-        horizontal-alignment: center;
+        horizontal-alignment: left;
         single-line: true;
         font-size: Theme.fs-body;
-        color: Theme.ink;
+        color: root.selected ? Theme.mic : Theme.ink;
         selection-background-color: Theme.selection;
         selection-foreground-color: #ffffff;
         edited => { root.edited(self.text); }
         accepted => { self.clear-focus(); }
         key-pressed(e) => {
             if (e.text == Key.Escape) { self.clear-focus(); return accept; }
-            if (e.text == Key.UpArrow) { root.step(1, e.modifiers.shift); return accept; }
-            if (e.text == Key.DownArrow) { root.step(-1, e.modifiers.shift); return accept; }
+            if (e.text == Key.UpArrow) { self.text = root.step(1, e.modifiers.shift); self.select-all(); return accept; }
+            if (e.text == Key.DownArrow) { self.text = root.step(-1, e.modifiers.shift); self.select-all(); return accept; }
             reject
         }
         changed has-focus => {
@@ -311,19 +327,19 @@ component BandTable inherits Rectangle {
                     shown: b.fc-shown; raw: b.fc-raw; label: "Band " + (i + 1) + " frequency"; selected: MicState.selected == i;
                     focused => { MicState.select-band(i); }
                     edited(t) => { MicState.edit-field(i, 0, t); }
-                    step(d, s) => { MicState.step-field(i, 0, d, s); }
+                    step(d, s) => { return MicState.step-field(i, 0, d, s); }
                 }
                 NumCell {
                     shown: b.gain-shown; raw: b.gain-raw; label: "Band " + (i + 1) + " gain"; selected: MicState.selected == i;
                     focused => { MicState.select-band(i); }
                     edited(t) => { MicState.edit-field(i, 1, t); }
-                    step(d, s) => { MicState.step-field(i, 1, d, s); }
+                    step(d, s) => { return MicState.step-field(i, 1, d, s); }
                 }
                 NumCell {
                     shown: b.q-shown; raw: b.q-raw; label: "Band " + (i + 1) + " width (Q)"; selected: MicState.selected == i;
                     focused => { MicState.select-band(i); }
                     edited(t) => { MicState.edit-field(i, 2, t); }
-                    step(d, s) => { MicState.step-field(i, 2, d, s); }
+                    step(d, s) => { return MicState.step-field(i, 2, d, s); }
                 }
             }
             Rectangle { horizontal-stretch: 1; min-width: 8px; }
@@ -349,7 +365,7 @@ component BandTable inherits Rectangle {
                 NumCell {
                     shown: MicState.preamp-shown; raw: MicState.preamp-raw; label: "Preamp";
                     edited(t) => { MicState.edit-field(-1, 3, t); }
-                    step(d, s) => { MicState.step-field(-1, 3, d, s); }
+                    step(d, s) => { return MicState.step-field(-1, 3, d, s); }
                 }
             }
         }
@@ -369,6 +385,7 @@ component Graph inherits Rectangle {
     property <length> ph: root.height - self.pt - self.pb;
     changed width => { MicState.graph-resized(self.width, self.height); }
     init => { MicState.graph-resized(self.width, self.height); }
+    Image { width: parent.width; height: parent.height; source: MicState.spec-graph; image-fit: fill; }
     Image { width: parent.width; height: parent.height; source: MicState.graph; image-fit: fill; }
     for hz in [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]: Text {
         x: root.pl + root.pw * Math.log(hz / 20, 10) / 3 - (hz == 20 ? 0px : hz == 20000 ? 30px : 15px);
@@ -409,12 +426,13 @@ component Graph inherits Rectangle {
         }
         moved => { if (self.pressed) { MicState.graph-move(self.mouse-x, self.mouse-y); } }
         double-clicked => { MicState.graph-double(self.mouse-x, self.mouse-y); }
-        scroll-event(e) => { MicState.graph-scroll(self.mouse-x, self.mouse-y, e.delta-y); accept }
+        scroll-event(e) => { if (MicState.graph-scroll(self.mouse-x, self.mouse-y, e.delta-y)) { accept } else { reject } }
     }
 }
 
 export component MicPage inherits Rectangle {
     PageScroll {
+        max-content-width: 1040px;
         content-y <=> MicState.scroll-y;
         if !MicState.has-cable: VerticalLayout {
             spacing: Theme.sp-md;
@@ -497,10 +515,12 @@ export component MicPage inherits Rectangle {
                     }
                 }
             }
-            Card {
-                horizontal-stretch: 2;
-                preferred-width: 200px;
-                min-width: 0px;
+            VerticalLayout {
+              horizontal-stretch: 2;
+              preferred-width: 200px;
+              min-width: 0px;
+              alignment: start;
+              Card {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 14px;
@@ -516,6 +536,7 @@ export component MicPage inherits Rectangle {
                     }
                     if MicState.on && MicState.error != "": Notice { text: MicState.error; }
                 }
+              }
             }
         }
         if MicState.has-cable: H2 { text: "Mic EQ"; }
