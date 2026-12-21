@@ -175,6 +175,7 @@ component OutRowItem inherits Rectangle {
     // the whole row drags (DV-05): after 4 px of movement, so a click on the row does nothing
     drag := TouchArea {
         property <bool> active;
+        mouse-cursor: self.active ? MouseCursor.grabbing : MouseCursor.grab;
         pointer-event(e) => {
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
                 if (self.active) { root.drag-ended(); }
