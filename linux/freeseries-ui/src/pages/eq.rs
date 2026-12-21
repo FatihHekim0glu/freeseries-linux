@@ -237,7 +237,18 @@ pub fn init(app: &AppWindow, client: &Client) {
         push();
     });
 
-    client.on_settings(|_| reload());
+    client.on_settings(|changed| {
+        // Our own edits come back through the listeners too (the daemon does not echo them): while one is on its way the cache
+        // is one step behind what the user sees, so it must not overwrite it.
+        let ours = ST.with(|s| {
+            let s = s.borrow();
+            s.in_flight || s.pending.is_some()
+        });
+        let only_channels = changed.as_object().is_some_and(|o| o.len() == 1 && o.contains_key("channels"));
+        if !(ours && only_channels) {
+            reload();
+        }
+    });
     client.on_event("devices", |_| refresh_playing());
     client.on_conn(|up| {
         if up {
@@ -259,17 +270,21 @@ pub fn init(app: &AppWindow, client: &Client) {
         let ms = std::env::var("FREESERIES_UI_EQ_SCRIPT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(3000u64);
         t.start(TimerMode::SingleShot, Duration::from_millis(ms), move || run_script(&script));
     }
-    crate::shell::on_page(|view, channel| {
-        if view == "channel" {
+    crate::shell::on_page(|view, channel| match view {
+        // The window is minimised: no stream. The page itself stays; the shell tells us the view again when it is back.
+        "" => stop_spectrum(),
+        "channel" => {
             ST.with(|s| {
                 if !channel.is_empty() {
                     s.borrow_mut().key = channel.to_string();
                 }
             });
             reload();
-        } else {
-            leave();
+            if ST.with(|s| s.borrow().shown) {
+                start_spectrum();
+            }
         }
+        _ => leave(),
     });
 }
 
