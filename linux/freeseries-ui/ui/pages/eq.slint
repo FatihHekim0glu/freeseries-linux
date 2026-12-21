@@ -336,28 +336,6 @@ export component EqPage inherits Rectangle {
                         Text { text: EqState.readout-q; font-size: Theme.fs-label; color: Theme.dim; vertical-alignment: center; }
                     }
                 }
-                if EqState.empty: Rectangle {
-                    x: graph.width - self.width - 12px;
-                    y: 10px;
-                    width: emp.preferred-width + 20px + 12px + choose.preferred-width;
-                    height: 26px;
-                    border-radius: Theme.r-control;
-                    background: Theme.surface;
-                    emp := Text {
-                        x: 10px;
-                        text: "Flat \u{b7} double-click the graph to add a band";
-                        font-size: Theme.fs-label;
-                        color: Theme.dim;
-                        vertical-alignment: center;
-                        height: parent.height;
-                    }
-                    choose := FsLink {
-                        x: emp.x + emp.preferred-width + 12px;
-                        y: (parent.height - self.height) / 2;
-                        text: "Choose a preset";
-                        clicked => { PresetsState.open-request += 1; }
-                    }
-                }
                 fs := FocusScope {
                     accessible-role: groupbox;
                     accessible-label: "Frequency response. Double-click to add a band.";
@@ -382,6 +360,28 @@ export component EqPage inherits Rectangle {
                             if (EqState.g-wheel(self.mouse-x, self.mouse-y, e.delta-y)) { return accept; }
                             reject
                         }
+                    }
+                }
+                if EqState.empty: Rectangle {
+                    x: graph.width - self.width - 12px;
+                    y: 10px;
+                    width: emp.preferred-width + 20px + 12px + choose.preferred-width;
+                    height: 26px;
+                    border-radius: Theme.r-control;
+                    background: Theme.surface;
+                    emp := Text {
+                        x: 10px;
+                        text: "Flat \u{b7} double-click the graph to add a band";
+                        font-size: Theme.fs-label;
+                        color: Theme.dim;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                    choose := FsLink {
+                        x: emp.x + emp.preferred-width + 12px;
+                        y: (parent.height - self.height) / 2;
+                        text: "Choose a preset";
+                        clicked => { PresetsState.open-request += 1; }
                     }
                 }
                 Rectangle { border-radius: Theme.r-panel; border-width: 1px; border-color: Theme.line; }

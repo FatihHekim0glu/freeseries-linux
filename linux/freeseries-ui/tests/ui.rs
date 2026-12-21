@@ -369,6 +369,17 @@ fn eq_double_click_adds_and_removes_a_band() {
 }
 
 #[test]
+fn eq_choose_a_preset_link_opens_the_picker() {
+    let _g = serial();
+    let mut u = eq_page("eqchoose", &[]);
+    u.wait_for("text:Choose a preset");
+    let before = u.list().len();
+    u.click("text:Choose a preset");
+    u.wait("preset popover", 5000, |u| u.list().len() > before);
+    u.shot("choose");
+}
+
+#[test]
 fn eq_keyboard_nudges_the_selected_band() {
     let _g = serial();
     let mut u = eq_page("eqkeys", &THREE);
@@ -443,7 +454,7 @@ fn eq_bypass_and_loud_reach_the_daemon() {
 }
 
 /// (CPU clock ticks, context switches) of every thread of a process.
-fn proc_cost(pid: u32) -> (u64, u64) {
+fn eq_proc_cost(pid: u32) -> (u64, u64) {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     let rest = stat.rsplit_once(')').map(|x| x.1.to_string()).unwrap_or_default();
     let f: Vec<&str> = rest.split_whitespace().collect();
@@ -472,10 +483,10 @@ fn eq_cost_silence_tone_drag() {
     let secs = 10.0;
     let hz = 100.0; // CLK_TCK
     let measure = |label: &str, run: &mut dyn FnMut()| {
-        let (w0, d0, t0) = (proc_cost(win), proc_cost(dmn), std::time::Instant::now());
+        let (w0, d0, t0) = (eq_proc_cost(win), eq_proc_cost(dmn), std::time::Instant::now());
         run();
         let s = t0.elapsed().as_secs_f64();
-        let (w1, d1) = (proc_cost(win), proc_cost(dmn));
+        let (w1, d1) = (eq_proc_cost(win), eq_proc_cost(dmn));
         println!(
             "COST {label}: window cpu {:.2} %  {:.0} switches/s | daemon cpu {:.2} %  {:.0} switches/s",
             (w1.0 - w0.0) as f64 / hz / s * 100.0, (w1.1 - w0.1) as f64 / s, (d1.0 - d0.0) as f64 / hz / s * 100.0, (d1.1 - d0.1) as f64 / s

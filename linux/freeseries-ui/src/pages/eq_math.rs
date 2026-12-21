@@ -135,7 +135,7 @@ pub fn format_hz(hz: f64) -> String {
     }
 }
 
-/// EqGraph writes a true minus sign (U+2212); the system font of the software renderer has no glyph for it, so a hyphen.
+/// EqGraph writes a true minus sign (U+2212); the font renders it.
 pub fn format_db(db: f64) -> String {
     format!("{}{:.1} dB", if db > 0.0 { "+" } else if db < 0.0 { "\u{2212}" } else { "" }, db.abs())
 }
