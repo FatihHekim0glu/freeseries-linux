@@ -16,7 +16,11 @@ struct St {
     features: Value,
     access: String,
     taking: bool,
+    giving: bool,
+    taken_over: bool,
     take_error: String,
+    /// What the settings rows were last built from; rows are rebuilt only when it changes.
+    sig: String,
 }
 thread_local! { static ST: RefCell<St> = RefCell::new(St::default()); }
 
@@ -77,12 +81,13 @@ thread_local! { static META: RefCell<Vec<(String, i64, bool)>> = const { RefCell
 fn render() {
     let Some(app) = ST.with(|s| s.borrow().app.as_ref().and_then(Weak::upgrade)) else { return };
     let c = Client::get();
-    let settings = c.settings();
     let g = app.global::<HeadsetState>();
     ST.with(|s| {
-        let s = s.borrow();
+        let mut s = s.borrow_mut();
         g.set_access(s.access.as_str().into());
         g.set_taking(s.taking);
+        g.set_giving(s.giving);
+        g.set_taken_over(s.taken_over);
         g.set_take_error(s.take_error.as_str().into());
         g.set_status(status(&s.state).into());
         let has = s.features.is_object();
@@ -90,18 +95,31 @@ fn render() {
         g.set_model(s.features.get("model").and_then(Value::as_str).unwrap_or("").into());
         g.set_has_dial(s.features.get("dial").and_then(Value::as_bool) == Some(true));
         g.set_has_display(s.features.get("display").is_some_and(|d| !d.is_null()));
-        let saved = settings.get("headsetSettings").cloned().unwrap_or(Value::Null);
-        let (rows, meta) = if has { setting_rows(&s.features, &saved) } else { (vec![], vec![]) };
-        META.with(|m| *m.borrow_mut() = meta);
-        g.set_settings(ModelRc::new(VecModel::from(rows)));
+        let saved = c.settings_get("headsetSettings").unwrap_or(Value::Null);
+        let sig = format!("{}|{}", s.features, saved);
+        if sig != s.sig {
+            s.sig = sig;
+            let (rows, meta) = if has { setting_rows(&s.features, &saved) } else { (vec![], vec![]) };
+            META.with(|m| *m.borrow_mut() = meta);
+            g.set_settings(ModelRc::new(VecModel::from(rows)));
+        }
     });
-    g.set_dial(settings.get("dial").and_then(Value::as_bool).unwrap_or(true));
-    g.set_show_balance(settings.get("display").and_then(Value::as_bool).unwrap_or(true));
-    let screen = settings.get("screen").cloned().unwrap_or(Value::Null);
+    g.set_dial(c.settings_get("dial").and_then(|v| v.as_bool()).unwrap_or(true));
+    g.set_show_balance(c.settings_get("display").and_then(|v| v.as_bool()).unwrap_or(true));
+    let screen = c.settings_get("screen").unwrap_or(Value::Null);
     g.set_screen_mode(screen.get("mode").and_then(Value::as_str).unwrap_or("stock").into());
     g.set_shift(screen.get("shift").and_then(Value::as_bool).unwrap_or(true));
     let idle = screen.get("idleMinutes").and_then(Value::as_i64).unwrap_or(5);
     g.set_idle(IDLE.iter().position(|m| *m == idle).map_or(-1, |i| i as i32));
+}
+
+fn refresh_asm() {
+    Client::get().call("asm_status", json!({}), |r| {
+        if let Ok(v) = r {
+            ST.with(|s| s.borrow_mut().taken_over = v.get("takenOver").and_then(Value::as_bool) == Some(true));
+            render();
+        }
+    });
 }
 
 fn refresh_features() {
@@ -162,17 +180,8 @@ pub fn init(app: &AppWindow, client: &Client) {
             return;
         }
         let value = min + idx;
-        let model = ST.with(|s| s.borrow().features.get("model").and_then(Value::as_str).unwrap_or("").to_string());
-        let c = Client::get();
-        let mut saved = match c.settings_get("headsetSettings") {
-            Some(Value::Object(m)) => m,
-            _ => serde_json::Map::new(),
-        };
-        saved.insert(format!("{model}:{key}"), json!(value));
-        c.patch(json!({ "headsetSettings": saved }));
-        // A refusal (read-only access) is swallowed: the choice is stored and the daemon resends it when it can.
-        c.fire("headset_set", json!({ "key": key, "value": value }));
-        render();
+        // The daemon stores it under "<model>:<key>" and sends it; a refusal (read-only access) is swallowed as in React.
+        Client::get().call("headset_setting", json!({ "key": key, "value": value }), |_| {});
     });
     g.on_take_over(|| {
         ST.with(|s| {
@@ -190,6 +199,26 @@ pub fn init(app: &AppWindow, client: &Client) {
                 }
             });
             render();
+            refresh_asm();
+        });
+    });
+    g.on_give_back(|| {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.giving = true;
+            s.take_error.clear();
+        });
+        render();
+        Client::get().call("asm_giveback", json!({}), |r| {
+            ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.giving = false;
+                if let Err(e) = r {
+                    s.take_error = e;
+                }
+            });
+            render();
+            refresh_asm();
         });
     });
 
@@ -209,8 +238,14 @@ pub fn init(app: &AppWindow, client: &Client) {
     client.on_event("headset-access", |d| {
         ST.with(|s| s.borrow_mut().access = d.get("access").and_then(Value::as_str).unwrap_or("").to_string());
         render();
+        refresh_asm();
     });
-    client.on_settings(|_| render());
+    client.on_settings(|changed| {
+        let ours = ["dial", "display", "screen", "headsetSettings"];
+        if changed.as_object().is_none_or(|m| ours.iter().any(|k| m.contains_key(*k))) {
+            render();
+        }
+    });
     client.on_conn(|up| {
         if !up {
             return;
@@ -222,6 +257,7 @@ pub fn init(app: &AppWindow, client: &Client) {
                 refresh_features();
             }
         });
+        refresh_asm();
         c.call("headset_access", Value::Null, |r| {
             if let Ok(v) = r {
                 ST.with(|s| s.borrow_mut().access = v.get("access").and_then(Value::as_str).unwrap_or("").to_string());
