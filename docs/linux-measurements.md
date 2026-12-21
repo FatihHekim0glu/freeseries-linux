@@ -134,11 +134,11 @@ Two further sets of five consecutive windows: before 0.435 0.445 0.455 0.476 0.4
 | Wakeups (context switches) per second, mixer and settings | **0** | | 1 |
 | Wakeups per second, EQ page, devices page | 12 (the 4 Hz analyser poll and its replies), 1 (the 3 s default_output poll) | | 20 |
 | Window closed: UI processes left | none (`tools/linux/slint-sandbox.sh launch`, `smoke`) | none within 2 s | none |
-| Startup to the first committed frame | see `slint-sandbox.sh budget` | | |
+| Startup to the first committed frame | not measured (load average above 10 distorts it; `slint-sandbox.sh budget` prints it) | | |
 
 Notes:
 
 - The first EQ reading was 0.33 % CPU and 74 wakeups a second: with no graph on screen (no output added) the analyser polled at 25 Hz for nothing. Fixed in `pages/eq.rs`: no graph means the slow 4 Hz poll. With a graph and silence the poll is also 4 Hz; only while sound is playing is it 25 Hz, and only while the EQ page is visible.
-- The window is 6 threads, 5 of them from winit's portal settings (zbus) and the Wayland clipboard; `vendor/blocking` removes the 500 ms idle wakeup of zbus's pool thread.
+- The window is 6 threads: main, `fs-reader` (the daemon socket) and four from winit (zbus's portal settings: `async-io`, `blocking-1`, `zbus::Connection`; the Wayland clipboard: `smithay-clipboard`); `vendor/blocking` removes the 500 ms idle wakeup of zbus's pool thread.
 - The gate is `tools/ci-linux.sh slint` (smoke test, then `budget-assert` on the mixer and EQ pages); the limits are in `tools/linux/slint-sandbox.sh` and can be overridden per run with `RSS_KB`, `PSS_KB`, `PD_KB`, `THREADS`, `CPU_MILLI`, `CSW_PER_S_X100`.
 - Not measured: a window with outputs added and live audio (the sandbox has no output device): the analyser at 25 Hz and the mixer's 500 ms level poll cost CPU only while those pages are shown with the engine running.
