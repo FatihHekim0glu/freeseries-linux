@@ -121,10 +121,18 @@ export component EarTestPage inherits Rectangle {
             }
         }
     }
-    if !EarTestState.running: PageScroll {
+    if !EarTestState.running && EarTestState.device == "": PageScroll {
+        Hint { text: "Add the headphones or speakers you listen on, then come back to tune them."; }
+        HorizontalLayout {
+            alignment: start;
+            padding-top: 12px;
+            FsButton { kind: "primary"; text: "Open Devices"; clicked => { EarTestState.back(); } }
+        }
+    }
+    if !EarTestState.running && EarTestState.device != "": PageScroll {
         content-y <=> EarTestState.content-y;
         Hint { text: "The headset plays two bursts of noise: a reference, then a higher or lower band. You say whether the second was quieter, the same or louder, until they match. Eight bands, two or three minutes. It measures your headset on your ears, pads and all, against how a typical ear hears. Rough by nature: two runs differ by a few dB."; }
-        if !EarTestState.playing && EarTestState.device != "": Notice { text: "Audio isn't playing on " + EarTestState.device + ". Start it in Devices, then come back."; }
+        if !EarTestState.playing: Notice { text: "Audio isn't playing on " + EarTestState.device + ". Start it in Devices, then come back."; }
         if EarTestState.playing: Hint {
             text: "Everything else goes quiet while it runs. Set the volume where you usually listen; the reference is soft, so turn it up if you can barely hear it. " + (EarTestState.correction != "" ? EarTestState.correction + " stays on, so this measures what is left after it." : "No headphone correction is on.");
         }

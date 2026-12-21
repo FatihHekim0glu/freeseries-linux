@@ -66,7 +66,7 @@ fn apply_idle(w: &Weak<AppWindow>, v: &Value) {
     let Some(device) = v["outputName"].as_str() else {
         st.set_playing(false);
         st.set_device("".into());
-        st.set_error("No output saved yet. Add your headphones in Devices first.".into());
+        st.set_error("".into());
         st.set_rows(rows_of(&[]));
         return;
     };
@@ -201,6 +201,7 @@ pub fn init(app: &AppWindow, client: &Client) {
                 let st = app.global::<EarTestState>();
                 st.set_saved(false);
                 st.set_running(false);
+                st.set_content_y(0.0);
             }
             ST.with(|s| s.borrow_mut().fresh = false);
             refresh(&w2, &c);

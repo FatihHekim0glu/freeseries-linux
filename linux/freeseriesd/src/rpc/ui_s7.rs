@@ -38,7 +38,8 @@ thread_local! {
     static EAR: RefCell<Option<Run>> = const { RefCell::new(None) };
     static HOOKED: RefCell<bool> = const { RefCell::new(false) };
     /// The running comparison was begun by the window (so it ends with the window).
-    static WINDOW_TEST: RefCell<bool> = const { RefCell::new(false) };
+    /// Identity (channel, preset names) of that comparison; only a comparison still matching it is ended with the window.
+    static WINDOW_TEST: RefCell<Option<(String, [String; 2])>> = const { RefCell::new(None) };
     /// The last finished ear run was saved as a library preset (cleared by the next `ear_begin`).
     static SAVED: RefCell<bool> = const { RefCell::new(false) };
 }
@@ -46,13 +47,20 @@ thread_local! {
 pub fn handle(call: &Call) -> Handled {
     let r = match call.cmd {
         "begin_comparison" | "preset_compare" => {
-            // Not ours: note who starts the test (the window's A/B button sends `preset_compare`), then let the owner run it.
+            // Run the owner here (the window's A/B button sends `preset_compare`), and record ownership only on success.
             let by_window = crate::ipc::peer(call.client).is_some_and(|(p, _)| p == Peer::Ui);
-            WINDOW_TEST.with(|w| *w.borrow_mut() = by_window);
-            if by_window {
-                hook();
+            let out = if call.cmd == "preset_compare" { super::ui_presets::handle(call) } else { super::compare::handle(call) };
+            match &out {
+                Handled::Now(Ok(_)) => {
+                    let id = by_window.then(running_identity).flatten();
+                    if id.is_some() {
+                        hook();
+                    }
+                    WINDOW_TEST.with(|w| *w.borrow_mut() = id);
+                }
+                _ => {}
             }
-            return Handled::NotMine;
+            return out;
         }
         "compare_state" => compare_state,
         "ear_state" => ear_state,
@@ -63,8 +71,13 @@ pub fn handle(call: &Call) -> Handled {
         _ => return Handled::NotMine,
     };
     let res = r(call);
-    if call.cmd.starts_with("ear_") && call.cmd != "ear_state" && res.is_ok() {
-        crate::ipc::emit("ear", &ear_value(None));
+    if call.cmd.starts_with("ear_") && call.cmd != "ear_state" {
+        // The event carries the reply itself (the staircase after the last answer is already cleared), except for `ear_save`.
+        match &res {
+            Ok(v) if call.cmd != "ear_save" => crate::ipc::emit("ear", v),
+            Ok(_) => crate::ipc::emit("ear", &ear_value(None)),
+            Err(_) => {}
+        }
     }
     Handled::Now(res)
 }
@@ -84,8 +97,15 @@ fn compare_value() -> Value {
     v
 }
 
+fn running_identity() -> Option<(String, [String; 2])> {
+    plan::comparison().map(|c| (c.channel, [c.presets[0].name.clone(), c.presets[1].name.clone()]))
+}
+
 /// Event `compare` (called by `compare::announce` after every change of the comparison, main loop).
 pub fn announce_compare() {
+    if plan::comparison().is_none() {
+        WINDOW_TEST.with(|w| *w.borrow_mut() = None);
+    }
     crate::ipc::emit("compare", &compare_value());
 }
 
@@ -179,7 +199,8 @@ fn hook() {
             clear_quietly();
         }
         // A blind test the window began ends with it; the sound goes back to the channel's own preset.
-        if WINDOW_TEST.with(|w| std::mem::replace(&mut *w.borrow_mut(), false)) && plan::comparison().is_some() {
+        let mine = WINDOW_TEST.with(|w| w.borrow_mut().take());
+        if mine.is_some() && mine == running_identity() {
             let _ = plan::finish_comparison(None);
             super::compare::announce();
         }

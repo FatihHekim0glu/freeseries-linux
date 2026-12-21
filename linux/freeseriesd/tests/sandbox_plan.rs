@@ -527,6 +527,16 @@ fn a_blind_test_started_by_the_window_ends_with_the_window() {
     assert_ne!(d.ok("comparison", json!({})), Value::Null, "the agent's test stays");
     d.ok("finish_comparison", json!({ "keep": null }));
 
+    // A window command that fails does not make the agent's test the window's.
+    d.ok("begin_comparison", begin.clone());
+    let mut window = Window::connect();
+    let r = window.call("preset_compare", json!({ "channel": "media", "a": "Flat", "b": "NoSuchPreset" }));
+    assert!(r.get("error").is_some(), "{r}");
+    drop(window);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_ne!(d.ok("comparison", json!({})), Value::Null, "the agent's test stays after a failed window command");
+    d.ok("finish_comparison", json!({ "keep": null }));
+
     // The window's own test ends with it, and the other window-less client hears no more of it.
     let mut window = Window::connect();
     let r = window.call("begin_comparison", begin);
