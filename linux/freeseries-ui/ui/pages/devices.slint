@@ -1,7 +1,7 @@
 // The Devices page (views.tsx `Devices`, `CorrectionPicker`, `VirtualSurround`): the system output, the outputs you listen
 // on (order, play here, remove), virtual surround, auto switching, available devices, the headphone correction (AutoEq) and
 // Start/Stop. All state is built by src/pages/devices.rs; nothing here keeps a timer or an animation running.
-import { Theme, Hint, FsButton, FsLink, IconButton, FsSwitch, FsText, Group, Row, Rule, PageScroll, StatusDot } from "../theme.slint";
+import { Theme, Tooltip, Hint, FsButton, FsLink, IconButton, FsSwitch, FsText, Group, Row, Rule, PageScroll, StatusDot } from "../theme.slint";
 
 export struct DevOut { id: string, name: string, order: int, state: string, pinned: bool, can-play: bool, unused: bool, tip: string }
 export struct DevAvail { id: string, name: string }
@@ -48,6 +48,12 @@ export global DevicesState {
     in property <bool> can-start;
     in property <string> engine-error;
     in-out property <length> scroll-y; // test rig only
+    // the one tooltip shown by the page (drawn above the scroll area so no card clips it): text and the hovered box, in window coordinates
+    in-out property <string> tip-text;
+    in-out property <length> tip-x;
+    in-out property <length> tip-y;
+    in-out property <length> tip-w;
+    in-out property <length> tip-h;
 
     callback move(int, int);
     callback remove(int);
@@ -61,6 +67,7 @@ export global DevicesState {
     callback set-up();
     callback open-sound();
     callback toggle-picking();
+    callback close-picking();
     callback remove-correction();
     callback query-edited(string);
     callback use-hit(int);
@@ -123,6 +130,33 @@ component Note inherits Rectangle {
     }
 }
 
+// Hover tooltip (TT-01): the text shows after 500 ms of hovering and goes on leave or press. The timer runs only while the
+// pointer is over it; a child that handles clicks keeps working (the wrapper's TouchArea only watches).
+component Tipped inherits Rectangle {
+    in property <string> tip;
+    preferred-width: lay.preferred-width;
+    preferred-height: lay.preferred-height;
+    ta := TouchArea {
+        changed has-hover => { if (!self.has-hover && DevicesState.tip-text == root.tip) { DevicesState.tip-text = ""; } }
+        changed pressed => { if (self.pressed && DevicesState.tip-text == root.tip) { DevicesState.tip-text = ""; } }
+        VerticalLayout {
+            alignment: center;
+            lay := HorizontalLayout { @children }
+        }
+    }
+    Timer {
+        running: ta.has-hover && !ta.pressed && root.tip != "" && DevicesState.tip-text != root.tip;
+        interval: 500ms;
+        triggered => {
+            DevicesState.tip-x = root.absolute-position.x;
+            DevicesState.tip-y = root.absolute-position.y;
+            DevicesState.tip-w = root.width;
+            DevicesState.tip-h = root.height;
+            DevicesState.tip-text = root.tip;
+        }
+    }
+}
+
 component OutRowItem inherits Rectangle {
     in property <DevOut> o;
     in property <int> index;
@@ -141,6 +175,7 @@ component OutRowItem inherits Rectangle {
     // the whole row drags (DV-05): after 4 px of movement, so a click on the row does nothing
     drag := TouchArea {
         property <bool> active;
+        mouse-cursor: self.active ? MouseCursor.grabbing : MouseCursor.grab;
         pointer-event(e) => {
             if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
                 if (self.active) { root.drag-ended(); }
@@ -171,11 +206,13 @@ component OutRowItem inherits Rectangle {
         }
         Rectangle {
             width: 8px;
-            StatusDot {
-                y: (parent.height - self.height) / 2;
-                state: root.o.state == "playing" ? "running" : root.o.state;
-                accessible-role: image;
-                accessible-label: root.o.state;
+            Tipped {
+                tip: root.o.state == "offline" ? "Offline" : "Online";
+                StatusDot {
+                    state: root.o.state == "playing" ? "running" : root.o.state;
+                    accessible-role: image;
+                    accessible-label: root.o.state;
+                }
             }
         }
         Text {
@@ -188,28 +225,40 @@ component OutRowItem inherits Rectangle {
             opacity: root.o.unused ? 0.4 : 1;
         }
         if root.o.state == "playing": Badge { text: "Playing"; y: (parent.height - self.height) / 2; opacity: root.o.unused ? 0.4 : 1; }
-        if root.o.pinned: FsLink { text: "Unpin"; y: (parent.height - self.height) / 2; clicked => { DevicesState.unpin(); } }
-        if !root.o.pinned && root.o.can-play: FsLink { text: "Play here"; y: (parent.height - self.height) / 2; clicked => { DevicesState.play-here(root.index); } }
-        IconButton {
-            y: (parent.height - self.height) / 2;
-            glyph: "M2.5 7.5 L6 4 L9.5 7.5";
-            label: "Move " + root.o.name + " up";
-            enabled: root.index > 0;
-            clicked => { DevicesState.move(root.index, root.index - 1); }
+        if root.o.pinned: Tipped {
+            tip: "Go back to the order of this list";
+            FsLink { text: "Unpin"; clicked => { DevicesState.unpin(); } }
         }
-        IconButton {
-            y: (parent.height - self.height) / 2;
-            glyph: "M2.5 4.5 L6 8 L9.5 4.5";
-            label: "Move " + root.o.name + " down";
-            enabled: root.index < root.count - 1;
-            clicked => { DevicesState.move(root.index, root.index + 1); }
+        if !root.o.pinned && root.o.can-play: Tipped {
+            tip: "Play on this one now, whatever the order says";
+            FsLink { text: "Play here"; clicked => { DevicesState.play-here(root.index); } }
         }
-        IconButton {
-            y: (parent.height - self.height) / 2;
-            glyph: "M3 3 L9 9 M9 3 L3 9";
-            label: "Remove " + root.o.name;
-            danger: true;
-            clicked => { DevicesState.remove(root.index); }
+        Tipped {
+            tip: "Prefer this one more";
+            IconButton {
+                glyph: "M2.5 7.5 L6 4 L9.5 7.5";
+                label: "Move " + root.o.name + " up";
+                enabled: root.index > 0;
+                clicked => { DevicesState.move(root.index, root.index - 1); }
+            }
+        }
+        Tipped {
+            tip: "Prefer this one less";
+            IconButton {
+                glyph: "M2.5 4.5 L6 8 L9.5 4.5";
+                label: "Move " + root.o.name + " down";
+                enabled: root.index < root.count - 1;
+                clicked => { DevicesState.move(root.index, root.index + 1); }
+            }
+        }
+        Tipped {
+            tip: "Remove";
+            IconButton {
+                glyph: "M3 3 L9 9 M9 3 L3 9";
+                label: "Remove " + root.o.name;
+                danger: true;
+                clicked => { DevicesState.remove(root.index); }
+            }
         }
     }
 }
@@ -417,12 +466,31 @@ export component DevicesPage inherits Rectangle {
         if DevicesState.show-correction && !DevicesState.picking: Hint {
             text: "Every headphone model has its own bumps. A correction, measured by the AutoEq project, cancels them so games sound the way they were mixed. Your sound presets sit on top.";
         }
-        if DevicesState.show-correction && DevicesState.picking: FsText {
-            search: true;
-            placeholder: "Search by model, e.g. AirPods Pro";
-            text: DevicesState.query;
-            edited(t) => { DevicesState.query-edited(t); }
-            init => { self.focus-input(); }
+        if DevicesState.show-correction && DevicesState.picking: Rectangle {
+            height: 36px;
+            accessible-role: text-input;
+            accessible-label: "Search headphones";
+            // Escape closes the picker (DV-12); keys of the field bubble up to this scope
+            FocusScope {
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) { DevicesState.close-picking(); return accept; }
+                    return reject;
+                }
+                q := FsText {
+                    search: true;
+                    placeholder: "Search by model, e.g. AirPods Pro";
+                    text: DevicesState.query;
+                    edited(t) => { DevicesState.query-edited(t); }
+                    init => { self.focus-input(); }
+                }
+            }
+            if q.text != "": IconButton {
+                x: parent.width - self.width - 4px;
+                y: (parent.height - self.height) / 2;
+                glyph: "M3 3 L9 9 M9 3 L3 9";
+                label: "Clear search";
+                clicked => { q.text = ""; DevicesState.query-edited(""); q.focus-input(); }
+            }
         }
         if DevicesState.show-correction && DevicesState.picking: Hint {
             text: "Pick the model you wear, not one you like the sound of. If the headset has its own EQ, switch it off or the two stack.";
@@ -454,6 +522,13 @@ export component DevicesPage inherits Rectangle {
             }
         }
       }
+    }
+    tipbox := Tooltip {
+        shown: DevicesState.tip-text != "";
+        text: DevicesState.tip-text;
+        property <length> above: DevicesState.tip-y - root.absolute-position.y - self.height - 4px;
+        x: Math.max(8px, Math.min(root.width - self.width - 8px, DevicesState.tip-x - root.absolute-position.x + (DevicesState.tip-w - self.width) / 2));
+        y: self.above >= 4px ? self.above : DevicesState.tip-y - root.absolute-position.y + DevicesState.tip-h + 4px;
     }
 }
 

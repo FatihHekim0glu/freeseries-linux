@@ -381,6 +381,38 @@ fn lists_outputs_and_ends_on_sigterm() {
         "{outputs}"
     );
 
+    // A change of the system default output is told once too (one coalesced `devices`), so the window's Devices and
+    // Setup pages do not poll `default_output`. Writing the same value again changes nothing.
+    ui1.within(Duration::from_millis(300));
+    let set_default = |name: &str| {
+        assert!(
+            Command::new("pw-metadata")
+                .args([
+                    "-n",
+                    "default",
+                    "0",
+                    "default.configured.audio.sink",
+                    &format!(r#"{{"name":"{name}"}}"#),
+                    "Spa:String:JSON"
+                ])
+                .stdout(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    set_default("test.speakers");
+    set_default("test.elsewhere");
+    let told = event_names(&ui1.within(Duration::from_millis(1500)));
+    assert_eq!(
+        told.iter().filter(|n| *n == "devices").count(),
+        1,
+        "{told:?}"
+    );
+    set_default("test.elsewhere");
+    let told = event_names(&ui1.within(Duration::from_millis(700)));
+    assert!(!told.contains(&"devices".to_string()), "{told:?}");
+
     // A second daemon of the same instance stops at once.
     let second = Command::new(env!("CARGO_BIN_EXE_freeseriesd"))
         .arg("run")

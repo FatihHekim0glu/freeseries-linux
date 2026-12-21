@@ -447,6 +447,8 @@ struct State {
     dl: Downloads,
     failed: Option<(Instant, String)>,
     waiters: Vec<(u64, Waiter)>,
+    /// Run once when the index download ends (the window's search waits on it instead of asking again).
+    index_waiters: Vec<Box<dyn FnOnce()>>,
     hook: Option<u64>,
     exit_hook: bool,
 }
@@ -469,6 +471,11 @@ pub fn tick(now: Instant) -> (Option<Instant>, Option<u64>) {
         let hook = if next.is_none() { s.hook.take() } else { None };
         (next, hook)
     })
+}
+
+/// Runs `f` (main loop) once the running index download has ended, well or not.
+pub fn on_index_done(f: impl FnOnce() + 'static) {
+    STATE.with(|s| s.borrow_mut().index_waiters.push(Box::new(f)));
 }
 
 /// Is the iteration hook installed (a download is running)?
@@ -511,6 +518,10 @@ fn finished(done: Vec<Done>) {
                         (Instant::now(), e.clone())
                     })
                 });
+                let waiting = STATE.with(|s| std::mem::take(&mut s.borrow_mut().index_waiters));
+                for w in waiting {
+                    w();
+                }
             }
             Kind::Preset => {
                 let waiter = STATE.with(|s| {
