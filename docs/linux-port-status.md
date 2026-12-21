@@ -1468,3 +1468,5 @@ Branch wp/W2, table in docs/linux-slint-parity.md ("Headset, Blind A/B, Ear test
 - Gate: freeseries-ui dist build, clippy -D warnings, 24 crate tests, headless smoke all pass; walk_compare_ear 2/2 seen passing headless after the fix. No daemon files changed. walk_headset not re-run after the 50 px change (slint only).
 - Budget (slint-budget.sh, 30 s idle): first frame 120 ms, binary 16.1 MB, 6 threads, RSS 25.3 MB, PSS 18.8 MB, Private_Dirty 9.2 MB, 0.000 % CPU, 0 context switches.
 - Open: navigation_between_all_pages fails on `button:has:Everything` (channel label "Game" when extra channels exist), not from W2.
+## Slint window, W3 parity walk (Shell, Settings, Log, Switch)
+Table in docs/linux-slint-parity.md. Fixed: nav/status/window buttons focusable with ring and Enter/Space, FsSwitch focus ring, status and mic-alert tooltips, Settings Linux wording (SE-03, SE-10), no invented hotkey badges before `hotkeys_state`. Open: a focused text field (one click in a Log line) costs about 8 context switches per second (main + smithay-clipboard); a toast still exists (MSG-02); reconnect banner not walked.

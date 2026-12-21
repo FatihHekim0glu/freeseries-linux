@@ -220,3 +220,37 @@ fn shell_controls_have_accessible_labels() {
         assert!(u.exists(l), "AX-01: {l}");
     }
 }
+
+/// TB-02,03,07 and the toolbar of the channel page: Compare (EQ on / Bypass) and Level (Headroom / Loud) segments write
+/// `bypass` and `loud` (the daemon applies them), the picker trigger shows, a change from outside flips the segment.
+#[test]
+fn toolbar_compare_and_level_segments() {
+    let _g = serial();
+    let mut u = Ui::start("w-tb", None);
+    start_audio(&mut u);
+    u.wait("a channel in the sidebar", 5000, |u| u.exists("button:Everything"));
+    u.click("button:Everything");
+    u.wait_page("channel");
+    u.wait_for("radiobutton:Bypass");
+    println!("channel labels: {}", u.labels().join(" | "));
+    let bypass0 = setting("bypass") == json!(true);
+    assert_eq!(u.checked("radiobutton:Bypass"), bypass0, "TB-02: segment shows the daemon's state");
+    u.click(if bypass0 { "radiobutton:EQ on" } else { "radiobutton:Bypass" });
+    wait_setting("bypass", 5000, |v| *v == json!(!bypass0));
+    u.wait("segment follows", 3000, |u| u.checked("radiobutton:Bypass") == !bypass0);
+    // a change behind the window's back (hotkey, tray, agent) flips the segment (EQ-04)
+    ctl("settings_patch", json!({"patch": {"bypass": bypass0}}));
+    u.wait("segment follows the daemon", 5000, |u| u.checked("radiobutton:Bypass") == bypass0);
+    let loud0 = setting("loud") == json!(true);
+    u.click(if loud0 { "radiobutton:Headroom" } else { "radiobutton:Loud" });
+    wait_setting("loud", 5000, |v| *v == json!(!loud0));
+    u.click(if loud0 { "radiobutton:Loud" } else { "radiobutton:Headroom" });
+    wait_setting("loud", 5000, |v| *v == json!(loud0));
+    // TB-01: the preset picker trigger is in the toolbar on the channel page
+    assert!(u.labels().iter().any(|l| l.to_ascii_lowercase().contains("preset")), "TB-01 picker trigger");
+    // the Mic page has its own toolbar switch (TB-05) with the fixed wording
+    u.click("button:Mic");
+    u.wait_page("mic");
+    u.wait("Mic toolbar switch", 5000, |u| u.labels().iter().any(|l| l == "Mic off" || l.starts_with("Live in FreeSeries Mic") || l == "Mic failed"));
+    println!("mic labels: {}", u.labels().join(" | "));
+}
