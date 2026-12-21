@@ -56,10 +56,18 @@ struct St {
     rendered_name: String,
     model: Option<Rc<VecModel<BandRow>>>,
     ticking: bool,
+    /// hidden (minimised, or no frame callbacks): the analyser is off and one slow timer watches for the window coming back
+    hidden: bool,
+    pushed_unseen: u32,
+    seen_frames: u64,
+    poked_at: u64,
+    filter_set: bool,
 }
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
     static TICK: Timer = Timer::default();
+    /// Redraws the compositor asked for (winit RedrawRequested). Wayland cannot say "minimised"; a hidden surface just gets no frame callbacks.
+    static FRAMES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 fn app() -> Option<AppWindow> {
@@ -417,6 +425,9 @@ fn redraw_curve() {
         Some(img)
     });
     if let Some(img) = img {
+        if std::env::var_os("FREESERIES_UI_TRACE").is_some() {
+            eprintln!("trace: curve layer {:?}", ST.with(|s| s.borrow().geo.h));
+        }
         app.global::<EqState>().set_graph(img);
     }
 }
@@ -563,9 +574,24 @@ fn parse_draft(text: &str) -> Option<f64> {
 
 fn page_shown() {
     ST.with(|s| s.borrow_mut().shown = true);
+    watch_frames();
     reload();
     refresh_playing();
     start_spectrum();
+}
+
+fn watch_frames() {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    let Some(app) = app() else { return };
+    if ST.with(|s| std::mem::replace(&mut s.borrow_mut().filter_set, true)) {
+        return;
+    }
+    app.window().on_winit_window_event(|_, ev| {
+        if matches!(ev, WindowEvent::RedrawRequested) {
+            FRAMES.with(|f| f.set(f.get() + 1));
+        }
+        EventResult::Propagate
+    });
 }
 
 fn leave() {
@@ -601,6 +627,8 @@ fn stop_spectrum() {
     let was = ST.with(|s| {
         let mut s = s.borrow_mut();
         s.ticking = false;
+        s.hidden = false;
+        s.pushed_unseen = 0;
         s.waiting = false;
         s.last_frame = None;
         s.held = Vec::new();
@@ -625,20 +653,41 @@ fn tick() {
         return;
     }
     let client = Client::get();
-    if app.window().is_minimized() {
-        // Not visible: no stream. Look again once a second (the only wakeup while minimised).
-        let was = ST.with(|s| std::mem::replace(&mut s.borrow_mut().analysing, false));
-        if was {
-            client.fire("set_analysing", json!({ "on": false }));
+    let frames = FRAMES.with(|f| f.get());
+    if ST.with(|s| s.borrow().hidden) {
+        // Hidden: no stream. One look a second: did the compositor draw a frame since the last poke?
+        let (back, minimized) = ST.with(|s| {
+            let mut s = s.borrow_mut();
+            (frames != s.poked_at, app.window().is_minimized())
+        });
+        if back && !minimized {
             ST.with(|s| {
                 let mut s = s.borrow_mut();
-                s.spec = [None, None];
-                s.held = Vec::new();
-                s.waiting = false;
+                s.hidden = false;
+                s.pushed_unseen = 0;
+                s.seen_frames = frames;
             });
-            app.global::<EqState>().set_spectrum(Default::default());
-            TICK.with(|t| t.start(TimerMode::Repeated, Duration::from_secs(1), tick));
+            TICK.with(|t| t.start(TimerMode::Repeated, FRAME, tick));
+        } else {
+            ST.with(|s| s.borrow_mut().poked_at = frames);
+            app.window().request_redraw();
+            return;
         }
+    } else if app.window().is_minimized() || ST.with(|s| s.borrow().pushed_unseen >= 6) {
+        let was = ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.hidden = true;
+            s.poked_at = frames;
+            s.spec = [None, None];
+            s.held = Vec::new();
+            s.waiting = false;
+            std::mem::replace(&mut s.analysing, false)
+        });
+        if was {
+            client.fire("set_analysing", json!({ "on": false }));
+        }
+        app.global::<EqState>().set_spectrum(Default::default());
+        TICK.with(|t| t.start(TimerMode::Repeated, Duration::from_secs(1), tick));
         return;
     }
     if !ST.with(|s| s.borrow().analysing) {
@@ -703,6 +752,13 @@ fn spectrum_frame(live: bool) {
         let layer = s.spec[n].as_mut().unwrap();
         eq_draw::draw_spectrum(layer, &mut s.sc, &s.held, pw, ph, k);
         s.si = n;
+        let frames = FRAMES.with(|f| f.get());
+        if frames != s.seen_frames {
+            s.seen_frames = frames;
+            s.pushed_unseen = 0;
+        } else {
+            s.pushed_unseen += 1;
+        }
         Some(layer.image())
     });
     if let Some(img) = img {
@@ -716,6 +772,15 @@ fn spectrum_frame(live: bool) {
 ///   FREESERIES_UI_EQ_SCRIPT=drag:<secs>   hold band 1 and move it in circles at 60 Hz for <secs>, then release
 ///   FREESERIES_UI_EQ_SCRIPT=wheel         wheel up three notches over band 1, then double-click empty space (adds a band)
 #[cfg(feature = "shot")]
+fn w_dispatch_click(app: &AppWindow, p: slint::LogicalPosition) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let w = app.window();
+    w.dispatch_event(WindowEvent::PointerMoved { position: p });
+    w.dispatch_event(WindowEvent::PointerPressed { position: p, button: PointerEventButton::Left });
+    w.dispatch_event(WindowEvent::PointerReleased { position: p, button: PointerEventButton::Left });
+}
+
+#[cfg(feature = "shot")]
 fn run_script(script: &str) {
     use slint::platform::{PointerEventButton, WindowEvent};
     use slint::LogicalPosition;
@@ -726,6 +791,19 @@ fn run_script(script: &str) {
         let s = s.borrow();
         (s.geo, s.preset.bands.first().copied())
     });
+    if script == "type" {
+        // click the Freq cell of band 2 (window coordinates of the table layout), type 1200 and Enter, then ArrowUp (+1 Hz)
+        let p = LogicalPosition::new(450.0, 544.0);
+        w_dispatch_click(&app, p);
+        for ch in ["1", "2", "0", "0"] {
+            app.window().dispatch_event(WindowEvent::KeyPressed { text: ch.into() });
+            app.window().dispatch_event(WindowEvent::KeyReleased { text: ch.into() });
+        }
+        app.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::UpArrow.into() });
+        app.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::UpArrow.into() });
+        eprintln!("script: typed, band 2 fc = {}", ST.with(|s| s.borrow().preset.bands[1].fc));
+        return;
+    }
     if script == "bypass" {
         app.global::<EqState>().invoke_set_bypass(true);
         return;

@@ -272,6 +272,15 @@ export component EqPage inherits Rectangle {
                 clip: true;
                 changed width => { EqState.graph-resized(self.width, self.height); }
                 changed height => { EqState.graph-resized(self.width, self.height); }
+                // `changed` does not fire for the size an element is created with: report it once after the first layout.
+                first := Timer {
+                    interval: 30ms;
+                    running: true;
+                    triggered => {
+                        self.running = false;
+                        EqState.graph-resized(graph.width, graph.height);
+                    }
+                }
                 Image {
                     x: 36px;
                     y: 14px;
