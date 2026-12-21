@@ -13,7 +13,7 @@ ctl "$(st true 0.72 true)" owner null;    shot 12-list-muted
 ctl "$(st false null false)" owner null;  shot 13-list-off
 ctl "$(st true 0.72 false)" owner null
 # --- detail, keyboard only
-click 600 132; shot 20-detail
+tabs 6; key 57; shot 20-detail                          # Tab to the plugin row, Space opens it
 tabs 1; key 57; shot 21-all-plugins-by-space        # Space on "All plugins" returns to the list
 click 600 132
 tabs 2; shot 22-focus-dial-switch

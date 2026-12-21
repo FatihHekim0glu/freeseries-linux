@@ -5,7 +5,7 @@ export struct HeadsetSetting {
     label: string,
     options: [string],
     current: int,
-    fit: length,
+    widest: string,
 }
 
 export global HeadsetState {
@@ -168,6 +168,10 @@ export component HeadsetPage inherits Rectangle {
                 text: "Extras for the hardware you have plugged in. A plugin appears by itself when its device does.";
             }
             if HeadsetState.has-plugin && !root.open: Group {
+                Tab {
+                    hgrow: 8px;
+                    activate => { root.opened = HeadsetState.model; }
+                    VerticalLayout {
                 Row {
                     first: true;
                     clickable: true;
@@ -183,6 +187,8 @@ export component HeadsetPage inherits Rectangle {
                         commands: "M4.5 2.5 L8 6 L4.5 9.5";
                         stroke: Theme.dim;
                         stroke-width: 1.4px;
+                    }
+                }
                     }
                 }
             }
@@ -257,7 +263,8 @@ export component HeadsetPage inherits Rectangle {
                             title: s.label;
                             VerticalLayout {
                                 alignment: center;
-                                width: s.fit;
+                                width: min(280px, m.preferred-width + 40px);
+                                m := Text { visible: false; text: s.widest; font-size: Theme.fs-body; }
                                 Select {
                                     min-width: 0px;
                                     options: s.options;
@@ -328,7 +335,8 @@ export component HeadsetPage inherits Rectangle {
                             opacity: HeadsetState.screen-mode == "ours" ? 1 : 0.4;
                             VerticalLayout {
                                 alignment: center;
-                                width: 124px;
+                                width: min(280px, mi.preferred-width + 40px);
+                                mi := Text { visible: false; text: "After 30 min"; font-size: Theme.fs-body; }
                                 Select {
                                     min-width: 0px;
                                     options: HeadsetState.idle-options;

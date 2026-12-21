@@ -67,7 +67,7 @@ fn setting_rows(features: &Value, saved: &Value) -> (Vec<HeadsetSetting>, Vec<(S
         for (i, v) in (min..=max).enumerate() {
             opts.push(names.get(i).map(|n| n.to_string()).unwrap_or_else(|| v.to_string()).into());
         }
-        let widest = opts.iter().map(|o| o.chars().count()).max().unwrap_or(0);
+        let widest = opts.iter().max_by_key(|o| o.chars().count()).cloned().unwrap_or_default();
         let current = match value {
             None => 0,
             Some(v) if (min..=max).contains(&v) => (v - min) as i32,
@@ -77,8 +77,8 @@ fn setting_rows(features: &Value, saved: &Value) -> (Vec<HeadsetSetting>, Vec<(S
             label: s.get("label").and_then(Value::as_str).unwrap_or(&key).into(),
             options: ModelRc::new(VecModel::from(opts)),
             current,
-            // A native <select> is as wide as its widest option plus padding (10 + 30), at most 280 (styles.css).
-            fit: ((widest as f32) * 6.8 + 40.0).clamp(0.0, 280.0),
+            // The window measures this text: a native <select> is as wide as its widest option plus padding.
+            widest,
         });
         meta.push((key, min, value.is_none()));
     }
@@ -326,7 +326,7 @@ mod tests {
         let opts: Vec<String> = rows[0].options.iter().map(|o| o.to_string()).collect();
         assert_eq!(opts, ["As it is", "Off", "Low", "2", "3"]);
         assert_eq!((rows[0].current, meta[0].clone()), (0, ("sidetone".to_string(), 0, true)));
-        assert!((rows[0].fit - (8.0 * 6.8 + 40.0)).abs() < 0.01, "as wide as the widest option plus 40: {}", rows[0].fit);
+        assert_eq!(rows[0].widest.as_str(), "As it is");
         let (rows, meta) = setting_rows(&features, &json!({"M:sidetone": 1}));
         assert_eq!(rows[0].options.row_count(), 4, "no placeholder once a value is stored");
         assert_eq!((rows[0].current, meta[0].2), (1, false));
