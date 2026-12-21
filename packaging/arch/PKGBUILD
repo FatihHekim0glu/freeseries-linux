@@ -26,7 +26,8 @@ url='https://github.com/noxire-dev/freeseries'
 license=(AGPL-3.0-or-later)
 # Build tools, plus every runtime dependency of the split packages (namcap requires them here).
 makedepends=(rust clang pkgconf
-			 dbus libpipewire pipewire pipewire-audio wireplumber)
+			 dbus libpipewire pipewire pipewire-audio wireplumber
+			 fontconfig libxkbcommon wayland hicolor-icon-theme)
 [ -z "${FREESERIES_WEBKIT:-}" ] || makedepends+=(nodejs npm webkit2gtk-4.1 gtk3)
 options=(!debug !lto)
 
