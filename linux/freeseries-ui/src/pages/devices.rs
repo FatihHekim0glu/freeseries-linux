@@ -5,6 +5,8 @@
 //! of which asks for the view again while a page is shown. No timer runs here: the AutoEq search reply simply waits
 //! in the daemon while the index downloads.
 use std::cell::RefCell;
+#[cfg(feature = "shot")]
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
@@ -490,7 +492,7 @@ pub fn init(app: &AppWindow, client: &Client) {
         slint::Timer::single_shot(Duration::from_millis(1500), move || {
             ST.with(|s| {
                 let mut s = s.borrow_mut();
-                let id = corrected(&s, &outputs()).map(|o| s_str(&o, "id"));
+                let id = s.view.get("correctionTarget").filter(|t| !t.is_null()).map(|t| s_str(t, "id"));
                 s.picking = id;
                 s.query = q.clone();
             });
