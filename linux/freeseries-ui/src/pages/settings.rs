@@ -27,14 +27,11 @@ fn clock() -> String {
     }
 }
 
-fn token() -> String {
+fn token() -> Option<String> {
     use std::io::Read;
     let mut b = [0u8; 16];
-    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_err() {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1);
-        b = n.to_le_bytes();
-    }
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).ok()?;
+    Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
 fn problems(app: &AppWindow) {
@@ -75,16 +72,24 @@ thread_local! {
     static SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+fn subscribe() {
+    let c = Client::get();
+    if c.connected() && !SUBSCRIBED.with(|x| x.replace(true)) {
+        c.call("log_subscribe", json!({}), |_| {});
+    }
+}
+
 fn refresh(w: &slint::Weak<AppWindow>, settings: bool) {
     let c = Client::get();
     if !c.connected() {
         return;
     }
-    if !SUBSCRIBED.with(|x| x.replace(true)) {
-        c.call("log_subscribe", json!({}), |_| {});
-    }
+    subscribe();
     if !settings {
         return;
+    }
+    if let Some(app) = w.upgrade() {
+        app.global::<SettingsState>().set_startup_error("".into());
     }
     let ww = w.clone();
     c.call("starts_with_windows", json!({}), move |r| {
@@ -196,8 +201,14 @@ pub fn init(app: &AppWindow, client: &Client) {
         });
         let w = weak.clone();
         client.on_conn(move |up| {
-            if up && SHOWN.with(|x| x.get()) {
-                refresh(&w, true);
+            // The daemon forgets log subscribers when the link drops: resubscribe on every (re)connect.
+            SUBSCRIBED.with(|x| *x.borrow_mut() = false);
+            if up {
+                LOG.with(|l| l.clear());
+                subscribe();
+                if SHOWN.with(|x| x.get()) {
+                    refresh(&w, true);
+                }
             }
         });
     }
@@ -209,18 +220,25 @@ pub fn init(app: &AppWindow, client: &Client) {
             let Some(app) = w.upgrade() else { return };
             let st = app.global::<SettingsState>();
             st.set_startup_error("".into());
-            st.set_starts_on_login(on);
             let ww = w.clone();
             Client::get().call("set_starts_with_windows", json!({ "enabled": on }), move |r| {
                 if let (Err(e), Some(app)) = (r, ww.upgrade()) {
                     let st = app.global::<SettingsState>();
-                    st.set_starts_on_login(!on);
+                    st.set_starts_on_login(!on); // the switch is two-way bound: roll it back
                     st.set_startup_error(e.into());
                 }
             });
         });
     }
-    s.on_set_hotkeys(|on| Client::get().patch(json!({ "hotkeys": on })));
+    {
+        let w = weak.clone();
+        s.on_set_hotkeys(move |on| {
+            if let Some(app) = w.upgrade() {
+                app.global::<SettingsState>().set_hotkeys_on(on);
+            }
+            Client::get().patch(json!({ "hotkeys": on }));
+        });
+    }
     {
         let w = weak.clone();
         s.on_set_agent(move |on| {
@@ -228,10 +246,25 @@ pub fn init(app: &AppWindow, client: &Client) {
             let mut p = json!({ "agent": on });
             let have = c.settings_get("agentToken").and_then(|v| v.as_str().map(|t| !t.is_empty())).unwrap_or(false);
             if on && !have {
-                p["agentToken"] = json!(token());
+                match token() {
+                    Some(t) => p["agentToken"] = json!(t),
+                    None => {
+                        if let Some(app) = w.upgrade() {
+                            app.global::<SettingsState>().set_agent_on(false);
+                        }
+                        shell::toast("Could not create a secure agent token");
+                        return;
+                    }
+                }
             }
             if let Some(app) = w.upgrade() {
-                app.global::<SettingsState>().set_agent_error("".into());
+                // patch() does not run the settings handlers locally: mirror it here.
+                let st = app.global::<SettingsState>();
+                st.set_agent_error("".into());
+                st.set_agent_on(on);
+                let tok = p["agentToken"].as_str().map(str::to_string).or_else(|| c.settings_get("agentToken").and_then(|v| v.as_str().map(str::to_string))).unwrap_or_default();
+                st.set_agent_token(tok.as_str().into());
+                st.set_connect_cmd(connect(&st.get_agent_url(), &tok).into());
             }
             c.patch(p);
         });

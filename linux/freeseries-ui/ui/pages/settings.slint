@@ -4,16 +4,16 @@ import { Theme, Hint, FsButton, FsLink, FsSwitch, Group, Row, Kbd, Notice, PageS
 export struct LogLine { time: string, level: string, text: string }
 
 export global SettingsState {
-    in property <bool> starts-on-login;
+    in-out property <bool> starts-on-login;
     in property <string> startup-label: "Start on login";
     in property <string> startup-error;
-    in property <bool> hotkeys-on: true;
+    in-out property <bool> hotkeys-on: true;
     in property <bool> hotkeys-known;           // the portal told what it bound
     in property <string> hk-next;
     in property <string> hk-prev;
     in property <string> hk-bypass;
     in property <string> hk-hint;
-    in property <bool> agent-on;
+    in-out property <bool> agent-on;
     in property <string> agent-url;
     in property <string> agent-token;
     in property <string> agent-error;
@@ -42,7 +42,7 @@ component KeyRow inherits Row {
     in property <string> keys;
     in property <bool> used;
     opacity: root.used ? 1 : 0.5;
-    if root.keys == "": Text { text: "No key bound"; color: Theme.dim; font-size: Theme.fs-body; vertical-alignment: center; }
+    if SettingsState.hotkeys-known && root.keys == "": Text { text: "No key bound"; color: Theme.dim; font-size: Theme.fs-body; vertical-alignment: center; }
     if root.keys != "": Kbd { text: root.keys; y: (parent.height - self.height) / 2; }
 }
 
@@ -62,10 +62,13 @@ export component SettingsPage inherits Rectangle {
     cp := TextInput { x: -10px; y: -10px; width: 4px; height: 4px; read-only: true; opacity: 0; text: SettingsState.connect-cmd; }
     PageScroll {
         pad-top: 0px;
+        VerticalLayout {
+            max-width: 720px;
+            spacing: Theme.sp-md;
         H2 { text: "Startup"; height: 38px; }
         Group {
             Row { first: true; title: SettingsState.startup-label;
-                FsSwitch { y: (parent.height - self.height) / 2; label: SettingsState.startup-label; checked: SettingsState.starts-on-login; toggled(v) => { SettingsState.set-startup(v); } } }
+                FsSwitch { y: (parent.height - self.height) / 2; label: SettingsState.startup-label; checked <=> SettingsState.starts-on-login; toggled(v) => { SettingsState.set-startup(v); } } }
         }
         Hint { text: "Starts in the tray and picks up your devices and EQ from last time, so your audio works before you open anything."; }
         if SettingsState.startup-error != "": Notice { text: SettingsState.startup-error; }
@@ -73,7 +76,7 @@ export component SettingsPage inherits Rectangle {
         H2 { text: "Keyboard shortcuts"; }
         Group {
             Row { first: true; title: "Work in any app, including games";
-                FsSwitch { y: (parent.height - self.height) / 2; label: "Work in any app, including games"; checked: SettingsState.hotkeys-on; toggled(v) => { SettingsState.set-hotkeys(v); } } }
+                FsSwitch { y: (parent.height - self.height) / 2; label: "Work in any app, including games"; checked <=> SettingsState.hotkeys-on; toggled(v) => { SettingsState.set-hotkeys(v); } } }
             KeyRow { title: "Next sound preset"; keys: SettingsState.hk-next; used: SettingsState.hotkeys-on; }
             KeyRow { title: "Previous sound preset"; keys: SettingsState.hk-prev; used: SettingsState.hotkeys-on; }
             KeyRow { title: "EQ on / bypass"; keys: SettingsState.hk-bypass; used: SettingsState.hotkeys-on; }
@@ -83,7 +86,7 @@ export component SettingsPage inherits Rectangle {
         H2 { text: "AI agents"; }
         Group {
             Row { first: true; title: "Let an agent tune your sound";
-                FsSwitch { y: (parent.height - self.height) / 2; label: "Let an agent tune your sound"; checked: SettingsState.agent-on; toggled(v) => { SettingsState.set-agent(v); } } }
+                FsSwitch { y: (parent.height - self.height) / 2; label: "Let an agent tune your sound"; checked <=> SettingsState.agent-on; toggled(v) => { SettingsState.set-agent(v); } } }
             if SettingsState.connect-cmd != "": Row { title: "Connect Claude Code";
                 FsButton { y: (parent.height - self.height) / 2; text: root.copied ? "Copied" : "Copy command";
                     clicked => { cp.select-all(); cp.copy(); root.copied = true; } } }
@@ -116,6 +119,7 @@ export component SettingsPage inherits Rectangle {
             Row { title: "License"; Text { text: "Free software, AGPL-3.0"; color: Theme.dim; font-size: Theme.fs-body; vertical-alignment: center; } }
         }
         Hint { text: "No account and no telemetry. FreeSeries only goes online to fetch a headphone preset when you search for one."; }
+        }
     }
 }
 
