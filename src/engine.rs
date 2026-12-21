@@ -478,20 +478,20 @@ impl Engine {
                                 }
                             }
                             // The playing output may have a new preset in this plan.
-                            if let Some(o) = session.as_ref().and_then(|(_, active)| p.outputs.iter().find(|o| &o.id == active)) {
-                                if o.preset != dsp.eq.get() {
-                                    dsp.eq.set(o.preset.clone());
-                                }
+                            if let Some(o) = session.as_ref().and_then(|(_, active)| p.outputs.iter().find(|o| &o.id == active))
+                                && o.preset != dsp.eq.get()
+                            {
+                                dsp.eq.set(o.preset.clone());
                             }
                         }
                     }
                     // A live edit belongs to the output that is playing, so it is still there when
                     // audio moves away and comes back.
                     Some(Cmd::Preset(preset)) => {
-                        if let (Some(p), Some((_, active))) = (&mut plan, &session) {
-                            if let Some(o) = p.outputs.iter_mut().find(|o| &o.id == active) {
-                                o.preset = preset.clone();
-                            }
+                        if let (Some(p), Some((_, active))) = (&mut plan, &session)
+                            && let Some(o) = p.outputs.iter_mut().find(|o| &o.id == active)
+                        {
+                            o.preset = preset.clone();
                         }
                         dsp.eq.set(preset);
                         continue;
