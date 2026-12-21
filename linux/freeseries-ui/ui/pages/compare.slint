@@ -39,8 +39,8 @@ component Choice inherits Rectangle {
         padding-top: 28px;
         padding-bottom: 22px;
         spacing: 6px;
-        Text { text: root.number; font-size: 44px; font-weight: 600; color: root.checked ? root.accent : Theme.ink; horizontal-alignment: center; }
-        Text { text: root.name == "" ? " " : root.name; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; horizontal-alignment: center; }
+        Text { height: 44px; vertical-alignment: center; text: root.number; font-size: 44px; font-weight: 600; color: root.checked ? root.accent : Theme.ink; horizontal-alignment: center; }
+        Text { min-height: 19.5px; vertical-alignment: center; text: root.name == "" ? " " : root.name; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; horizontal-alignment: center; }
         if root.detail != "": Text { text: root.detail; font-size: Theme.fs-label; color: Theme.faint; horizontal-alignment: center; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -56,7 +56,10 @@ export component ComparePage inherits Rectangle {
     }
     VerticalLayout {
         alignment: center;
-        padding: Theme.sp-xxl;
+        padding-left: Theme.sp-xxl;
+        padding-right: Theme.sp-xxl;
+        padding-top: 24px;       // .page padding 24 28 40: the panel centres in what is left
+        padding-bottom: 40px;
         HorizontalLayout {
             alignment: center;
             VerticalLayout {
@@ -106,15 +109,16 @@ export component ComparePage inherits Rectangle {
                             height: 20px;
                             border-radius: 4px;
                             border-width: 1px;
-                            background: Theme.raise;
-                            border-color: #11121499;
-                            kt := Text { text: "Space"; font-size: Theme.fs-note; color: #111214aa; horizontal-alignment: center; vertical-alignment: center; }
+                            background: #7b7c7f;       // kbd: raise fill with the element at 55 % on the white button (measured)
+                            border-color: #c4c5c9;
+                            kt := Text { text: "Space"; font-size: Theme.fs-note; color: #c4c5c9; horizontal-alignment: center; vertical-alignment: center; }
                         }
                         sw := TouchArea { mouse-cursor: pointer; clicked => { CompareState.swap(); } }
                     }
                 }
                 HorizontalLayout {
                     alignment: center;
+                    min-height: 40px;   // two lines at the body line height
                     Hint {
                         max-width: 440px;
                         horizontal-alignment: center;
@@ -125,6 +129,7 @@ export component ComparePage inherits Rectangle {
                 HorizontalLayout {
                     alignment: center;
                     spacing: 8px;
+                    padding-top: 24px;   // .actions margin-top 24 on top of the grid gap
                     if CompareState.revealed: FsButton { text: "Keep 1"; clicked => { CompareState.end(0); } }
                     if CompareState.revealed: FsButton { text: "Keep 2"; clicked => { CompareState.end(1); } }
                     if CompareState.revealed: FsButton { text: "Keep neither"; clicked => { CompareState.end(-1); } }

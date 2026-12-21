@@ -21,6 +21,7 @@ export global EarTestState {
     in property <bool> saved: false;
     in property <string> saved-name;
     in property <string> error;
+    in-out property <length> content-y: 0px;   // the page's scroll (the shot rig scrolls to the bottom)
     callback start();
     callback stop();
     callback answer(string);               // quieter | same | louder
@@ -57,9 +58,10 @@ component Answer inherits Rectangle {
         height: 20px;
         border-radius: 4px;
         border-width: 1px;
-        background: root.primary ? #1112141f : Theme.raise;
-        border-color: root.primary ? #11121499 : #ededee99;
-        kt := Text { text: root.key; font-size: Theme.fs-note; color: root.primary ? #111214aa : #ededee99; horizontal-alignment: center; vertical-alignment: center; }
+        // kbd keeps the raise fill, and the whole element is at 55 %: on the white button that is #7b7c7f (measured in the React shot)
+        background: root.primary ? #7b7c7f : Theme.raise;
+        border-color: root.primary ? #c4c5c9 : #686a6e;
+        kt := Text { text: root.key; font-size: Theme.fs-note; color: root.primary ? #c4c5c9 : #686a6e; horizontal-alignment: center; vertical-alignment: center; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -76,7 +78,7 @@ export component EarTestPage inherits Rectangle {
         }
     }
     if EarTestState.running: VerticalLayout {
-        padding-top: 48px;
+        padding-top: 74px;   // .page 24 + .ear-run margin 48
         alignment: start;
         HorizontalLayout {
             alignment: center;
@@ -101,6 +103,7 @@ export component EarTestPage inherits Rectangle {
                     color: Theme.ink;
                     horizontal-alignment: center;
                     wrap: word-wrap;
+                    min-height: 26px;   // line-height 1.4
                 }
                 HorizontalLayout {
                     alignment: center;
@@ -111,15 +114,17 @@ export component EarTestPage inherits Rectangle {
                 }
                 HorizontalLayout {
                     alignment: center;
+                    min-height: 40px;   // two lines at the body line height (Slint text has no line-height)
                     Hint { max-width: 460px; horizontal-alignment: center; text: "The pair repeats every two seconds, so take your time. It plays again from the first sound after each answer."; }
                 }
-                HorizontalLayout { alignment: center; FsButton { text: "Stop"; clicked => { EarTestState.stop(); } } }
+                HorizontalLayout { alignment: center; padding-top: 24px; FsButton { text: "Stop"; clicked => { EarTestState.stop(); } } }  // .actions margin-top 24 on top of the grid gap
             }
         }
     }
     if !EarTestState.running: PageScroll {
+        content-y <=> EarTestState.content-y;
         Hint { text: "The headset plays two bursts of noise: a reference, then a higher or lower band. You say whether the second was quieter, the same or louder, until they match. Eight bands, two or three minutes. It measures your headset on your ears, pads and all, against how a typical ear hears. Rough by nature: two runs differ by a few dB."; }
-        if !EarTestState.playing: Notice { text: "Audio isn't playing on " + EarTestState.device + ". Start it in Devices, then come back."; }
+        if !EarTestState.playing && EarTestState.device != "": Notice { text: "Audio isn't playing on " + EarTestState.device + ". Start it in Devices, then come back."; }
         if EarTestState.playing: Hint {
             text: "Everything else goes quiet while it runs. Set the volume where you usually listen; the reference is soft, so turn it up if you can barely hear it. " + (EarTestState.correction != "" ? EarTestState.correction + " stays on, so this measures what is left after it." : "No headphone correction is on.");
         }
@@ -127,10 +132,11 @@ export component EarTestPage inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             alignment: start;
+            padding-top: 12px;   // .actions margin-top 24 against the hint's 12
             FsButton { kind: "primary"; text: EarTestState.rows.length > 0 ? "Run again" : "Start the test"; enabled: EarTestState.playing; clicked => { EarTestState.start(); } }
             FsButton { text: "Back to Devices"; clicked => { EarTestState.back(); } }
         }
-        if EarTestState.rows.length > 0: Text { text: EarTestState.found-title; font-size: Theme.fs-body; font-weight: 600; color: Theme.ink; }
+        if EarTestState.rows.length > 0: VerticalLayout { padding-top: 16px; Text { text: EarTestState.found-title; font-size: Theme.fs-body; font-weight: 600; color: Theme.ink; } }  // h2 margin-top 28 against 12
         if EarTestState.rows.length > 0: Group {
             VerticalLayout {
                 for r[i] in EarTestState.rows: Row {
@@ -150,6 +156,7 @@ export component EarTestPage inherits Rectangle {
         if EarTestState.rows.length > 0: HorizontalLayout {
             spacing: 12px;
             alignment: start;
+            padding-top: 12px;   // .actions margin-top 24 against .hint-below
             FsButton { text: EarTestState.saved ? "Saved" : "Save as a preset"; enabled: !EarTestState.saved; clicked => { EarTestState.save(); } }
             if EarTestState.saved: Hint { vertical-alignment: center; text: "Saved as \"" + EarTestState.saved-name + "\". Load it into a channel from its preset menu."; }
         }

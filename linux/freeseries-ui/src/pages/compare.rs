@@ -26,8 +26,8 @@ fn clear(w: &Weak<AppWindow>) {
     }
 }
 
-/// Shows the comparison `v` (`null`: none running).
-fn apply(w: &Weak<AppWindow>, c: &Client, v: &Value) {
+/// Shows the comparison `v` (the daemon's `compare_state`: the comparison plus `matchDb` and `audioRunning`; `null`: none).
+fn apply(w: &Weak<AppWindow>, v: &Value) {
     let Some(app) = w.upgrade() else { return };
     if v.is_null() {
         clear(w);
@@ -42,6 +42,11 @@ fn apply(w: &Weak<AppWindow>, c: &Client, v: &Value) {
     st.set_playing(v["playing"].as_i64().unwrap_or(0).clamp(0, 1) as i32);
     let revealed = v["revealed"].as_bool().unwrap_or(false);
     st.set_revealed(revealed);
+    if let Some(m) = v["matchDb"].as_array().filter(|m| m.len() == 2) {
+        st.set_detail0(turned(m[0].as_f64().unwrap_or(0.0)).into());
+        st.set_detail1(turned(m[1].as_f64().unwrap_or(0.0)).into());
+    }
+    st.set_audio_running(v["audioRunning"].as_bool().unwrap_or(true));
     st.set_accent(app.global::<Theme>().invoke_channel_color(ch.as_str().into()));
     st.set_error("".into());
     let sh = app.global::<Shell>();
@@ -52,37 +57,15 @@ fn apply(w: &Weak<AppWindow>, c: &Client, v: &Value) {
     if moved {
         shell::navigate("channel", &ch);
     }
-    live(w, c);
 }
 
-/// What can change under a shown comparison without a `comparison` event: the level-match offsets (Loud/Headroom)
-/// and whether audio plays. Read on events that change them; no polling.
-fn live(w: &Weak<AppWindow>, c: &Client) {
-    if CUR.with(|c| c.borrow().is_none()) {
-        return;
-    }
-    if w.upgrade().is_some_and(|a| a.global::<CompareState>().get_revealed()) {
-        let w2 = w.clone();
-        c.call("ui_match", Value::Null, move |r| {
-            let (Some(app), Ok(m)) = (w2.upgrade(), r) else { return };
-            let st = app.global::<CompareState>();
-            st.set_detail0(turned(m[0].as_f64().unwrap_or(0.0)).into());
-            st.set_detail1(turned(m[1].as_f64().unwrap_or(0.0)).into());
-        });
-    }
-    let w2 = w.clone();
-    c.call("snapshot", Value::Null, move |r| {
-        if let (Some(app), Ok(v)) = (w2.upgrade(), r) {
-            app.global::<CompareState>().set_audio_running(v["status"]["state"] == "running");
-        }
-    });
-}
-
+/// Asks the daemon for the comparison (answer: `compare_state`). Called when the link comes up and on the events that
+/// change what a shown test displays (Loud and audio state: `settings-changed`, `devices`); never on a timer.
 fn fetch(w: &Weak<AppWindow>, c: &Client) {
-    let (w2, c2) = (w.clone(), c.clone());
-    c.call("comparison", Value::Null, move |r| {
+    let w2 = w.clone();
+    c.call("compare_state", Value::Null, move |r| {
         if let Ok(v) = r {
-            apply(&w2, &c2, &v);
+            apply(&w2, &v);
         }
     });
 }
@@ -116,17 +99,16 @@ pub fn init(app: &AppWindow, client: &Client) {
     });
     let (w2, c) = (w.clone(), client.clone());
     st.on_reveal(move || {
-        // The offsets are asked when the comparison event comes back revealed.
         let _ = &w2;
         c.fire("update_comparison", json!({ "revealed": true }));
     });
     let (w2, c) = (w.clone(), client.clone());
     st.on_end(move |keep| finish(&w2, &c, (keep >= 0).then_some(keep)));
 
-    // The daemon says what runs: a test the agent started shows up here, one that ended goes away.
-    let (w2, c) = (w.clone(), client.clone());
-    client.on_event("comparison", move |v| apply(&w2, &c, v));
-    // A window opened (or reconnected) while a test runs resumes it.
+    // The daemon says what runs: event `compare` carries the comparison after every change, so a test the agent
+    // started shows up here and one that ended goes away. A window opened (or reconnected) while a test runs resumes it.
+    let w2 = w.clone();
+    client.on_event("compare", move |v| apply(&w2, v));
     let (w2, c) = (w.clone(), client.clone());
     client.on_conn(move |up| {
         if up {
@@ -134,6 +116,11 @@ pub fn init(app: &AppWindow, client: &Client) {
         }
     });
     fetch(&w, client);
+    let live = |w: &Weak<AppWindow>, c: &Client| {
+        if CUR.with(|c| c.borrow().is_some()) {
+            fetch(w, c);
+        }
+    };
     let (w2, c) = (w.clone(), client.clone());
     client.on_settings(move |_| live(&w2, &c));
     let (w2, c) = (w.clone(), client.clone());

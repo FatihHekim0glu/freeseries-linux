@@ -249,6 +249,7 @@ pub fn dispatch(call: &Call) -> Handled {
     const HANDLERS: &[Handler] = &[
         core,
         engine::handle,
+        ui_s7::handle, // before compare: notes who begins a comparison (BL-12)
         compare::handle,
         defaults::handle,
         setup::handle,
@@ -263,7 +264,6 @@ pub fn dispatch(call: &Call) -> Handled {
         spatial::handle,
         ui_devices::handle,
         ui_presets::handle,
-        ui_s7::handle,
         ui_headset::handle,
     ];
     for h in HANDLERS {

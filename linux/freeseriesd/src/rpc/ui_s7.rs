@@ -1,6 +1,12 @@
 //! UI helpers for the native window's blind A/B and ear test pages (package S7), so the window holds no
-//! logic of its own: `ui_match {}` (the running comparison's level-match offsets), `ear_begin {}`,
-//! `ear_answer {heard}`, `ear_stop {}`, `ear_save {}` (DESIGN 6.5; the stored result and the library entry are the daemon's).
+//! logic of its own: `compare_state {}` (the running comparison plus its level-match offsets and whether audio
+//! plays; pushed as event `compare` whenever `compare::announce` runs), `ear_state {}`, `ear_begin {}`,
+//! `ear_answer {heard}`, `ear_stop {}`, `ear_save {}` (DESIGN 6.5; the stored result and the library entry are the
+//! daemon's; every ear command answers with the whole `EarState` and pushes it as event `ear`).
+//!
+//! A blind test the window started (`begin_comparison` from the window's connection) ends, with the sound put
+//! back, when the window's connection drops (BL-12): this file is listed before `compare` in `rpc::dispatch` so
+//! it sees who sends `begin_comparison`, and then lets the command through.
 //!
 //! The ear test's staircase is `policy::eqmath::{start_ear, answer, ear_preset}` (the port of eartest.ts);
 //! this file only keeps its state between calls and drives the probe tone, so the tone is always the
@@ -31,27 +37,56 @@ struct Run {
 thread_local! {
     static EAR: RefCell<Option<Run>> = const { RefCell::new(None) };
     static HOOKED: RefCell<bool> = const { RefCell::new(false) };
+    /// The running comparison was begun by the window (so it ends with the window).
+    static WINDOW_TEST: RefCell<bool> = const { RefCell::new(false) };
+    /// The last finished ear run was saved as a library preset (cleared by the next `ear_begin`).
+    static SAVED: RefCell<bool> = const { RefCell::new(false) };
 }
 
 pub fn handle(call: &Call) -> Handled {
     let r = match call.cmd {
-        "ui_match" => match_db,
+        "begin_comparison" => {
+            // Not ours: note who starts the test, then let `compare` run it.
+            let by_window = crate::ipc::peer(call.client).is_some_and(|(p, _)| p == Peer::Ui);
+            WINDOW_TEST.with(|w| *w.borrow_mut() = by_window);
+            if by_window {
+                hook();
+            }
+            return Handled::NotMine;
+        }
+        "compare_state" => compare_state,
+        "ear_state" => ear_state,
         "ear_begin" => ear_begin,
         "ear_answer" => ear_answer,
         "ear_stop" => ear_stop,
         "ear_save" => ear_save,
         _ => return Handled::NotMine,
     };
-    Handled::Now(r(call))
+    let res = r(call);
+    if call.cmd.starts_with("ear_") && call.cmd != "ear_state" && res.is_ok() {
+        crate::ipc::emit("ear", &ear_value(None));
+    }
+    Handled::Now(res)
 }
 
-/// `ui_match {}`: `[a, b]` dB each comparison preset is turned down by to match the other, or `null`.
-fn match_db(_: &Call) -> Result<Value, String> {
+/// `compare_state {}`: the running comparison (`{channel, presets, playing, revealed}`) plus `matchDb: [a, b]`
+/// (dB each preset is turned down by to match the other) and `audioRunning`, or `null` when none runs.
+fn compare_state(_: &Call) -> Result<Value, String> {
+    Ok(compare_value())
+}
+
+fn compare_value() -> Value {
+    let Some(c) = plan::comparison() else { return Value::Null };
     let loud = settings::with(|s| s.loud).unwrap_or(false);
-    Ok(match plan::match_db(plan::comparison().as_ref(), loud) {
-        Some(m) => json!(m),
-        None => Value::Null,
-    })
+    let mut v = serde_json::to_value(&c).unwrap_or(Value::Null);
+    v["matchDb"] = plan::match_db(Some(&c), loud).map_or(Value::Null, |m| json!(m));
+    v["audioRunning"] = json!(active_id().is_some());
+    v
+}
+
+/// Event `compare` (called by `compare::announce` after every change of the comparison, main loop).
+pub fn announce_compare() {
+    crate::ipc::emit("compare", &compare_value());
 }
 
 fn set_tone(tone: Option<Tone>) -> Result<(), String> {
@@ -83,6 +118,44 @@ fn view(s: &EarState) -> Value {
     v
 }
 
+/// The whole `EarState` (DESIGN 6.5): the staircase `s` (or the running one), and the idle facts about the output.
+fn ear_value(shown: Option<&EarState>) -> Value {
+    let run = EAR.with(|e| e.borrow().clone());
+    let st = shown.cloned().or_else(|| run.as_ref().map(|r| r.state.clone()));
+    let mut v = match &st {
+        Some(s) => view(s),
+        None => json!({ "band": 0, "bands": EAR_BANDS.len(), "finished": false, "points": [] }),
+    };
+    v["running"] = json!(run.is_some() && st.as_ref().is_some_and(|s| !s.done()));
+    let editing = editing();
+    let active = active_id();
+    v["outputName"] = json!(editing.as_ref().map(|(_, n)| plan::short_name(n)));
+    v["canRun"] = json!(editing.as_ref().is_some_and(|(id, _)| active.as_deref() == Some(id.as_str())));
+    v["presetName"] = json!(editing.as_ref().map(|(_, n)| format!("Ear test, {}", plan::short_name(n))));
+    let bypass = cx().engine().is_some_and(|e| e.dsp().bypassed());
+    let (correction, last) = editing
+        .as_ref()
+        .and_then(|(id, _)| {
+            settings::with(|s| {
+                s.outputs.iter().find(|o| &o.id == id).map(|o| {
+                    let c = if bypass { None } else { o.correction.clone().flatten().map(|c| c.name) };
+                    (c, serde_json::to_value(&o.ear_test).unwrap_or(Value::Null))
+                })
+            })
+            .flatten()
+        })
+        .unwrap_or((None, Value::Null));
+    v["correctionName"] = json!(correction);
+    v["last"] = last;
+    v["saved"] = json!(SAVED.with(|s| *s.borrow()));
+    v
+}
+
+/// `ear_state {}`: the page's idle state (last run, can it run, names) or the run in progress.
+fn ear_state(_: &Call) -> Result<Value, String> {
+    Ok(ear_value(None))
+}
+
 fn play(s: &EarState) -> Result<(), String> {
     if s.done() {
         return set_tone(None);
@@ -99,8 +172,16 @@ fn hook() {
         return;
     }
     crate::ipc::on_disconnect(|_, peer| {
-        if peer == Peer::Ui && EAR.with(|e| e.borrow().is_some()) {
+        if peer != Peer::Ui {
+            return;
+        }
+        if EAR.with(|e| e.borrow().is_some()) {
             clear_quietly();
+        }
+        // A blind test the window began ends with it; the sound goes back to the channel's own preset.
+        if WINDOW_TEST.with(|w| std::mem::replace(&mut *w.borrow_mut(), false)) && plan::comparison().is_some() {
+            let _ = plan::finish_comparison(None);
+            super::compare::announce();
         }
     });
 }
@@ -184,15 +265,9 @@ fn ear_begin(_: &Call) -> Result<Value, String> {
     };
     let s = eqmath::start_ear();
     play(&s)?;
-    let v = view(&s);
-    EAR.with(|e| {
-        *e.borrow_mut() = Some(Run {
-            state: s,
-            output: id,
-            correction,
-        })
-    });
-    Ok(v)
+    SAVED.with(|f| *f.borrow_mut() = false);
+    EAR.with(|e| *e.borrow_mut() = Some(Run { state: s.clone(), output: id, correction }));
+    Ok(ear_value(Some(&s)))
 }
 
 fn ear_answer(call: &Call) -> Result<Value, String> {
@@ -202,14 +277,13 @@ fn ear_answer(call: &Call) -> Result<Value, String> {
     };
     let next = eqmath::answer(&run.state, heard);
     play(&next)?;
-    let v = view(&next);
     if next.done() {
         EAR.with(|e| *e.borrow_mut() = None);
         store_result(&run.output, &run.correction, &next.points)?;
     } else {
-        EAR.with(|e| *e.borrow_mut() = Some(Run { state: next, ..run }));
+        EAR.with(|e| *e.borrow_mut() = Some(Run { state: next.clone(), ..run }));
     }
-    Ok(v)
+    Ok(ear_value(Some(&next)))
 }
 
 /// `ear_save {}`: the editing output's stored ear test as the library preset "Ear test, {device}".
@@ -234,6 +308,7 @@ fn ear_save(_: &Call) -> Result<Value, String> {
     arr.retain(|p| p["name"] != preset_name.as_str());
     arr.push(json!({ "name": preset_name, "preset": preset }));
     patch(json!({ "library": lib }))?;
+    SAVED.with(|f| *f.borrow_mut() = true);
     Ok(json!({ "name": preset_name }))
 }
 
@@ -241,7 +316,7 @@ fn ear_stop(_: &Call) -> Result<Value, String> {
     EAR.with(|e| *e.borrow_mut() = None);
     // Not an error when no engine runs: nothing plays then.
     let _ = set_tone(None);
-    Ok(Value::Null)
+    Ok(ear_value(None))
 }
 
 #[cfg(test)]
