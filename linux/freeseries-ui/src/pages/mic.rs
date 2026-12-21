@@ -361,14 +361,11 @@ fn render_eq() {
         bm.set_vec(rows);
     }
     let ms = app.global::<MicState>();
-    if ms.get_bands().row_count() == 0 && bm.row_count() > 0 || ms.get_bands().row_count() != bm.row_count() {
-        ms.set_bands(ModelRc::from(bm.clone()));
-    }
     ms.set_selected(selected.map(|i| i as i32).unwrap_or(-1));
     ms.set_preamp_shown(format_db(m.preamp).into());
     ms.set_preamp_raw(raw(m.preamp).into());
     let peak = freqs(120).map(|f| total_db(&m, f)).fold(f64::MIN, f64::max);
-    if m.bands.len() + 1 > 0 && peak > 0.05 {
+    if peak > 0.05 {
         ms.set_headroom(format!("Loudest point is {} above full scale. The limiter catches it, but loud passages will sound squashed.", format_db(peak)).into());
         ms.set_lower_text(format!("Lower preamp to {}", format_db(m.preamp - peak)).into());
     } else {
@@ -814,5 +811,4 @@ pub fn init(app: &AppWindow, client: &Client) {
         }
     });
     shell::on_page(|view, _| page_changed(view == "mic"));
-    let _ = (Rc::new(0), format_hz as fn(f64) -> String);
 }
