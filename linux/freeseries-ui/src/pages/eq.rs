@@ -766,6 +766,7 @@ fn on_spectrum(data: &Value) {
 
 fn spectrum_frame(live: bool) {
     let Some(app) = app() else { return };
+    let mut stop_now = false;
     let img = ST.with(|s| {
         let mut s = s.borrow_mut();
         let s = &mut *s;
@@ -812,6 +813,10 @@ fn spectrum_frame(live: bool) {
         }
         Some(layer.image())
     });
+    if stop_now {
+        stop_spectrum();
+        return;
+    }
     if let Some(img) = img {
         app.global::<EqState>().set_spectrum(img);
     }
