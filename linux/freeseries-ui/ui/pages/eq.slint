@@ -400,11 +400,19 @@ export component EqPage inherits Rectangle {
                 border-width: 1px;
                 border-color: Theme.line;
                 clip: true;
-                Flickable {
+                // a plain vertical wheel turns the table sideways (Slint only does it with Shift)
+                TouchArea {
+                    scroll-event(e) => {
+                        if (tabflick.viewport-width <= tabflick.width) { return reject; }
+                        tabflick.viewport-x = Math.min(0px, Math.max(tabflick.width - tabflick.viewport-width, tabflick.viewport-x + (e.delta-y != 0px ? e.delta-y : e.delta-x)));
+                        return accept;
+                    }
+                }
+                tabflick := Flickable {
                     x: 14px;
                     y: 2px;
                     width: parent.width - 28px;
-                    height: parent.height - 4px;
+                    height: parent.height - 12px;
                     content-width: Math.max(tab.preferred-width, self.width);
                     tab := VerticalLayout {
                         width: parent.content-width;
@@ -534,6 +542,35 @@ export component EqPage inherits Rectangle {
                                 Rectangle { horizontal-stretch: 1; }
                                 Rectangle { width: 100px; }
                                 PreampSlot { }
+                            }
+                        }
+                    }
+                }
+                // horizontal scrollbar, only when the table is wider than the panel
+                if tabflick.viewport-width > tabflick.width + 1px: Rectangle {
+                    x: 14px;
+                    y: parent.height - 9px;
+                    width: tabflick.width;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.line;
+                    Rectangle {
+                        property <length> travel: parent.width - self.width;
+                        width: Math.max(24px, parent.width * tabflick.width / tabflick.viewport-width);
+                        height: parent.height;
+                        border-radius: 3px;
+                        background: thumb.has-hover || thumb.pressed ? Theme.dim : Theme.faint;
+                        x: tabflick.viewport-width > tabflick.width ? travel * (-tabflick.viewport-x) / (tabflick.viewport-width - tabflick.width) : 0px;
+                        thumb := TouchArea {
+                            property <length> x0;
+                            property <length> v0;
+                            pointer-event(e) => {
+                                if (e.kind == PointerEventKind.down) { self.x0 = self.mouse-x + parent.x; self.v0 = tabflick.viewport-x; }
+                            }
+                            moved => {
+                                if (parent.travel > 0px) {
+                                    tabflick.viewport-x = Math.min(0px, Math.max(tabflick.width - tabflick.viewport-width, self.v0 - (self.mouse-x + parent.x - self.x0) * (tabflick.viewport-width - tabflick.width) / parent.travel));
+                                }
                             }
                         }
                     }

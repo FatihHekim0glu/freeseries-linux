@@ -64,6 +64,7 @@ struct St {
     pushed_unseen: u32,
     /// frames in a row without a sound: poll slowly (4 per second) until one comes back
     quiet: u32,
+    blank: bool,
     slow: bool,
     seen_frames: u64,
     poked_at: u64,
@@ -245,8 +246,34 @@ pub fn init(app: &AppWindow, client: &Client) {
             s.in_flight || s.pending.is_some()
         });
         let only_channels = changed.as_object().is_some_and(|o| o.len() == 1 && o.contains_key("channels"));
-        if !(ours && only_channels) {
+        if !ours || !only_channels {
             reload();
+        } else {
+            // Something else (tray, hotkey, agent) changed a channel while our edit is on its way. Our own echo carries our
+            // preset; anything else is theirs and must not be reverted by our next whole-record patch: take every other
+            // channel as it is, and for ours only volume and muted.
+            let inc = Client::get().settings();
+            if let Some(theirs) = inc.get("channels").and_then(|c| c.as_object()) {
+                ST.with(|s| {
+                    let mut s = s.borrow_mut();
+                    let key = s.key.clone();
+                    if !s.channels.is_object() {
+                        s.channels = json!({});
+                    }
+                    let mine = s.channels.as_object_mut().unwrap();
+                    for (k, v) in theirs {
+                        if *k != key {
+                            mine.insert(k.clone(), v.clone());
+                        } else if let (Some(m), Some(t)) = (mine.get_mut(k).and_then(|m| m.as_object_mut()), v.as_object()) {
+                            for f in ["volume", "muted"] {
+                                if let Some(x) = t.get(f) {
+                                    m.insert(f.into(), x.clone());
+                                }
+                            }
+                        }
+                    }
+                });
+            }
         }
     });
     client.on_event("devices", |_| refresh_playing());
@@ -637,6 +664,7 @@ fn start_spectrum() {
         s.ticking = true;
         s.slow = false;
         s.quiet = 0;
+        s.blank = false;
         first
     });
     if go {
@@ -780,11 +808,13 @@ fn spectrum_frame(live: bool) {
         let (w, h) = ((pw * k as f64).round() as u32, (ph * k as f64).round() as u32);
         if s.spec[0].as_ref().is_none_or(|l| l.w != w || l.h != h) {
             s.spec = [Some(Layer::new(w, h)), Some(Layer::new(w, h))];
+            s.blank = false;
         }
         let n = 1 - s.si;
         let layer = s.spec[n].as_mut().unwrap();
         let silent = eq_draw::draw_spectrum(layer, &mut s.sc, &s.held, pw, ph, k);
         s.si = n;
+        let was_blank = std::mem::replace(&mut s.blank, silent);
         s.quiet = if silent { s.quiet + 1 } else { 0 };
         let want_slow = s.quiet >= QUIET_AFTER;
         if want_slow != s.slow {
@@ -797,6 +827,9 @@ fn spectrum_frame(live: bool) {
             s.pushed_unseen = 0;
         } else {
             s.pushed_unseen += 1;
+        }
+        if silent && was_blank {
+            return None; // still nothing to see: no new image, no repaint
         }
         Some(layer.image())
     });
@@ -878,11 +911,13 @@ fn run_script(script: &str) {
         let t0 = Instant::now();
         let t = Box::leak(Box::new(Timer::default()));
         let w2 = app.as_weak();
+        let tt: &'static Timer = t;
         t.start(TimerMode::Repeated, Duration::from_millis(16), move || {
             let Some(app) = w2.upgrade() else { return };
             let el = t0.elapsed().as_secs_f64();
             let w = app.window();
             if el > secs {
+                tt.stop();
                 w.dispatch_event(WindowEvent::PointerReleased { position: at(bx, by), button: PointerEventButton::Left });
                 eprintln!("script: drag done {el:.1}s");
                 return;
