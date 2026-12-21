@@ -464,3 +464,119 @@ fn mixer_preset_button_opens_the_picker_on_the_channel_page() {
     // the popover lists the built-in presets
     u.wait_for("button:has:Flat");
 }
+
+/// Elements of a PopupWindow report positions relative to the popup, and the popup is placed once, when it opens:
+/// at the trigger's x then, 6 px under it. `open_popover` clicks the trigger and returns that origin.
+fn open_popover(u: &mut Ui) -> (f32, f32) {
+    let t = u.get("button:has:Preset ").expect("trigger");
+    let f = |k: &str| t[k].as_f64().unwrap() as f32;
+    let o = (f("x"), f("y") + f("h") + 6.0);
+    u.click_xy(f("x") + f("w") / 2.0, f("y") + f("h") / 2.0);
+    o
+}
+
+fn pclick(u: &mut Ui, o: (f32, f32), sel: &str) {
+    let e = u.get(sel).unwrap_or_else(|| panic!("no popup element {sel}"));
+    let f = |k: &str| e[k].as_f64().unwrap() as f32;
+    u.click_xy(o.0 + f("x") + f("w") / 2.0, o.1 + f("y") + f("h") / 2.0);
+}
+
+fn open_channel_page(u: &mut Ui) {
+    u.wait_for("button:Mixer");
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.click("button:has:Everything");
+    u.wait_page("channel");
+}
+
+fn preset_name() -> String {
+    ctl("ui_shell", json!({}))["channels"][0]["presetName"].as_str().unwrap_or("").to_string()
+}
+
+#[test]
+fn presets_pick_save_import_and_delete() {
+    let _g = serial();
+    let mut u = Ui::start("presets", None);
+    open_channel_page(&mut u);
+    u.wait_for("button:has:Preset ");
+    let o = open_popover(&mut u);
+    u.wait_for("has:Bass boost");
+    u.shot("popover");
+    // built-ins come from the daemon, in its order
+    for n in ["Flat", "Footsteps", "Bass boost", "Voice clarity"] {
+        assert!(u.exists(&format!("listitem:{n}")), "built-in {n} missing");
+    }
+    // pick: the daemon's settings follow, the popover closes
+    pclick(&mut u, o, "listitem:Bass boost");
+    wait_setting("channels", 5000, |v| v["main"]["presetName"] == "Bass boost");
+    u.wait_gone("listitem:Footsteps");
+    // save under a name; the channel takes the name, the library has it
+    let o = open_popover(&mut u);
+    u.wait_for("textinput:");
+    pclick(&mut u, o, "textinput:");
+    u.type_text("P2 mine");
+    u.key("Enter");
+    wait_setting("library", 5000, |v| v.as_array().is_some_and(|a| a.iter().any(|p| p["name"] == "P2 mine")));
+    wait_setting("channels", 5000, |v| v["main"]["presetName"] == "P2 mine");
+    // a built-in name is refused with a visible notice and no library entry
+    u.wait_for("text:P2 mine");
+    pclick(&mut u, o, "textinput:");
+    u.type_text("Flat");
+    u.key("Enter");
+    u.wait_for("has:built-in names are taken");
+    // no portal here: a typed full path imports a preset file (PK-08); the channel takes the file's name
+    let dir = std::env::temp_dir().join(format!("p2-preset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("P2 imported.txt");
+    std::fs::write(&file, "Preamp: -3 dB\nFilter 1: ON PK Fc 100 Hz Gain 3 dB Q 1.0\n").unwrap();
+    pclick(&mut u, o, "textinput:#1");
+    u.type_text(&file.to_string_lossy());
+    u.key("Enter");
+    wait_setting("channels", 5000, |v| v["main"]["presetName"] == "P2 imported");
+    std::fs::remove_dir_all(&dir).ok();
+    let o = open_popover(&mut u);
+    u.wait_for("button:Delete P2 mine");
+    // delete from "Yours"
+    u.shot("before-delete");
+    pclick(&mut u, o, "button:Delete P2 mine");
+    wait_setting("library", 5000, |v| v.as_array().is_none_or(|a| a.iter().all(|p| p["name"] != "P2 mine")));
+    // Escape closes the popover
+    u.key("Escape");
+    u.wait_gone("listitem:Footsteps");
+    ctl("preset_use", json!({"channel": "main", "name": "Flat"}));
+}
+
+#[test]
+fn presets_device_rule_and_blind_compare_start() {
+    let _g = serial();
+    let mut u = Ui::start("presets2", None);
+    start_audio(&mut u);
+    open_channel_page(&mut u);
+    ctl("preset_use", json!({"channel": "main", "name": "Footsteps"}));
+    u.wait_for("button:has:Preset Footsteps");
+    let o = open_popover(&mut u);
+    // the per-device rule: a switch "Load Footsteps whenever <device> plays"
+    u.wait_for("switch:has:Load Footsteps whenever");
+    let sw = "switch:has:Load Footsteps whenever";
+    assert!(!u.checked(sw));
+    u.shot("rule-before");
+    pclick(&mut u, o, sw);
+    pause(500);
+    let rule_on = |v: &serde_json::Value| v.as_array().is_some_and(|a| a.iter().any(|o| o["presets"]["main"] == "Footsteps"));
+    wait_setting("outputs", 5000, rule_on);
+    u.wait("the switch to be on", 3000, |u| u.checked(sw));
+    u.shot("rule-on");
+    pclick(&mut u, o, sw);
+    wait_setting("outputs", 5000, |v| !rule_on(v));
+    u.wait("the switch to be off", 3000, |u| !u.checked(sw));
+    // (the "(edited)" rule that disables the switch is covered by the daemon unit test in ui_presets.rs)
+    // blind compare from the picker: Start sends both names, the daemon begins a test, the window shows it
+    pclick(&mut u, o, "button:Start");
+    u.wait_for("button:Reveal");
+    let c = ctl("compare_state", json!({}));
+    println!("{c}");
+    assert!(c.to_string().contains("Footsteps"), "no comparison in the daemon: {c}");
+    u.shot("compare");
+    ctl("finish_comparison", json!({"keep": null}));
+    ctl("preset_use", json!({"channel": "main", "name": "Flat"}));
+}
