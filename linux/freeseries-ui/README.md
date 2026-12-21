@@ -38,7 +38,7 @@ only while it is shown, so a hidden page costs nothing.
 * Shared widgets are controlled: `FsSwitch`, `FsSlider`, `FsFader`, `Select`, `Segmented` never assign their own `checked`/`value`/
   `current`. They call `toggled(new)` / `changed(v)` / `selected(i)` / `picked(i)` and the page sets the property (a two-way binding is
   fine, but the page's callback must set it). A slider shows the pointer while it is pressed.
-* `StatusDot` pulses (state "reconnecting") with a 600 ms timer that exists only while a dot pulses.
+* `StatusDot` pulses (state "reconnecting") with eight 150 ms steps of a timer that exists only while a dot pulses.
 * `--selftest`: hello as `ctl` + one `list_outputs`, exit 0/1, no window.
 
 ## Tools (tools/linux/)

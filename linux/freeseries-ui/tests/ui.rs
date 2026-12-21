@@ -110,13 +110,15 @@ fn devices_add_and_remove_an_output() {
     u.wait_for("text:Add");
     let n = |v: serde_json::Value| v.as_array().map_or(0, |a| a.len());
     let before = n(setting("outputs"));
-    u.click("text:Add#1");
+    u.click("text:Add#0");
     wait_setting("outputs", 5000, |v| n(v.clone()) == before + 1);
-    u.wait_for("button:Remove Arctis Nova Pro Wireless");
+    let name = setting("outputs").as_array().and_then(|a| a.last().cloned()).and_then(|o| o["name"].as_str().map(str::to_string)).expect("added output has a name");
+    let remove = format!("button:Remove {name}");
+    u.wait_for(&remove);
     u.shot("added");
-    u.click("button:Remove Arctis Nova Pro Wireless");
+    u.click(&remove);
     wait_setting("outputs", 5000, |v| n(v.clone()) == before);
-    u.wait_gone("button:Remove Arctis Nova Pro Wireless");
+    u.wait_gone(&remove);
 }
 
 #[test]

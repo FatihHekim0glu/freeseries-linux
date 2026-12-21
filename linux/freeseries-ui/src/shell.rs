@@ -77,9 +77,14 @@ pub fn toast(msg: &str) {
 
 /// Pages hear `("", "")` when the window is hidden (minimized) and the current view again when it is back, so
 /// they stop and restart their streams.
+fn reduce_motion() -> bool {
+    std::env::var_os("FREESERIES_REDUCE_MOTION").is_some_and(|v| !v.is_empty() && v != "0")
+}
+
 fn set_visible(v: bool) {
     let Some(app) = window() else { return };
     let sh = app.global::<Shell>();
+    sh.set_shown(v && !reduce_motion());
     let (p, c) = if v { (sh.get_page().to_string(), sh.get_channel().to_string()) } else { (String::new(), String::new()) };
     let hs: Vec<_> = ST.with(|s| s.borrow().pages.clone());
     for h in hs {
@@ -117,10 +122,11 @@ pub fn init(app: &AppWindow, client: &Client, launch_page: Option<&str>) {
         let mut s = s.borrow_mut();
         s.app = Some(app.as_weak());
         s.model = Value::Null;
-        s.auto_page = launch_page.and_then(page_of).is_none();
+        s.auto_page = launch_page.and_then(page_of).is_none() || launch_page == Some("compare");
         s.want_compare = launch_page == Some("compare");
     });
     let sh = app.global::<Shell>();
+    sh.set_shown(!reduce_motion());
     sh.set_dev(std::env::var("FREESERIES_INSTANCE").as_deref() == Ok("dev"));
     sh.on_navigate(|p, c| navigate(p.as_str(), c.as_str()));
     sh.on_toast_dismiss(|| {
@@ -210,7 +216,7 @@ pub fn init(app: &AppWindow, client: &Client, launch_page: Option<&str>) {
     });
 
     // First page: --page, else the daemon's rule when its first answer arrives.
-    let (p, c) = launch_page.and_then(page_of).unwrap_or(("mixer", ""));
+    let (p, c) = launch_page.filter(|p| *p != "compare").and_then(page_of).unwrap_or(("mixer", ""));
     sh.set_page(p.into());
     sh.set_channel(if c.is_empty() { "main".into() } else { c.into() });
     render();
@@ -295,7 +301,9 @@ pub fn refresh_status() {
 fn open_compare() {
     refresh_then(|| {
         let ch = ST.with(|s| s.borrow().model.get("compareChannel").and_then(Value::as_str).map(str::to_string));
-        navigate("channel", ch.as_deref().unwrap_or(""));
+        if let Some(ch) = ch {
+            navigate("channel", &ch);
+        }
     });
 }
 
@@ -307,10 +315,11 @@ fn apply() {
         (s.auto_page, s.want_compare, s.model.get("firstPage").and_then(Value::as_str).unwrap_or("mixer").to_string())
     });
     let Some(app) = window() else { return };
-    if compare {
-        let ch = ST.with(|s| s.borrow().model.get("compareChannel").and_then(Value::as_str).map(str::to_string));
-        navigate("channel", ch.as_deref().unwrap_or(""));
+    let cmp_ch = ST.with(|s| s.borrow().model.get("compareChannel").and_then(Value::as_str).map(str::to_string));
+    if let (true, Some(ch)) = (compare, cmp_ch.as_deref()) {
+        navigate("channel", ch);
     } else if auto {
+        ST.with(|s| s.borrow_mut().want_compare = false);
         ST.with(|s| s.borrow_mut().auto_page = false);
         if app.global::<Shell>().get_page() != first.as_str() {
             navigate(&first, "");

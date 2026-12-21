@@ -69,7 +69,7 @@ component StatusButton inherits Rectangle {
         spacing: 3px;
         HorizontalLayout {
             spacing: 8px;
-            StatusDot { state: root.state; y: (parent.height - self.height) / 2; }
+            StatusDot { state: root.state; live: Shell.shown; y: (parent.height - self.height) / 2; }
             Cap { text: root.head; }
         }
         if root.line != "": Text {

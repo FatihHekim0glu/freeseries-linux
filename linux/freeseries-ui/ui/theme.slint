@@ -104,13 +104,15 @@ export component StatusDot inherits Rectangle {
     // The pulse (reconnecting only, 1.2 s, opacity 1 -> .35 -> 1) is eight 150 ms steps of a timer that exists only
     // while a dot pulses (7 wakeups a second, no animation that would redraw every frame); every other state has
     // no timer, so an idle window wakes up never.
+    // `live` is false while the window is hidden/minimized or motion is reduced: then no timer exists.
+    in property <bool> live: true;
     property <float> phase: 0;
     width: 8px;
     height: 8px;
     border-radius: 4px;
-    opacity: root.state == "reconnecting" ? [1.0, 0.9, 0.65, 0.4, 0.35, 0.4, 0.65, 0.9][root.phase] : 1;
+    opacity: root.state == "reconnecting" && root.live ? [1.0, 0.9, 0.65, 0.4, 0.35, 0.4, 0.65, 0.9][root.phase] : 1;
     changed state => { root.phase = 0; }
-    if root.state == "reconnecting": Rectangle {
+    if root.state == "reconnecting" && root.live: Rectangle {
         width: 0px;
         height: 0px;
         Timer {
