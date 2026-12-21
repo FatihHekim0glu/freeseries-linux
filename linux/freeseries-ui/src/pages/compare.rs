@@ -52,7 +52,16 @@ fn apply(w: &Weak<AppWindow>, c: &Client, v: &Value) {
     if moved {
         shell::navigate("channel", &ch);
     }
-    if revealed {
+    live(w, c);
+}
+
+/// What can change under a shown comparison without a `comparison` event: the level-match offsets (Loud/Headroom)
+/// and whether audio plays. Read on events that change them; no polling.
+fn live(w: &Weak<AppWindow>, c: &Client) {
+    if CUR.with(|c| c.borrow().is_none()) {
+        return;
+    }
+    if w.upgrade().is_some_and(|a| a.global::<CompareState>().get_revealed()) {
         let w2 = w.clone();
         c.call("ui_match", Value::Null, move |r| {
             let (Some(app), Ok(m)) = (w2.upgrade(), r) else { return };
@@ -125,6 +134,10 @@ pub fn init(app: &AppWindow, client: &Client) {
         }
     });
     fetch(&w, client);
+    let (w2, c) = (w.clone(), client.clone());
+    client.on_settings(move |_| live(&w2, &c));
+    let (w2, c) = (w.clone(), client.clone());
+    client.on_event("devices", move |_| live(&w2, &c));
 
     // Leaving the channel (another page or another channel) ends the test and puts the sound back.
     let (w2, c) = (w.clone(), client.clone());

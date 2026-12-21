@@ -57,6 +57,7 @@ component Answer inherits Rectangle {
         height: 20px;
         border-radius: 4px;
         border-width: 1px;
+        background: root.primary ? #1112141f : Theme.raise;
         border-color: root.primary ? #11121499 : #ededee99;
         kt := Text { text: root.key; font-size: Theme.fs-note; color: root.primary ? #111214aa : #ededee99; horizontal-alignment: center; vertical-alignment: center; }
     }

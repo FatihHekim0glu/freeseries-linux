@@ -17,14 +17,8 @@ struct St {
     /// The ear test page is the visible view.
     shown: bool,
     running: bool,
-    /// The output tested: its id and short name.
-    output: String,
-    device: String,
-    /// The correction on during the run (null when bypassed), stored with the result.
-    correction: Option<String>,
-    /// What the last finished run found (for "Save as a preset").
-    points: Vec<Value>,
-    preset: Value,
+    /// The rows shown come from a run finished in this visit ("What it found", not "Last run").
+    fresh: bool,
 }
 thread_local! { static ST: RefCell<St> = RefCell::new(St::default()); }
 
@@ -62,17 +56,6 @@ fn rows_of(points: &[Value]) -> ModelRc<EarRow> {
     ModelRc::new(VecModel::from(rows))
 }
 
-/// Today's date in local time, `YYYY-MM-DD`.
-fn today() -> String {
-    // SAFETY: time/localtime_r with our own zeroed tm.
-    unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
-    }
-}
-
 /// Reads which output is tested and what the page shows before a run (the last stored result).
 fn refresh(w: &Weak<AppWindow>, c: &Client) {
     let Some(app) = w.upgrade() else { return };
@@ -101,16 +84,11 @@ fn refresh(w: &Weak<AppWindow>, c: &Client) {
         st.set_error("".into());
         st.set_playing(active.as_deref() == Some(id.as_str()));
         st.set_device(device.as_str().into());
-        st.set_correction(correction.clone().unwrap_or_default().into());
+        st.set_correction(correction.unwrap_or_default().into());
         let last = o["earTest"]["points"].as_array().cloned().unwrap_or_default();
         st.set_rows(rows_of(&last));
-        st.set_found_title(format!("Last run, {}", o["earTest"]["date"].as_str().unwrap_or("")).into());
-        ST.with(|s| {
-            let mut s = s.borrow_mut();
-            s.output = id;
-            s.device = device;
-            s.correction = correction;
-        });
+        let title = if ST.with(|s| s.borrow().fresh) { "What it found".to_string() } else { format!("Last run, {}", o["earTest"]["date"].as_str().unwrap_or("")) };
+        st.set_found_title(title.into());
     });
     let _ = app;
 }
@@ -125,7 +103,7 @@ fn show_band(st: &EarTestState<'_>, v: &Value) {
 fn stop(w: &Weak<AppWindow>, c: &Client) {
     let was = ST.with(|s| std::mem::replace(&mut s.borrow_mut().running, false));
     if was {
-        c.fire("ui_ear_stop", Value::Null);
+        c.fire("ear_stop", Value::Null);
     }
     if let Some(app) = w.upgrade() {
         app.global::<EarTestState>().set_running(false);
@@ -138,8 +116,8 @@ pub fn init(app: &AppWindow, client: &Client) {
 
     let (w2, c) = (w.clone(), client.clone());
     st.on_start(move || {
-        let (w3, c3) = (w2.clone(), c.clone());
-        c.call("ui_ear_begin", Value::Null, move |r| {
+        let w3 = w2.clone();
+        c.call("ear_begin", Value::Null, move |r| {
             let Some(app) = w3.upgrade() else { return };
             match r {
                 Ok(v) => {
@@ -152,7 +130,6 @@ pub fn init(app: &AppWindow, client: &Client) {
                 }
                 Err(e) => app.global::<EarTestState>().set_error(format!("Could not start the test: {e}").into()),
             }
-            let _ = &c3;
         });
     });
 
@@ -167,8 +144,8 @@ pub fn init(app: &AppWindow, client: &Client) {
         if !ST.with(|s| s.borrow().running) {
             return;
         }
-        let (w3, c3) = (w2.clone(), c.clone());
-        c.call("ui_ear_answer", json!({ "heard": heard.as_str() }), move |r| {
+        let w3 = w2.clone();
+        c.call("ear_answer", json!({ "heard": heard.as_str() }), move |r| {
             let Some(app) = w3.upgrade() else { return };
             if !ST.with(|s| s.borrow().running) {
                 return;
@@ -181,23 +158,13 @@ pub fn init(app: &AppWindow, client: &Client) {
                     st.set_error(e.into());
                 }
                 Ok(v) if v["finished"] == true => {
+                    // The daemon stored the result on the output (`earTest`); the rows come from it.
                     let points = v["points"].as_array().cloned().unwrap_or_default();
-                    let (output, correction) = ST.with(|s| {
-                        let mut s = s.borrow_mut();
-                        s.running = false;
-                        s.points = points.clone();
-                        s.preset = v["preset"].clone();
-                        (s.output.clone(), s.correction.clone())
-                    });
+                    ST.with(|s| s.borrow_mut().running = false);
                     st.set_running(false);
                     st.set_rows(rows_of(&points));
+                    ST.with(|s| s.borrow_mut().fresh = true);
                     st.set_found_title("What it found".into());
-                    // The result goes on the output (the whole array is patched: take the latest copy).
-                    let mut outputs = c3.settings_get("outputs").and_then(|v| v.as_array().cloned()).unwrap_or_default();
-                    for o in outputs.iter_mut().filter(|o| o["id"] == output.as_str()) {
-                        o["earTest"] = json!({ "date": today(), "correction": correction, "points": points });
-                    }
-                    c3.patch(json!({ "outputs": outputs }));
                 }
                 Ok(v) => show_band(&st, &v),
             }
@@ -206,23 +173,18 @@ pub fn init(app: &AppWindow, client: &Client) {
 
     let (w2, c) = (w.clone(), client.clone());
     st.on_save(move || {
-        let (device, preset, have) = ST.with(|s| {
-            let s = s.borrow();
-            (s.device.clone(), s.preset.clone(), !s.points.is_empty())
-        });
-        if !have {
-            return;
-        }
-        let name = format!("Ear test, {device}");
-        let mut lib: Vec<Value> = c.settings_get("library").and_then(|v| v.as_array().cloned()).unwrap_or_default();
-        lib.retain(|p| p["name"] != name.as_str());
-        lib.push(json!({ "name": name, "preset": preset }));
-        c.patch(json!({ "library": lib }));
-        if let Some(app) = w2.upgrade() {
+        let w3 = w2.clone();
+        c.call("ear_save", Value::Null, move |r| {
+            let Some(app) = w3.upgrade() else { return };
             let st = app.global::<EarTestState>();
-            st.set_saved(true);
-            st.set_saved_name(name.into());
-        }
+            match r {
+                Ok(v) => {
+                    st.set_saved(true);
+                    st.set_saved_name(v["name"].as_str().unwrap_or("").into());
+                }
+                Err(e) => st.set_error(format!("Could not save: {e}").into()),
+            }
+        });
     });
 
     st.on_back(|| shell::navigate("devices", ""));
@@ -240,7 +202,7 @@ pub fn init(app: &AppWindow, client: &Client) {
                 st.set_saved(false);
                 st.set_running(false);
             }
-            ST.with(|s| s.borrow_mut().points.clear());
+            ST.with(|s| s.borrow_mut().fresh = false);
             refresh(&w2, &c);
         }
     });
@@ -261,11 +223,9 @@ pub fn init(app: &AppWindow, client: &Client) {
         }
     });
     let (w2, c) = (w.clone(), client.clone());
-    client.on_settings(move |changed| {
-        if changed.get("outputs").is_some() {
-            refresh(&w2, &c);
-        }
-    });
+    client.on_settings(move |_| refresh(&w2, &c));
+    let (w2, c) = (w.clone(), client.clone());
+    client.on_event("devices", move |_| refresh(&w2, &c));
 
     #[cfg(feature = "shot")]
     script(app);
