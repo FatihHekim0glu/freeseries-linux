@@ -359,6 +359,8 @@ fn settings_file_alone_plays_with_the_expected_gains() {
 /// What a window connected as `ui` hears: the lines the daemon sends it, read without blocking for long.
 struct Window {
     r: std::io::BufReader<std::os::unix::net::UnixStream>,
+    /// Lines read while waiting for a reply (events), handed out by the next `lines`.
+    kept: Vec<Value>,
 }
 
 impl Window {
@@ -373,6 +375,7 @@ impl Window {
             .unwrap();
         let mut w = Window {
             r: std::io::BufReader::new(s),
+            kept: Vec::new(),
         };
         w.lines(); // the hello reply
         w
@@ -381,7 +384,7 @@ impl Window {
     /// Every line that arrives within a short while.
     fn lines(&mut self) -> Vec<Value> {
         use std::io::BufRead;
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.kept);
         let mut buf = String::new();
         loop {
             buf.clear();
@@ -402,6 +405,7 @@ impl Window {
                 if l["id"] == 7 {
                     return l;
                 }
+                self.kept.push(l);
             }
         }
         panic!("no reply to {cmd}");
