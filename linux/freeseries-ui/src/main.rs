@@ -12,6 +12,7 @@ mod draw;
 mod model;
 mod pages;
 mod portal;
+mod quiet;
 mod shell;
 #[cfg(feature = "uitest")]
 mod uitest;
@@ -37,6 +38,7 @@ fn main() {
     // The window's app id is the desktop file's name, as the daemon's transient unit uses it.
     let id = if client::instance_dir() == "freeseries-dev" { "dev.freeseries.dev" } else { "dev.freeseries.app" };
     let _ = slint::set_xdg_app_id(id);
+    quiet::install();
     let app = AppWindow::new().expect("window");
     let c = Client::get();
     shell::init(&app, &c, launch.page.as_deref());

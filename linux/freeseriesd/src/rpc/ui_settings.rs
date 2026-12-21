@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use super::{Call, Handled};
 use crate::daemon::cx;
+use crate::ipc::Peer;
 use crate::mcp;
 use crate::policy::settings::{self, Json};
 
@@ -56,14 +57,27 @@ fn view() -> Value {
     json!({ "on": on, "url": url, "token": token, "connect": connect })
 }
 
+/// The settings patch for the agent switch: a token is made only when none is stored; a token that cannot be
+/// made is an error (nothing is patched, the switch stays off).
+fn enable_patch(enabled: bool, token_empty: bool, mk_token: impl FnOnce() -> Result<String, String>) -> Result<Value, String> {
+    let mut patch = json!({ "agent": enabled });
+    if enabled && token_empty {
+        patch["agentToken"] = json!(mk_token()?);
+    }
+    Ok(patch)
+}
+
 fn agent_enable(call: &Call) -> Result<Value, String> {
     let enabled: bool = call.get("enabled")?;
-    let mut patch = json!({ "agent": enabled });
-    if enabled && settings::with(|s| s.agent_token.is_empty()).unwrap_or(true) {
-        patch["agentToken"] = json!(new_token()?);
-    }
+    let empty = settings::with(|s| s.agent_token.is_empty()).unwrap_or(true);
+    let patch = enable_patch(enabled, empty, new_token)?;
     let j = Json::parse(&patch.to_string()).ok_or("could not build the settings patch")?;
-    settings::patch(&j)?;
+    // The window's own write counts as its first write (a reopened window then gets the settings from state_get).
+    if matches!(call.peer(), Some((Peer::Ui, _))) {
+        settings::patch_from_ui(&j)?;
+    } else {
+        settings::patch(&j)?;
+    }
     Ok(view())
 }
 
@@ -87,5 +101,24 @@ mod tests {
             connect_line("http://127.0.0.1:7777/mcp", "abc"),
             "claude mcp add --transport http freeseries http://127.0.0.1:7777/mcp --header \"Authorization: Bearer abc\""
         );
+    }
+
+    #[test]
+    fn enable_patch_makes_a_token_only_when_none_is_stored() {
+        let p = enable_patch(true, true, || Ok("tok".into())).unwrap();
+        assert_eq!(p, json!({"agent": true, "agentToken": "tok"}));
+        let p = enable_patch(true, false, || panic!("token must be kept")).unwrap();
+        assert_eq!(p, json!({"agent": true}));
+    }
+
+    #[test]
+    fn enable_patch_keeps_the_token_when_switching_off() {
+        let p = enable_patch(false, true, || panic!("no token when off")).unwrap();
+        assert_eq!(p, json!({"agent": false}));
+    }
+
+    #[test]
+    fn enable_patch_fails_without_a_token() {
+        assert_eq!(enable_patch(true, true, || Err("no random".into())), Err("no random".into()));
     }
 }
