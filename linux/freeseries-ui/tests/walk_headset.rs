@@ -1,6 +1,6 @@
 //! PARITY walk (rows HS-01..HS-19): the Headset page ("Plugins") with real input against the simulated headset
 //! (tools/linux/hsproxy.py between the window and the sandbox daemon; there is no headset in the sandbox).
-//! Run: UITEST=walk_headset tools/linux/slint-uitest.sh. Rows without a test here are listed in docs/linux-slint-parity.md.
+//! Run: UITEST_TEST=walk_headset tools/linux/slint-uitest.sh. Rows without a test here are listed in docs/linux-slint-parity.md.
 mod common;
 use common::*;
 use serde_json::{Value, json};

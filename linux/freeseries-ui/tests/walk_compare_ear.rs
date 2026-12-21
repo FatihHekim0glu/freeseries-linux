@@ -1,5 +1,5 @@
 //! PARITY walk (rows BL-01..BL-12, EA-01..EA-10): the Blind A/B page and the Ear test page with real input.
-//! Run: UITEST=walk_compare_ear tools/linux/slint-uitest.sh. Rows without a test here are listed in docs/linux-slint-parity.md.
+//! Run: UITEST_TEST=walk_compare_ear tools/linux/slint-uitest.sh. Rows without a test here are listed in docs/linux-slint-parity.md.
 mod common;
 use common::*;
 use serde_json::{Value, json};
@@ -212,6 +212,11 @@ fn ear_test_walk() {
     // a fresh window shows the stored run as "Last run, <date>" (EA-07)
     drop(u);
     let mut u2 = Ui::start("walk-ear2", Some("ear"));
+    u2.wait_for(&format!("text:Last run, {}", local_date()));
+    // EA-10 with a stored run: Start, then Stop returns to "Last run, <date>"
+    u2.click("button:Start the test");
+    u2.wait_for("has:Band 1 of 8");
+    u2.click("button:Stop");
     u2.wait_for(&format!("text:Last run, {}", local_date()));
     // EA-01 "Back to Devices"
     u2.click("button:Back to Devices");

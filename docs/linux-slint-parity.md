@@ -74,6 +74,6 @@ in the popup stores `anc` = 1 and the select shows "Transparent" (asserted, one 
 | EA-07 | PASS | "What it found", 8 rows with formatHz (63 Hz ... 6.3 kHz, 10 kHz) and "as expected" x8; "Last run, <date>" in a fresh window. Non-zero deviation wording/bold: N/T (needs a scripted deviation), covered by `words()` code only |
 | EA-08 | PASS | explanation text, "Save as a preset" -> "Saved" and `Saved as "Ear test, ..."` hint, preset in the library. Disabled state of "Saved" N/T (harness does not report it) |
 | EA-09 | PASS | stored `outputs[0].earTest` with 8 points and the local date |
-| EA-10 | PASS / FIXED | Stop discards the partial run, no result shown; the title after a stop is "Last run, <date>" |
+| EA-10 | PASS / FIXED | Stop discards the partial run, no result shown; the title after a stop is "Last run, <date>" (asserted: Start then Stop on a stored run) |
 
 Not run: nothing outside these three pages; probe tone not listened to.
