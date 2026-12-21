@@ -11,7 +11,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-type Done = Box<dyn FnOnce(Option<PathBuf>)>;
+/// What the dialog came to: a pick (`None` = cancelled), or no portal on this session at all.
+pub enum Outcome {
+    Picked(Option<PathBuf>),
+    NoPortal,
+}
+type Done = Box<dyn FnOnce(Outcome)>;
 thread_local! { static DONE: RefCell<HashMap<u64, Done>> = RefCell::new(HashMap::new()); }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -26,21 +31,26 @@ pub const HRIR_FILES: Filter = Filter("Impulse responses (.wav, .sofa)", &["*.wa
 
 /// Pick one file to read, any type. `done(None)` when cancelled or when there is no portal.
 pub fn open(title: &str, done: impl FnOnce(Option<PathBuf>) + 'static) {
-    run("OpenFile", title, None, &[], Box::new(done));
+    run("OpenFile", title, None, &[], Box::new(move |o| done(picked(o))));
+}
+fn picked(o: Outcome) -> Option<PathBuf> {
+    match o {
+        Outcome::Picked(p) => p,
+        Outcome::NoPortal => None,
+    }
+}
+/// Like `open_with`, but tells "there is no portal" (no bus, or nobody owns the portal's name) from a cancel.
+pub fn open_checked(title: &str, filters: &[Filter], done: impl FnOnce(Outcome) + 'static) {
+    run("OpenFile", title, None, filters, Box::new(done));
 }
 /// Pick one file to read, the dialog offering `filters` (the first is the one selected) and then "All files".
 pub fn open_with(title: &str, filters: &[Filter], done: impl FnOnce(Option<PathBuf>) + 'static) {
-    run("OpenFile", title, None, filters, Box::new(done));
+    run("OpenFile", title, None, filters, Box::new(move |o| done(picked(o))));
 }
 /// Pick where to write `name`.
 pub fn save(title: &str, name: &str, done: impl FnOnce(Option<PathBuf>) + 'static) {
-    run("SaveFile", title, Some(name.to_string()), &[], Box::new(done));
+    run("SaveFile", title, Some(name.to_string()), &[], Box::new(move |o| done(picked(o))));
 }
-/// Pick where to write `name`, offering `filters` first.
-pub fn save_with(title: &str, name: &str, filters: &[Filter], done: impl FnOnce(Option<PathBuf>) + 'static) {
-    run("SaveFile", title, Some(name.to_string()), filters, Box::new(done));
-}
-
 /// The portal's `filters` option, `a(sa(us))`: (label, [(0 = glob, pattern)]), then the catch-all.
 fn filter_list(filters: &[Filter]) -> Vec<(String, Vec<(u32, String)>)> {
     if filters.is_empty() {
@@ -59,7 +69,11 @@ fn run(method: &'static str, title: &str, name: Option<String>, filters: &[Filte
     let title = title.to_string();
     let filters = filter_list(filters);
     let spawned = std::thread::Builder::new().name("fs-portal".into()).spawn(move || {
-        let res = ask(method, &title, name.as_deref(), filters).ok().flatten();
+        let res = match ask(method, &title, name.as_deref(), filters) {
+            Ok(p) => Outcome::Picked(p),
+            Err(e) if no_portal(&e) => Outcome::NoPortal,
+            Err(_) => Outcome::Picked(None),
+        };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(cb) = DONE.with(|d| d.borrow_mut().remove(&id)) {
                 cb(res);
@@ -68,9 +82,14 @@ fn run(method: &'static str, title: &str, name: Option<String>, filters: &[Filte
     });
     if spawned.is_err() {
         if let Some(cb) = DONE.with(|d| d.borrow_mut().remove(&id)) {
-            cb(None);
+            cb(Outcome::Picked(None));
         }
     }
+}
+
+/// The D-Bus error of a missing portal (or a missing session bus): the dialog can never open here.
+fn no_portal(e: &dbus::Error) -> bool {
+    matches!(e.name(), Some("org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner" | "org.freedesktop.DBus.Error.NoServer" | "org.freedesktop.DBus.Error.FileNotFound"))
 }
 
 /// `file:///a%20b` -> /a b

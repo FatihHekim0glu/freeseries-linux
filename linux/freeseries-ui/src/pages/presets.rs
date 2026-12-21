@@ -1,6 +1,6 @@
 //! Package page "presets": the preset popover of a channel page. The daemon (rpc/ui_presets.rs) holds the curves
 //! and the naming rules; this file shows names and band counts from the settings cache, sends intents (use, store,
-//! remove, rule, import, export, compare) and reads files only through the daemon (path from the portal dialog).
+//! remove, rule, import, compare) and reads files only through the daemon (path from the portal dialog).
 use crate::client::Client;
 use crate::portal;
 use crate::shell;
@@ -241,23 +241,19 @@ pub fn init(app: &AppWindow, client: &Client) {
     let weak = app.as_weak();
     st.on_import_file(move || {
         let weak = weak.clone();
-        portal::open_with("Import an Equalizer APO preset", &[portal::PRESET_FILES], move |path| {
-            let Some(path) = path else { return };
-            import_path(weak.clone(), chan(), path.to_string_lossy().into_owned());
-        });
-    });
-    let weak = app.as_weak();
-    st.on_export_file(move || {
-        let Some(app) = weak.upgrade() else { return };
-        let name = format!("{} ParametricEQ.txt", base(&app.global::<PresetsState>().get_current_name()));
-        let weak = weak.clone();
-        portal::save_with("Export the preset", &name, &[portal::PRESET_FILES], move |path| {
-            let Some(path) = path else { return };
-            Client::get().call("preset_export_file", json!({ "channel": chan(), "path": path.to_string_lossy() }), move |r| {
-                if let (Err(e), Some(app)) = (r, weak.upgrade()) {
-                    app.global::<PresetsState>().set_error(e.as_str().into());
+        portal::open_checked("Import an Equalizer APO preset", &[portal::PRESET_FILES], move |o| {
+            let path = match o {
+                portal::Outcome::Picked(Some(p)) => p,
+                portal::Outcome::Picked(None) => return,
+                // No portal here (PK-08): show the typed-path row instead.
+                portal::Outcome::NoPortal => {
+                    if let Some(app) = weak.upgrade() {
+                        app.global::<PresetsState>().set_no_portal(true);
+                    }
+                    return;
                 }
-            });
+            };
+            import_path(weak.clone(), chan(), path.to_string_lossy().into_owned());
         });
     });
     let weak = app.as_weak();

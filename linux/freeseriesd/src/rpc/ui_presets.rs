@@ -1,5 +1,5 @@
 //! owned by the native window's presets package (S2): `presets_state`, `preset_use`, `preset_store`,
-//! `preset_remove`, `preset_to_text`, `preset_import_file`, `preset_export_file`, `preset_rule`, `preset_compare`.
+//! `preset_remove`, `preset_to_text`, `preset_import_file`, `preset_rule`, `preset_compare`.
 //!
 //! The preset menu of the Slint window (views.tsx `PresetPicker`) as intents: the window sends a name and a
 //! channel, the daemon holds the curves, applies App.tsx's naming rules (`plan::edited_name`) and writes the
@@ -27,7 +27,6 @@ pub fn handle(call: &Call) -> Handled {
         "preset_remove" => change(call, remove_preset),
         "preset_to_text" => to_text(call),
         "preset_import_file" => import_file(call),
-        "preset_export_file" => export_file(call),
         "preset_rule" => rule(call),
         "preset_compare" => compare(call),
         _ => return Handled::NotMine,
@@ -282,15 +281,6 @@ fn import_file(call: &Call) -> Result<Value, String> {
         .ok_or("settings are not loaded yet")?;
     apply(call, patch)?;
     Ok(json!({"name": name, "bands": bands}))
-}
-
-/// `{channel, path}`: the channel's curve as an Equalizer APO file (the window asked the portal where).
-fn export_file(call: &Call) -> Result<Value, String> {
-    let key = channel_arg(call)?;
-    let path: String = call.get("path")?;
-    let text = settings::with(|s| text_of(s, &key)).ok_or("settings are not loaded yet")?;
-    std::fs::write(&path, text).map_err(|e| format!("Could not write that file: {e}"))?;
-    Ok(Value::Null)
 }
 
 /// `{channel, on}`: the playing output loads the channel's current preset (or none) whenever it plays.

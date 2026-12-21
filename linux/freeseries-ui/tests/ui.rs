@@ -735,7 +735,7 @@ fn mixer_preset_button_opens_the_picker_on_the_channel_page() {
 fn open_popover(u: &mut Ui) -> (f32, f32) {
     let t = u.get("button:has:Preset ").expect("trigger");
     let f = |k: &str| t[k].as_f64().unwrap() as f32;
-    let o = (f("x"), f("y") + f("h") + 6.0);
+    let o = (0.0, 0.0); // the popover is drawn at window level: its elements report window coordinates
     u.click_xy(f("x") + f("w") / 2.0, f("y") + f("h") / 2.0);
     o
 }
@@ -777,15 +777,15 @@ fn presets_pick_save_import_and_delete() {
     u.wait_gone("listitem:Footsteps");
     // save under a name; the channel takes the name, the library has it
     let o = open_popover(&mut u);
-    u.wait_for("textinput:");
-    pclick(&mut u, o, "textinput:");
+    u.wait_for("textinput:has:Name the current");
+    pclick(&mut u, o, "textinput:has:Name the current");
     u.type_text("P2 mine");
     u.key("Enter");
     wait_setting("library", 5000, |v| v.as_array().is_some_and(|a| a.iter().any(|p| p["name"] == "P2 mine")));
     wait_setting("channels", 5000, |v| v["main"]["presetName"] == "P2 mine");
     // a built-in name is refused with a visible notice and no library entry
     u.wait_for("text:P2 mine");
-    pclick(&mut u, o, "textinput:");
+    pclick(&mut u, o, "textinput:has:Name the current");
     u.type_text("Flat");
     u.key("Enter");
     u.wait_for("has:built-in names are taken");
@@ -794,7 +794,11 @@ fn presets_pick_save_import_and_delete() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("P2 imported.txt");
     std::fs::write(&file, "Preamp: -3 dB\nFilter 1: ON PK Fc 100 Hz Gain 3 dB Q 1.0\n").unwrap();
-    pclick(&mut u, o, "textinput:#1");
+    // PK-08: the path row is hidden until "Import file" finds no portal
+    assert!(!u.exists("textinput:has:Full path"), "the path row shows before any portal failure");
+    pclick(&mut u, o, "button:Import file");
+    u.wait_for("textinput:has:Full path");
+    pclick(&mut u, o, "textinput:has:Full path");
     u.type_text(&file.to_string_lossy());
     u.key("Enter");
     wait_setting("channels", 5000, |v| v["main"]["presetName"] == "P2 imported");
