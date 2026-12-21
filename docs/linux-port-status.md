@@ -1246,3 +1246,12 @@ Numbers (dist, 1040x700, 30 s idle, loaded machine): binary 11.2 MB, RSS 21.1 MB
 - Works: Settings (start on login, hotkeys, agent switch with token and connect command, about) and Log page with live daemon log and resubscribe on reconnect; 720 px content column; switches two-way bound. Screenshots of both pages render in the headless sandbox.
 - Missing: token generation and connect line still live in the window (no rpc/ui_settings.rs); top/section spacing not re-measured against React; log lines and MCP hint not selectable; "taken by another app" detail; click paths (toggles, Copy command, Open setup, Open folder) untested because the sandbox has no input injection.
 - Numbers (dist, settings page, slint-budget.sh 15 s): startup 733 ms, binary 11.7 MB, 6 threads, RSS 21.4 MB, PSS 16.2 MB, Private_Dirty 14.8 MB, idle CPU 0.000 %, 0 context switches over 15 s.
+
+## Slint window
+
+### S4 (2026-12-21): Devices and Setup pages
+Merged wp/S4 (Devices page, Setup page, ui_devices rpc: ui_autoeq_search / ui_autoeq_fetch {name, path}).
+- Works (driven with real pointer/key input in the headless sandbox by the package author): Setup (create, make default, polling only while shown), Devices drag reorder (Escape cancels), Play here, Unpin, auto-switch, AutoEq find/use by path (duplicate names told apart), live status event, Start.
+- Missing: DESIGN 6.7 rpc shape (devices_state, output_add/remove/move, autoeq_use, correction_clear), tooltips, search clear/Escape/accessible labels, grab cursor, 3 s default_output poll on Devices, Remove/Add/Stop/surround/HRIR not re-driven with real input, Mixer/presets do not call open_correction yet.
+- Gate (CARGO_TARGET_DIR slint-gate-target): freeseries-ui dist clippy -D warnings clean, 7 tests pass; freeseriesd tests all pass (143 lib), clippy --no-deps clean (the root crate has 2 pre-existing collapsible_if lints in src/engine.rs); Windows guard: diff 0 lines, cargo check --target x86_64-pc-windows-gnu --lib PASS; smoke PASS (8 checks, nothing left). S0 memory budget gate NOT RUN (daemon idle path unchanged).
+- Numbers (Devices page, 20 s idle, dist): startup 399 ms to first frame, binary 13.3 MB, 6 threads, RSS 22.5 MB, PSS 13.8 MB, Private_Dirty 9.2 MB, CPU 0.000 %, 0.9 context switches/s.
