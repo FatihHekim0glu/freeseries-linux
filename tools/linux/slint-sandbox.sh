@@ -12,6 +12,8 @@
 #   tools/linux/slint-sandbox.sh budget [secs] [page]        RSS/PSS/Private_Dirty/threads/CPU/startup (slint-budget.sh)
 #   tools/linux/slint-sandbox.sh budget-assert [secs] [page]  the same, then FAIL when the open window is over its limits
 #                                                            (RSS_KB, PSS_KB, PD_KB, THREADS, CPU_MILLI [1/1000 %], CSW_PER_S [x100], START_MS)
+#   tools/linux/slint-sandbox.sh launch                      the daemon starts the window (ctl open_ui, as the tray does) from FREESERIES_UI
+#                                                            (default: the dist window), a second open raises it, closing it leaves no UI process
 #   tools/linux/slint-sandbox.sh run <cmd...>                run <cmd> with the daemon + compositor up (env: UI, UI_SHOT)
 #
 # Env: CARGO_TARGET_DIR (default <repo>/linux/freeseries-ui/target-ui), FREESERIESD (daemon binary),
@@ -125,21 +127,55 @@ budget)
   echo "CPU over ${secs} s idle: $(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%.3f", (b-a)/t/s*100}') %  ($((c1 - c0)) ticks)"
   echo "context switches over ${secs} s idle: $((v1 - v0)) ($(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%.2f", (b-a)/s}')/s)"
   echo "VmRSS after: $(status_kb $ui VmRSS) kB" ;;
+launch)
+  # a daemon that sees the compositor (the tray click runs inside the daemon), restarted with WAYLAND_DISPLAY
+  kill "$dpid" 2>/dev/null; wait "$dpid" 2>/dev/null
+  FREESERIES_UI=$UI "$D" >"$W/daemon.log" 2>&1 & dpid=$!; pids+=("$dpid")
+  for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/freeseries/daemon.sock" ] && break; sleep 0.1; done
+  uis() { pgrep -u "$(id -u)" -x freeseries-ui | while read -r p; do { tr "\0" "\n" <"/proc/$p/environ"; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" && echo "$p"; done | wc -l; }
+  # (the sandbox has no StatusNotifierWatcher, so the daemon opens the window at start, plan 11.3: close that one first)
+  for _ in $(seq 120); do [ "$(uis)" = 1 ] && break; sleep 0.5; done
+  check "no tray host: the daemon opens the window at start" "$(uis)" 1
+  for _ in $(seq 60); do [ "$(vis)" = N1 ] && break; sleep 1; done
+  kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
+  for _ in $(seq 40); do [ "$(uis)" = 0 ] && break; sleep 0.25; done
+  check "closing it leaves no UI process" "$(uis)" 0
+  "$D" ctl open_ui '{}' >"$W/ctl.log" 2>&1
+  for _ in $(seq 120); do [ "$(vis)" = N1 ] && break; sleep 1; done
+  check "ctl open_ui (the tray's Open) starts the window" "$(vis)" N1
+  check "exactly one window process" "$(uis)" 1
+  "$D" ctl open_ui '{"page":"ear"}' >>"$W/ctl.log" 2>&1; sleep 3
+  check "a second open raises the same window, no second process" "$(uis)" 1
+  kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
+  for _ in $(seq 40); do [ "$(uis)" = 0 ] && break; sleep 0.25; done
+  check "closing the window leaves no UI process" "$(uis)" 0
+  check "the daemon is still running with the window closed" "$([ -d /proc/$dpid ] && echo yes || echo no)" yes
+  "$D" ctl open_ui '{}' >>"$W/ctl.log" 2>&1
+  for _ in $(seq 120); do [ "$(uis)" = 1 ] && break; sleep 0.5; done
+  check "it opens again after a close" "$(uis)" 1
+  exit $fail ;;
 budget-assert)
   secs=${1:-20}; page=${2:-mixer}; ticks=$(getconf CLK_TCK)
   # Limits: a little above the measured open window (docs/linux-measurements.md, "Slint window"), dist build, mixer page.
   lim_rss=${RSS_KB:-__RSS__}; lim_pss=${PSS_KB:-__PSS__}; lim_pd=${PD_KB:-__PD__}; lim_thr=${THREADS:-__THR__}
   lim_cpu=${CPU_MILLI:-__CPU__}; lim_csw=${CSW_PER_S_X100:-__CSW__}
   "$UI" --page "$page" >"$W/ui.log" 2>&1 & ui=$!; pids+=("$ui")
-  for _ in $(seq 100); do [ "$(vis)" = N1 ] && break; sleep 0.2; done
-  sleep 4
+  # up and settled: the window is mapped and drawn (RSS above 10 MB) and stops growing (a slow machine takes a while)
+  prev=0
+  for _ in $(seq 120); do
+    cur=$(status_kb $ui VmRSS); cur=${cur:-0}
+    [ "$cur" -gt 10000 ] && [ $((cur - prev)) -lt 200 ] && [ $((prev - cur)) -lt 200 ] && break
+    prev=$cur; sleep 1
+  done
+  check "window visible in the compositor" "$(vis)" N1
+  sleep 2
   c0=$(awk '{print $14+$15}' /proc/$ui/stat); v0=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
   sleep "$secs"
   c1=$(awk '{print $14+$15}' /proc/$ui/stat); v1=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
   rss=$(status_kb $ui VmRSS); pss=$(smaps $ui Pss); pd=$(smaps $ui Private_Dirty); thr=$(ls /proc/$ui/task | wc -l)
   cpu=$(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%d", (b-a)/t/s*100000}')
   csw=$(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%d", (b-a)/s*100}')
-  echo "open window ($page, ${secs} s idle): RSS $rss kB, PSS $pss kB, Private_Dirty $pd kB, threads $thr, CPU $cpu/1000 %, context switches $csw/100 per s"
+  tail -5 "$W/ui.log"; echo "open window ($page, ${secs} s idle): VmSwap $(status_kb $ui VmSwap) kB, RssAnon $(status_kb $ui RssAnon) kB, RSS $rss kB, PSS $pss kB, Private_Dirty $pd kB, threads $thr, CPU $cpu/1000 %, context switches $csw/100 per s"
   le() { if [ "$2" -le "$3" ]; then echo "PASS $1 $2 <= $3"; else echo "FAIL $1 $2 > $3"; fail=1; fi; }
   le "RSS kB" "$rss" "$lim_rss"; le "PSS kB" "$pss" "$lim_pss"; le "Private_Dirty kB" "$pd" "$lim_pd"
   le "threads" "$thr" "$lim_thr"; le "CPU (1/1000 %)" "$cpu" "$lim_cpu"; le "context switches (x100 per s)" "$csw" "$lim_csw"
