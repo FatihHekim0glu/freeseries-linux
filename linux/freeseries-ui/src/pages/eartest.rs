@@ -136,6 +136,7 @@ pub fn init(app: &AppWindow, client: &Client) {
     let (w2, c) = (w.clone(), client.clone());
     st.on_stop(move || {
         stop(&w2, &c);
+        ST.with(|s| s.borrow_mut().fresh = false);   // a stopped run shows the last stored one, as "Last run, <date>"
         refresh(&w2, &c);
     });
 

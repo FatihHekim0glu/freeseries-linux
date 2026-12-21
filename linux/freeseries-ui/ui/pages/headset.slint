@@ -93,7 +93,8 @@ component ModeRow inherits Rectangle {
     in property <string> title;
     in property <string> detail;
     in property <bool> first: false;
-    min-height: 40px;
+    min-height: 51px;
+    max-height: 51px;   // React: 14 px label + detail line, padding 8, border: 51 px
     background: ta.has-hover ? Theme.raise : transparent;
     accessible-role: radio-button;
     accessible-label: root.title;

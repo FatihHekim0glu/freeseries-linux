@@ -47,6 +47,8 @@ component Choice inherits Rectangle {
 }
 
 export component ComparePage inherits Rectangle {
+    accessible-role: groupbox;
+    accessible-label: "Blind comparison";
     fs := FocusScope {
         init => { self.focus(); }
         key-pressed(e) => {

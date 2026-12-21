@@ -10,7 +10,7 @@
 #   tools/linux/slint-uitest.sh shell                     daemon + compositor + the uitest window binary, then `$SHELL`-less:
 #                                                         run `... shell <cmd>` to run <cmd> inside (env UI D W)
 #
-# Env: CARGO_TARGET_DIR (default <repo>/target/uitest, git-ignored; the uitest build goes to UITEST_TARGET, default ${T}-uitest, the daemon
+# Env: UITEST_TEST (test target: ui, walk_shell, walk_settings; default ui), CARGO_TARGET_DIR (default <repo>/target/uitest, git-ignored; the uitest build goes to UITEST_TARGET, default ${T}-uitest, the daemon
 #      to ${T}-d), FREESERIESD (an existing daemon binary: skips building it), SANDBOX_TMP (scratch, never /tmp).
 # Screenshots and logs of a run: $W (printed at the start; kept in <SANDBOX_TMP>/uitest.XXXXXX/last, a fresh directory per run, so parallel runs never meet).
 set -u
