@@ -224,6 +224,7 @@ export component FsSwitch inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-label: root.label;
+    accessible-description: sw-fs.has-focus ? "focused" : "";
     animate background { duration: Theme.t-switch; }
     Rectangle {
         y: 3px;
@@ -235,7 +236,7 @@ export component FsSwitch inherits Rectangle {
         animate x { duration: Theme.t-switch; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     }
     // Space and Enter toggle it, as the React checkbox does (Tab reaches it).
-    FocusScope {
+    sw-fs := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {
             if (e.text == " " || e.text == "\n") {
@@ -245,6 +246,7 @@ export component FsSwitch inherits Rectangle {
             reject
         }
     }
+    Rectangle { x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px; border-radius: 13px; border-width: sw-fs.has-focus ? 2px : 0px; border-color: Theme.focus-ring; }
     TouchArea {
         enabled: root.enabled;
         clicked => {

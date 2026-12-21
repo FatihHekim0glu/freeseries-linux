@@ -28,6 +28,7 @@ component NavButton inherits Rectangle {
     background: root.current ? Theme.raise : ta.has-hover ? Theme.surface : transparent;
     accessible-role: button;
     accessible-label: root.label;
+    accessible-description: fs.has-focus ? "focused" : "";
     animate background { duration: Theme.t-fast; }
     HorizontalLayout {
         padding-left: 12px;
@@ -50,6 +51,8 @@ component NavButton inherits Rectangle {
             horizontal-stretch: 1;
         }
     }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == "\n") { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: Theme.r-control; border-width: fs.has-focus ? 2px : 0px; border-color: Theme.focus-ring; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -88,7 +91,10 @@ component StatusButton inherits Rectangle {
             overflow: elide;
         }
     }
-    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == "\n") { root.clicked(); return accept; } reject } }
+    Rectangle { border-radius: Theme.r-control; border-width: fs.has-focus ? 2px : 0px; border-color: Theme.focus-ring; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Tooltip { text: root.alert ? root.small : root.line; shown: ta.has-hover; x: 0px; y: -self.height - 2px; }
 }
 
 // A strip that moves the window (compositor move once the pointer has travelled a few pixels, so a click is still
@@ -119,6 +125,8 @@ component WinButton inherits Rectangle {
         stroke: ta.has-hover ? #ffffff : Theme.dim;
         stroke-width: 1px;
     }
+    fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == "\n") { root.clicked(); return accept; } reject } }
+    Rectangle { border-width: fs.has-focus ? 2px : 0px; border-color: Theme.focus-ring; }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
