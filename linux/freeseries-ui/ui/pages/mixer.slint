@@ -3,7 +3,7 @@
 // src/pages/mixer.rs fills MixerState from the daemon and sends the user's intents back; nothing here polls or animates
 // while idle. Apps are moved by dragging a row onto another strip (a TouchArea state machine below) or with the
 // Left/Right arrow keys on a focused row.
-import { Theme, Swatch, Hint, Cap } from "../theme.slint";
+import { Theme, Swatch, Hint, Cap, Tooltip } from "../theme.slint";
 
 export struct MixApp { name: string, letter: string, icon: image, has-icon: bool }
 export struct MixStrip {
@@ -36,6 +36,11 @@ export global MixerState {
     in property <string> next-key;        // "" | media | chat: the missing channel the placeholder offers
     in property <bool> adding;
     in property <string> error;
+    // Tooltip: the hovered part sets the text and its own window position; MixerPage draws it.
+    in-out property <string> tip-text;
+    in-out property <length> tip-x;
+    in-out property <length> tip-y;
+    in-out property <length> tip-w;
     // Drag of an app between strips (positions are window coordinates)
     in-out property <string> drag-name;
     in-out property <string> drag-from;
@@ -94,6 +99,7 @@ component MeterScale inherits Rectangle {
 component Fader inherits Rectangle {
     in property <float> value;
     in property <string> label;
+    in property <string> tip;
     callback edited(float);
     width: 30px;
     accessible-role: slider;
@@ -140,6 +146,11 @@ component Fader inherits Rectangle {
         }
         ta := TouchArea {
             mouse-cursor: pointer;
+            changed has-hover => {
+                if (self.has-hover && !self.pressed) { MixerState.tip-x = root.absolute-position.x; MixerState.tip-y = root.absolute-position.y; MixerState.tip-w = root.width; MixerState.tip-text = root.tip; }
+                else if (MixerState.tip-text == root.tip) { MixerState.tip-text = ""; }
+            }
+            changed pressed => { if (self.pressed && MixerState.tip-text == root.tip) { MixerState.tip-text = ""; } }
             pointer-event(e) => {
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { fs.focus(); root.set(self.mouse-y); }
             }
@@ -153,6 +164,7 @@ component Fader inherits Rectangle {
 component Balance inherits Rectangle {
     in property <float> value;
     in property <string> label;
+    in property <string> tip;
     callback edited(float);
     height: 24px;
     accessible-role: slider;
@@ -194,6 +206,11 @@ component Balance inherits Rectangle {
         }
         TouchArea {
             mouse-cursor: pointer;
+            changed has-hover => {
+                if (self.has-hover && !self.pressed) { MixerState.tip-x = root.absolute-position.x; MixerState.tip-y = root.absolute-position.y; MixerState.tip-w = root.width; MixerState.tip-text = root.tip; }
+                else if (MixerState.tip-text == root.tip) { MixerState.tip-text = ""; }
+            }
+            changed pressed => { if (self.pressed && MixerState.tip-text == root.tip) { MixerState.tip-text = ""; } }
             pointer-event(e) => {
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { fs.focus(); root.set(self.mouse-x); }
             }
@@ -219,7 +236,15 @@ component EqThumb inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     Image { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; source: root.source; image-fit: fill; }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover && !self.pressed) { MixerState.tip-x = root.absolute-position.x; MixerState.tip-y = root.absolute-position.y; MixerState.tip-w = root.width; MixerState.tip-text = root.tip; }
+            else if (MixerState.tip-text == root.tip) { MixerState.tip-text = ""; }
+        }
+        changed pressed => { if (self.pressed && MixerState.tip-text == root.tip) { MixerState.tip-text = ""; } }
+    }
 }
 
 component AppRowItem inherits Rectangle {
@@ -357,7 +382,7 @@ component Strip inherits StripPanel {
         VerticalLayout {
             spacing: 8px;
             opacity: root.s.muted ? 0.4 : 1;
-            EqThumb { source: root.s.thumb; channel: root.s.color; label: "Edit the " + root.s.label + " EQ"; clicked => { MixerState.edit(root.s.key); } }
+            EqThumb { source: root.s.thumb; channel: root.s.color; label: "Edit the " + root.s.label + " EQ"; tip: "Edit the " + root.s.label + " EQ"; clicked => { MixerState.edit(root.s.key); } }
             Rectangle {
                 height: Theme.control-h;
                 border-radius: Theme.r-control;
@@ -425,6 +450,7 @@ component Strip inherits StripPanel {
             Fader {
                 value: root.s.volume;
                 label: root.s.label;
+                tip: "Double-click for full volume";
                 edited(v) => { MixerState.set-volume(root.s.key, v); }
             }
         }
@@ -530,6 +556,7 @@ export component MixerPage inherits Rectangle {
                             source: MixerState.out-thumb;
                             channel: Theme.ink;
                             label: "Headphone correction";
+                            tip: "The headphone correction for this output. Change it in Devices.";
                             clicked => { MixerState.open-output(); }
                         }
                         Text { height: 32px; text: MixerState.out-correction; font-size: Theme.fs-label; color: Theme.dim; vertical-alignment: center; overflow: elide; }
@@ -568,12 +595,20 @@ export component MixerPage inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     value: MixerState.balance;
                     label: "Game and " + MixerState.second-label + " balance";
+                    tip: "Towards one side, the other gets quieter. Double-click to centre.";
                     edited(v) => { MixerState.set-balance(v); }
                 }
                 Text { text: MixerState.second-label; font-size: Theme.fs-label; font-weight: 600; color: MixerState.second-color; vertical-alignment: center; }
             }
         }
         if MixerState.error != "": Text { text: MixerState.error; font-size: Theme.fs-body; color: Theme.amber-text; wrap: word-wrap; }
+    }
+
+    Tooltip {
+        shown: MixerState.tip-text != "" && MixerState.drag-name == "";
+        text: MixerState.tip-text;
+        x: Math.max(8px, Math.min(root.width - self.width - 8px, MixerState.tip-x - root.absolute-position.x + (MixerState.tip-w - self.width) / 2));
+        y: Math.max(4px, MixerState.tip-y - root.absolute-position.y - self.height - 4px);
     }
 
     // The dragged app follows the pointer.
