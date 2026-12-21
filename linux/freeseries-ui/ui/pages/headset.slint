@@ -254,6 +254,7 @@ export component HeadsetPage inherits Rectangle {
                 }
                 for s[i] in HeadsetState.settings: Tab {
                     hgrow: 8px;
+                    m := Text { visible: false; text: s.widest; font-size: Theme.fs-body; }
                     step(d) => {
                         if (s.current + d >= 0 && s.current + d < s.options.length) { HeadsetState.pick-setting(i, s.current + d); }
                     }
@@ -264,7 +265,6 @@ export component HeadsetPage inherits Rectangle {
                             VerticalLayout {
                                 alignment: center;
                                 width: min(280px, m.preferred-width + 40px);
-                                m := Text { visible: false; text: s.widest; font-size: Theme.fs-body; }
                                 Select {
                                     min-width: 0px;
                                     options: s.options;
@@ -326,6 +326,7 @@ export component HeadsetPage inherits Rectangle {
                 }
                 Tab {
                     hgrow: 8px;
+                    mi := Text { visible: false; text: "After 30 min"; font-size: Theme.fs-body; }
                     step(d) => {
                         if (HeadsetState.idle + d >= 0 && HeadsetState.idle + d < HeadsetState.idle-options.length) { HeadsetState.pick-idle(HeadsetState.idle + d); }
                     }
@@ -336,7 +337,6 @@ export component HeadsetPage inherits Rectangle {
                             VerticalLayout {
                                 alignment: center;
                                 width: min(280px, mi.preferred-width + 40px);
-                                mi := Text { visible: false; text: "After 30 min"; font-size: Theme.fs-body; }
                                 Select {
                                     min-width: 0px;
                                     options: HeadsetState.idle-options;
