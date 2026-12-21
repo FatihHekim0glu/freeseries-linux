@@ -756,11 +756,8 @@ use crate::pw::registry::lock;
 /// This area runs in the daemon (`hello.owns`, plan §15). Stage 2: the window only shows and edits settings.
 pub const OWNED: bool = true;
 
-/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (sandbox tests).
-pub const FORCE_ENV: &str = "FREESERIES_SCREEN_FORCE";
-
 fn enabled() -> bool {
-    OWNED || std::env::var_os(FORCE_ENV).is_some()
+    OWNED
 }
 
 struct Runtime {

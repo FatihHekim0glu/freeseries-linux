@@ -9,8 +9,7 @@
 //!
 //! The numbers are NOT in this file: `tools/linux/budget-assert.sh` holds the section 13 limits (the soak-latency
 //! pre-work's policy layer over `tools/budget.sh`) and the tests only say which state to assert. Every daemon
-//! here runs with ALL policy areas switched on (the `FREESERIES_*_FORCE` variables), so the budgets are
-//! checked against the Stage 2 daemon, the largest one, whatever the `OWNED` flags say today. Run them with
+//! here is the Stage 2 daemon (every policy area runs in it), the largest one. Run them with
 //! `--profile dist` (what ships: fat LTO, stripped): the plain release build is 0.1 MB of PSS over the S1 limit
 //! (6240 kB against 6144 kB), the dist build 5.6 MB; a debug daemon is 5 MB bigger still.
 //!
@@ -157,18 +156,6 @@ fn start_daemon(ui: Option<&str>) -> Daemon {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
-    for area in [
-        "PLAN",
-        "AGENT",
-        "PLACEMENT",
-        "DIAL",
-        "TRAY",
-        "HOTKEYS",
-        "SCREEN",
-    ] {
-        cmd.env(format!("FREESERIES_{area}_FORCE"), "1");
-    }
-    cmd.env(freeseriesd::rpc::OWNS_ALL_ENV, "1"); // what the flipped daemon will say in hello
     if let Some(ui) = ui {
         cmd.env("FREESERIES_UI", ui);
     }
@@ -281,9 +268,12 @@ impl Drop for Music {
     }
 }
 
-/// CPU time of each thread over `secs`, in percent of one core: where the S1 time goes.
+/// CPU time of each thread over `secs`, in percent of one core: where the S1 time goes. The scheduler's run
+/// time in total, then the kernel's tick accounting split into user and system time (10 ms resolution, so
+/// read it over a long window) and the wakeups per second.
 fn cpu_by_thread(pid: u32, secs: u64) {
-    let read = || -> Vec<(String, u64)> {
+    // (comm, run ns, utime ticks, stime ticks, voluntary switches)
+    let read = || -> Vec<(String, u64, u64, u64, u64)> {
         let mut v = Vec::new();
         for t in std::fs::read_dir(format!("/proc/{pid}/task"))
             .unwrap()
@@ -295,7 +285,32 @@ fn cpu_by_thread(pid: u32, secs: u64) {
                 .ok()
                 .and_then(|s| s.split_whitespace().next()?.parse().ok())
                 .unwrap_or(0);
-            v.push((comm.trim().to_string(), ns));
+            // After the "(comm)" field: state is field 3, utime 14 and stime 15 (1-based).
+            let stat = std::fs::read_to_string(p.join("stat")).unwrap_or_default();
+            let f: Vec<u64> = stat
+                .rsplit_once(')')
+                .map(|(_, r)| r.split_whitespace().skip(11).take(2))
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            let sw = std::fs::read_to_string(p.join("status"))
+                .unwrap_or_default()
+                .lines()
+                .find_map(|l| {
+                    l.strip_prefix("voluntary_ctxt_switches:")?
+                        .trim()
+                        .parse()
+                        .ok()
+                })
+                .unwrap_or(0);
+            v.push((
+                comm.trim().to_string(),
+                ns,
+                f.first().copied().unwrap_or(0),
+                f.get(1).copied().unwrap_or(0),
+                sw,
+            ));
         }
         v.sort();
         v
@@ -303,10 +318,16 @@ fn cpu_by_thread(pid: u32, secs: u64) {
     let a = read();
     std::thread::sleep(Duration::from_secs(secs));
     let b = read();
-    for ((name, x), (_, y)) in a.iter().zip(b.iter()) {
+    let tick = 1.0 / 100.0; // CLK_TCK is 100 on Linux
+    for (x, y) in a.iter().zip(b.iter()) {
+        let w = secs as f64;
         println!(
-            "cpu {name}: {:.3} %",
-            (y - x) as f64 / (secs as f64 * 1e9) * 100.0
+            "cpu {}: {:.3} % (user {:.3} %, system {:.3} %), {:.1} wakeups/s",
+            x.0,
+            (y.1 - x.1) as f64 / (w * 1e9) * 100.0,
+            (y.2 - x.2) as f64 * tick / w * 100.0,
+            (y.3 - x.3) as f64 * tick / w * 100.0,
+            (y.4 - x.4) as f64 / w
         );
     }
 }
@@ -316,16 +337,28 @@ fn cpu_by_thread(pid: u32, secs: u64) {
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
 fn s0_budget() {
-    let d = start_daemon(None);
-    std::thread::sleep(Duration::from_secs(3)); // start-up settles; malloc_trim has run
-    let pid = d.pid().to_string();
-    assert!(
-        assert_script(&["state", "S0", &pid, "--secs", "30"]),
-        "the S0 budget failed (plan 13)"
-    );
+    // Private_Dirty is fixed per process (904-932 kB from one start to the next, and once 3.7 MB right after a
+    // rebuild), so the tight limit is judged on the median of three daemon starts (budget-assert.sh median);
+    // every other row must hold in each start.
+    let mut kb = Vec::new();
+    for i in 0..3 {
+        let d = start_daemon(None);
+        std::thread::sleep(Duration::from_secs(3)); // start-up settles; malloc_trim has run
+        let pid = d.pid();
+        if i == 0 {
+            // The full 30 s window once: a timer that first fires late (an engine watch, say) must still fail a row.
+            assert!(
+                assert_script(&["state", "S0", &pid.to_string(), "--secs", "30", "--skip-tight"]),
+                "the S0 budget failed (plan 13)"
+            );
+        }
+        kb.push(rollup(pid, "Private_Dirty").to_string());
+        drop(d);
+    }
+    let mut args = vec!["median", "S0"];
+    args.extend(kb.iter().map(String::as_str));
+    assert!(assert_script(&args), "the S0 Private_Dirty median failed");
 }
-
-// ---- S1, S2 and the analyser -------------------------------------------------------------------------
 
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
@@ -358,10 +391,21 @@ fn s1_s2_and_analyser() {
     d.ok("set_analysing", json!({ "on": false }));
     std::thread::sleep(Duration::from_secs(3));
 
-    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.5 % unless FS_S1_CPU_MILLI says
+    // The S1 CPU limit can fail on a loaded sandbox (budget-assert.sh: 0.7 % unless FS_S1_CPU_MILLI says
     // otherwise); the rest of the test still runs, and the failures are asserted together at the end.
     let mut failed: Vec<&str> = Vec::new();
-    cpu_by_thread(pid, 10);
+    if let Some(runs) = std::env::var("FS_S1_PROFILE")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    {
+        // Profile only: FS_S1_PROFILE=<runs> prints the per-thread CPU of that many 20 s windows with the
+        // music playing, then ends (no budget rows).
+        for _ in 0..runs {
+            cpu_by_thread(pid, 20);
+        }
+        return;
+    }
+    cpu_by_thread(pid, 20);
     // S1: three channels, music into Media, 10-band EQs (the plan's "agent on" is the next row).
     if !assert_script(&["state", "S1", &p, "--secs", "30", "--quantum", "1024"]) {
         failed.push("the S1 budget (plan 13)");

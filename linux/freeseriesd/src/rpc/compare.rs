@@ -72,9 +72,11 @@ fn update(call: &Call) -> Result<Value, String> {
 /// `finish_comparison {keep: 0|1|null}`: `{one, two, kept}`, or `null` when none was running.
 fn finish(call: &Call) -> Result<Value, String> {
     let keep: Option<usize> = call.get("keep")?;
-    let result = plan::finish_comparison(keep)?;
+    // The comparison is cleared even when saving the kept sound fails: announce either way, so the
+    // window's view and the tray do not stay on a comparison that is gone.
+    let result = plan::finish_comparison(keep);
     announce();
-    json_of(&result)
+    json_of(&result?)
 }
 
 /// `comparison {}`: the one running, or `null`.

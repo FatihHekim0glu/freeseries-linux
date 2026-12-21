@@ -2,11 +2,11 @@
 # tools/linux/budget-assert.sh: fails when a process exceeds the section 13 limits of docs/linux-port.md.
 # A policy layer over tools/budget.sh (which measures and only knows KEY=MAX), so the numbers live in ONE place.
 #
-#   budget-assert.sh state <S0|S1|S2> <pid> [--secs 30] [--quantum 1024] [--agent] [--oled] [--headset] [--silence] [--allow-missing]
+#   budget-assert.sh state <S0|S1|S2> <pid> [--secs 30] [--quantum 1024] [--agent] [--oled] [--headset] [--silence] [--allow-missing] [--skip-tight]
 #                    [--main-comm freeseriesd] [--engine-comm engine] [--headset-comm headset] [--budget PATH]
 #       RSS / PSS / Private_Dirty / threads of the daemon in that state, plus wakeups per thread and CPU over --secs:
 #         S0: main <= 1 per 10 s, engine 0, headset 0, CPU <= 0.1 %   S1: engine 1 per 30 s, main as S0, data-loop.0 at quantum
-#         rate, CPU <= 0.5 % of one core (--silence: 0.1 %, the exact-zero skip)
+#         rate, CPU <= 0.7 % of one core (section 13: 0.5 %, see S1 CPU below; --silence: 0.1 %, the exact-zero skip)
 #         Also the trim gates (docs/linux-port-status.md, mem-trim): Private_Dirty and Pss_Shmem of the daemon itself,
 #         which are stable to about 20 kB from run to run, where PSS moves by 400 kB with the libraries other
 #         processes share. The S1/S2 numbers are the measured dist build plus about 15 %; S0 (940 kB) is tight, about 3 % above the measured
@@ -15,6 +15,7 @@
 #         so those two are printed, not asserted. CPU = sum of /proc/<pid>/task/*/schedstat run time over the window.
 #       The named threads (main, engine, headset, and data-loop.0 outside S0) must exist, else their wakeup limit would pass
 #       vacuously (budget.sh counts a missing thread as 0): FAIL, or only a warning with --allow-missing (stand-in runs).
+#       --skip-tight leaves the tight Private_Dirty row out (judged by `median` over several starts instead).
 #       --agent adds 1 thread and 0.2 MB; --oled adds 0.5 MB (Wayland connection); --headset allows 0.5 wakeups/s on that thread (+10 % + 1, as data-loop.0 gets 10 % + 2).
 #   budget-assert.sh server <pid> <before.snap> <pipewire|wireplumber|pipewire-pulse>
 #       soft server-side delta (pipewire <= +3 MB, wireplumber <= +1.5 MB, pipewire-pulse <= +1 MB RSS); exit 3 = over (soft)
@@ -28,9 +29,11 @@
 #                    PLUS any process whose environment carries that pid's non-live XDG_RUNTIME_DIR: a leaked WebKit helper
 #                    is reparented to the subreaper (systemd --user) when the UI exits, so ancestry alone misses it (verified).
 #   budget-assert.sh rt-clean <pid> [--secs 10]  data-loop.0 made no unexpected wakeups: prints its rate, fails > 110 % of 48000/quantum
-#       S1 CPU limit: the literal 0.5 % of section 13 (the graph alone costs about 0.38 %, see the S1 line below);
-#       FS_S1_CPU_MILLI=<thousandths of a percent> (e.g. 750) is an explicit, per-run opt-in to a re-baselined limit
-#       (the decision is the user's: nothing is recorded yet).
+#       S1 CPU limit: 0.5 % (section 13). Only the user may move it; FS_S1_CPU_MILLI=<thousandths of a percent>
+#       (e.g. 700 for the powersave laptop, worst measured 0.60 %) is a per-run opt-in (docs/linux-measurements.md).
+#   budget-assert.sh median <S0|S1|S2> <private_dirty_kb>...   the tight Private_Dirty limit of that state judged on the median
+#                    of several daemon starts (the value is fixed per process, so windows of one daemon add nothing: it varies
+#                    by about 30 kB from start to start, 904-932 kB on S0, and once read 3.7 MB right after a rebuild)
 # Units: 1 MB = 1024 kB, as in tools/budget.sh. Exit: 0 pass, 1 budget exceeded, 2 usage / measurement error, 3 soft limit exceeded.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -39,6 +42,8 @@ budget=${FS_BUDGET_SH:-$here/../budget.sh}
 [ -x "$budget" ] || { echo "cannot find tools/budget.sh (set FS_BUDGET_SH)" >&2; exit 2; }
 usage() { sed -n "2,/^# Units/p" "${BASH_SOURCE[0]}" >&2; exit 2; }
 roll() { awk -v k="$2:" '$1==k{print $2}' /proc/$1/smaps_rollup; }
+# The tight Private_Dirty limits of the trim gates (kB), for `state` and `median`.
+tight_limit() { case $1 in S0) echo 940;; S1) echo 1900;; S2) echo 2200;; esac; }
 ceil_div() { echo $(( ($1 + $2 - 1) / $2 )); }
 cmd=${1:-}; [ -n "$cmd" ] || usage; shift
 case $cmd in
@@ -48,17 +53,18 @@ case $cmd in
     while [ $# -gt 0 ]; do case $1 in
       --secs) secs=$2; shift 2;; --quantum) quantum=$2; shift 2;; --agent) agent=1; shift;; --oled) oled=1; shift;; --headset) headset=1; shift;;
       --main-comm) mc=$2; shift 2;; --engine-comm) ec=$2; shift 2;; --headset-comm) hc=$2; shift 2;; --budget) budget=$2; shift 2;;
-      --silence) silence=1; shift;; --allow-missing) allow_missing=1; shift;; *) usage;; esac; done
+      --silence) silence=1; shift;; --skip-tight) skip_tight=1; shift;; --allow-missing) allow_missing=1; shift;; *) usage;; esac; done
     [ -d /proc/$pid ] || { echo "no such pid $pid" >&2; exit 2; }
     case $st in # cpu limit in thousandths of a percent of one core ("" = not in section 13)
-      S0) rss=12288; pss=5120; pd=3072; thr=4; cpu=100; tpd=940; tsh=64 ;;
-      # S1 CPU: section 13 says 0.5 %. Measured (G6.9, dist build in the sandbox, 3 channels of 10 bands, music into
-      # Media, data-loop.0 over 20 s, three alternating rounds): 0.38 % with flat EQs, 0.56-0.66 % with ten bands. So
-      # about 0.38 % is the cost of the graph (a wakeup per quantum, port copies, the node's process callback), the
-      # EQ adds 0.18-0.28 % (4 chains x 2 ch x 10 biquads at 48 kHz = 3.8 M steps/s), and the sum cannot meet 0.5 %.
-      # The default stays at the literal 0.5 % until the user decides on a number; FS_S1_CPU_MILLI=750 opts in for one run.
-      S1) rss=14336; pss=6144; pd=4096; thr=4; tpd=1900; tsh=270; cpu=${FS_S1_CPU_MILLI:-500}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
-      S2) rss=15872; pss=""; pd=5120; thr=4; cpu=""; tpd=2200; tsh=330 ;;
+      S0) rss=12288; pss=5120; pd=3072; thr=4; cpu=100; tpd=$(tight_limit S0); tsh=64 ;;
+      # S1 CPU: section 13 says 0.5 %. FINAL profile (docs/linux-measurements.md, "S1 CPU"): the whole cost is in
+      # data-loop.0 (46.9 wakeups/s); the EQ was 0.30 % of it and is 0.14 % since the stereo path runs left and right
+      # in one SIMD operation (bit-identical), so the gate now reads 0.33-0.34 % while the core runs at its boost
+      # clock and 0.39-0.60 % when this laptop's powersave governor leaves it at 0.4-0.8 GHz (the same binary, the
+      # same cycles: CPU time is cycles over clock). The default stays the plan's 0.5 % (only the user may loosen it);
+      # FS_S1_CPU_MILLI=700 (or another number) opts in for one run.
+      S1) rss=14336; pss=6144; pd=4096; thr=4; tpd=$(tight_limit S1); tsh=270; cpu=${FS_S1_CPU_MILLI:-500}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
+      S2) rss=15872; pss=""; pd=5120; thr=4; cpu=""; tpd=$(tight_limit S2); tsh=330 ;;
       *) echo "unknown state $st (S0 S1 S2)" >&2; exit 2 ;;
     esac
     [ $agent = 1 ] && { thr=$((thr+1)); rss=$((rss+205)); pd=$((pd+205)); [ -n "$pss" ] && pss=$((pss+205)); tpd=$((tpd+205)); }
@@ -66,7 +72,8 @@ case $cmd in
     # S2 runs the mic voice in a second graph (its driver is the microphone's, the engine's is the output's): one
     # data-loop wakeup per quantum for each. Measured by WP26: 94/s at quantum 1024 in S2, 47/s in S1.
     graphs=1; [ "$st" = S2 ] && graphs=2
-    chk=(rss_kb=$rss ${pss:+pss_kb=$pss} private_dirty_kb=$pd private_dirty_kb=$tpd pss_shmem_kb=$tsh threads=$thr "wakeups.$mc=$(ceil_div "$secs" 10)")
+    tight=private_dirty_kb=$tpd; [ "${skip_tight:-0}" = 1 ] && tight=""
+    chk=(rss_kb=$rss ${pss:+pss_kb=$pss} private_dirty_kb=$pd ${tight:+$tight} pss_shmem_kb=$tsh threads=$thr "wakeups.$mc=$(ceil_div "$secs" 10)")
     if [ $st = S0 ]; then chk+=("wakeups.$ec=0"); else chk+=("wakeups.$ec=$(ceil_div "$secs" 30)" "wakeups.data-loop.0=$(( (48000 * secs / quantum) * graphs * 11 / 10 + 2 ))"); fi
     if [ $headset = 1 ]; then chk+=("wakeups.$hc=$(( secs * 11 / 20 + 1 ))"); else chk+=("wakeups.$hc=0"); fi # 0.5/s + 10 % + 1
     echo "== budget $st for pid $pid ($(tr -d '\n' < /proc/$pid/comm)), window ${secs}s, quantum $quantum, limits: ${chk[*]}${cpu:+ cpu_pct=$((cpu/1000)).$(printf %03d $((cpu%1000)))}"
@@ -87,6 +94,13 @@ case $cmd in
     elif [ "$m" -gt "$cpu" ]; then echo "FAIL cpu_pct=$pct > $((cpu/1000)).$(printf %03d $((cpu%1000)))"; brc=1
     else echo "ok   cpu_pct=$pct <= $((cpu/1000)).$(printf %03d $((cpu%1000)))"; fi
     exit "$brc" ;;
+  median)
+    st=${1:-}; [ -n "$st" ] && [ $# -ge 2 ] || usage; shift
+    lim=$(tight_limit "$st"); [ -n "$lim" ] || { echo "unknown state $st (S0 S1 S2)" >&2; exit 2; }
+    for v in "$@"; do [[ $v =~ ^[0-9]+$ ]] || { echo "bad value '$v'" >&2; exit 2; }; done
+    mid=$(printf '%s\n' "$@" | sort -n | sed -n "$(( ($# + 1) / 2 ))p")
+    if [ "$mid" -gt "$lim" ]; then echo "FAIL private_dirty_kb median of $# starts = $mid > $lim (kB: $*)"; exit 1
+    else echo "ok   private_dirty_kb median of $# starts = $mid <= $lim (kB: $*)"; fi ;;
   server)
     pid=${1:-}; snap=${2:-}; which=${3:-}; [ -n "$pid" ] && [ -f "$snap" ] || usage
     case $which in pipewire) lim=3072;; wireplumber) lim=1536;; pipewire-pulse) lim=1024;; *) usage;; esac

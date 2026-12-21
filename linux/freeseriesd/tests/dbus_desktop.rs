@@ -108,7 +108,15 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
     );
 
     // A click on one of the UI's items goes to the window; "Open" with a window open raises it.
-    let (_, layout) = host.menu_layout();
+    let (rev0, layout) = host.menu_layout();
+    // A patch that changes nothing makes the daemon's tray model say nothing (a LayoutUpdated on every
+    // settings change would wake the shell for no reason).
+    let _ = host.signals(Duration::from_millis(100));
+    ctl("settings_patch", json!({ "patch": { "bypass": false } })).unwrap();
+    assert!(
+        host.signals(Duration::from_millis(300)).is_empty(),
+        "an unchanged setting is no menu signal"
+    );
     // Stage 2: a click on a daemon item is the daemon's action; the window is told the setting, not the click.
     host.menu_click(layout.find("EQ on").unwrap().id);
     let ev = window.wait(
@@ -116,6 +124,14 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
         SHORT,
     );
     assert_eq!(ev["data"]["bypass"], json!(true));
+    // A flipped check mark updates that one property: same layout revision, no LayoutUpdated.
+    assert_eq!(
+        host.signals(Duration::from_millis(300)),
+        ["ItemsPropertiesUpdated"]
+    );
+    let (rev1, flipped) = host.menu_layout();
+    assert_eq!(rev1, rev0, "a check mark does not change the layout");
+    assert!(flipped.outline().contains(&"EQ on [ ]".to_string()));
     host.item_call("ProvideXdgActivationToken", |m| m.append1("tok-raise"));
     host.item_call("Activate", |m| m.append2(0i32, 0i32));
     assert_eq!(
@@ -144,7 +160,14 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
         first[0].contains("x1.service") && first[0].contains("XDG_ACTIVATION_TOKEN=tok-launch"),
         "{first:?}"
     );
-    // The token is spent: the next launch gets none.
+    // The unit just started has not connected (the fake UI never says hello): a second request does not start
+    // another window, it waits for that one (`ui_launch::open`).
+    ctl("open_ui", json!({ "page": "ear" })).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(mocks.log.count("systemd StartTransientUnit"), 1);
+    // The window ends without ever connecting: the next launch starts a new one. The token is spent: it gets none.
+    mocks.cmd("transient clear");
+    std::thread::sleep(Duration::from_millis(300));
     ctl("open_ui", json!({ "page": "ear" })).unwrap();
     let two = recorded(&rec, 2, SHORT);
     assert_eq!(
@@ -232,6 +255,41 @@ fn a_surviving_ui_unit_is_not_started_twice() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(mocks.log.count("systemd StartTransientUnit"), 0);
     assert!(!rec.exists());
+}
+
+/// A tray click while a UI unit that outlived the daemon has not reconnected yet starts no second window
+/// (checked at click time, not only at start-up): it waits, and raises that window when it says hello, with
+/// the click's activation token.
+#[test]
+#[ignore]
+fn a_tray_click_while_a_surviving_ui_unit_reconnects_starts_no_second_window() {
+    let dir = sandbox();
+    let (ui, rec) = recorder(&dir);
+    let mocks = Mocks::start(&UNITS, true, &[("REC", rec.to_str().unwrap())]);
+    mocks.cmd("transient add app-dev.freeseries.app@999x1.service");
+    let daemon = start_daemon("dbus-survivor-click.log", &ui, &rec, &[]);
+    let service = format!("org.kde.StatusNotifierItem-{}-1", daemon.pid());
+    mocks
+        .log
+        .wait(&format!("watcher Register {service}"), 1, SHORT);
+    let host = Host::new(&service);
+    host.item_call("ProvideXdgActivationToken", |m| m.append1("tok-survivor"));
+    host.item_call("Activate", |m| m.append2(0i32, 0i32));
+    mocks.log.wait("systemd ListUnitsByPatterns", 1, SHORT);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        mocks.log.count("systemd StartTransientUnit"),
+        0,
+        "the click found the surviving unit"
+    );
+    assert!(!rec.exists(), "no second window was started");
+    // The surviving window reconnects: the click is delivered to it.
+    let mut window = Window::open();
+    assert_eq!(
+        window.event("raise", SHORT),
+        json!({ "token": "tok-survivor", "page": null })
+    );
+    assert_eq!(mocks.log.count("systemd StartTransientUnit"), 0);
 }
 
 /// The user manager cannot start the unit: the daemon starts the UI itself (posix_spawn plus setsid). Stage 2

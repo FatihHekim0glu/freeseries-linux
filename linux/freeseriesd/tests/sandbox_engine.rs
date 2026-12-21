@@ -1002,6 +1002,12 @@ fn rollup_kb(pid: u32, key: &str) -> i64 {
 
 /// Pre-work C6: link churn must not keep growing the PipeWire server. 100 failovers (the headset
 /// unplugged and back); after the first 10 the server's Private_Dirty may grow by less than 1 MB.
+///
+/// The server's Private_Dirty is read after every failover from the 10th to the 19th and from the 91st to the
+/// 100th, and each end is its smallest reading. One reading is not stable: in 1 of 9 dist runs the 10th
+/// read 26528 kB (the other readings of that run: 15.4-15.9 MB), a transient of the server that went away
+/// again by itself (a pool or allocator burst, not link churn), which failed or blinded the old single-reading
+/// comparison. Growth that stays (a leak) lifts every reading, so it lifts the smallest one too.
 #[test]
 #[ignore = "needs tools/pw-sandbox/run.sh"]
 fn a_hundred_failovers_do_not_grow_the_server() {
@@ -1011,14 +1017,16 @@ fn a_hundred_failovers_do_not_grow_the_server() {
         .unwrap();
     let mut d = daemon_with_plan(&[(HEADPHONES, flat()), (SPEAKERS, flat())]);
     d.wait_running(HEADPHONES, Duration::from_secs(5));
-    let (mut after_10, mut worst_gap) = (0, Duration::ZERO);
+    let (mut early, mut late) = (Vec::new(), Vec::new());
+    let mut worst_gap = Duration::ZERO;
     for i in 1..=100 {
         fake_device("stop");
         worst_gap = worst_gap.max(d.wait_running(SPEAKERS, Duration::from_secs(5)));
         fake_device("start");
         d.wait_running(HEADPHONES, Duration::from_secs(10));
-        if i == 10 {
-            after_10 = rollup_kb(server, "Private_Dirty");
+        if (10..20).contains(&i) || i > 90 {
+            let pd = rollup_kb(server, "Private_Dirty");
+            if i < 20 { &mut early } else { &mut late }.push(pd);
         }
         if i % 10 == 0 {
             println!(
@@ -1028,8 +1036,11 @@ fn a_hundred_failovers_do_not_grow_the_server() {
             );
         }
     }
-    let after_100 = rollup_kb(server, "Private_Dirty");
-    println!("server Private_Dirty: {after_10} kB after 10 failovers, {after_100} kB after 100");
+    let (after_10, after_100) = (*early.iter().min().unwrap(), *late.iter().min().unwrap());
+    println!(
+        "server Private_Dirty, smallest reading of failovers 10-19: {after_10} kB, of 91-100: {after_100} kB \
+         (all: {early:?} {late:?})"
+    );
     println!("longest failover gap: {worst_gap:?}");
     assert!(
         after_100 - after_10 < 1024,

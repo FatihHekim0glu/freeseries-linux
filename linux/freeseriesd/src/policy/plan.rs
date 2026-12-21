@@ -21,12 +21,8 @@ use super::settings::{NamedPreset, SavedChannel, SavedOutput};
 /// This area runs in the daemon (`hello.owns`, plan §15): Stage 2, the window only shows and edits settings.
 pub const OWNED: bool = true;
 
-/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox
-/// tests; `hello.owns` is not changed by it).
-pub const FORCE_ENV: &str = "FREESERIES_PLAN_FORCE";
-
 pub(crate) fn enabled() -> bool {
-    OWNED || std::env::var_os(FORCE_ENV).is_some()
+    OWNED
 }
 
 /// store.ts's `FLAT`: no preamp, no bands.
@@ -715,14 +711,10 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
     if !enabled() {
         return Ok(());
     }
-    // `engine_host::start` restored the last plan of an earlier run: when there was one, the first
-    // round sends the derived plan (or the stop) over it; when there was none, a stop is not news.
-    let stale = !state::plan().is_null();
+    // Nothing restores a plan at start; a Stage 1 plan left in state.json is dropped, and a stop is not news.
     state::set_plan(serde_json::Value::Null);
     let mut rt = Runtime::default();
-    if !stale {
-        rt.gate.assume_stopped();
-    }
+    rt.gate.assume_stopped();
     RT.with(|r| *r.borrow_mut() = Some(rt));
     if let Some(engine) = cx.engine() {
         let main = cx.main.clone();

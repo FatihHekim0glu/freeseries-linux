@@ -431,6 +431,12 @@ impl Mocks {
                             .unwrap()
                             .transient
                             .push(name.to_string()),
+                        // Every transient unit has ended (the window was closed).
+                        ["transient", "clear"] => cr
+                            .data_mut::<Sd>(&"/org/freedesktop/systemd1".into())
+                            .unwrap()
+                            .transient
+                            .clear(),
                         ["transient", "ok"] => {
                             cr.data_mut::<Sd>(&"/org/freedesktop/systemd1".into())
                                 .unwrap()

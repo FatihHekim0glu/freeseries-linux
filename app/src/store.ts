@@ -255,6 +255,9 @@ async function tauriHooks(): Promise<DaemonHooks> {
   };
 }
 
+/** True when `chooseSettings` found no daemon (Linux, in the app): the page reloads once it is there. */
+export let daemonDown = false;
+
 /** The settings store for this run: the daemon's on Linux when it owns the area, else localStorage. */
 export async function chooseSettings(): Promise<SettingsStore> {
   const { platform } = await import("./platform.ts");
@@ -266,9 +269,14 @@ export async function chooseSettings(): Promise<SettingsStore> {
     const hello = await invoke("hello", { client: "ui" });
     owns = Array.isArray(hello?.owns) && hello.owns.includes("settings");
   } catch {
-    // no daemon: App's own hello reports it, and the page keeps running on localStorage
+    // No daemon yet (a window started while it restarts): this page is a placeholder. main.tsx reloads it
+    // when the client connects; App waits (owns stays unknown), so nothing here reaches the daemon.
+    daemonDown = true;
   }
   // The daemon owns settings: a failing state_get or upload is an error, not a quiet switch to localStorage
   // (which the daemon would never see).
-  return owns ? await daemonSettings(invoke, undefined, await tauriHooks()) : localSettings();
+  if (owns) return await daemonSettings(invoke, undefined, await tauriHooks());
+  // A placeholder page (no daemon yet) must not write localStorage: the reload would upload it as a Stage 1 migration.
+  if (daemonDown) { const mem = localSettings(); return { load: () => mem.load(), save() {} }; }
+  return localSettings();
 }

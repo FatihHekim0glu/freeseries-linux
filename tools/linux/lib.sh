@@ -44,9 +44,7 @@ fs_target_up() {
   fi
   [ -x "$FS_DAEMON" ] || { echo "FS_DAEMON=$FS_DAEMON is not executable" >&2; exit 2; }
   local outs=("$@"); [ ${#outs[@]} -gt 0 ] || outs=(test.headphones)
-  # every policy area on, as the shipped Stage 2 daemon (the budget tests do the same); the UI is never launched
-  local a; for a in PLAN AGENT PLACEMENT DIAL TRAY HOTKEYS SCREEN; do export "FREESERIES_${a}_FORCE=1"; done
-  export FREESERIES_OWNS_ALL=1
+  # the shipped Stage 2 daemon owns every policy area by itself; the UI is never launched
   env -u FREESERIES_INSTANCE -u JOURNAL_STREAM "$FS_DAEMON" run >"$SANDBOX_DIR/freeseriesd.log" 2>&1 </dev/null & FS_DPID=$!
   local i; for i in $(seq 100); do fs_ctl snapshot >/dev/null 2>&1 && break; sleep 0.1; done
   fs_ctl snapshot >/dev/null 2>&1 || { echo "the daemon did not answer" >&2; tail -5 "$SANDBOX_DIR/freeseriesd.log" >&2; exit 2; }

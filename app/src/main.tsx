@@ -4,8 +4,8 @@ import "./styles.css";
 import App from "./App";
 import ResizeEdges from "./ResizeEdges";
 import { platform } from "./platform";
-import { onConnection, onQuit, githubAutoEq, mockAgent, mockHeadset, mockApps, mockEngine, mockHotkeys, mockInfo, mockLog, mockMic, mockSetup, mockStartup, mockTray, mockWindow, tauriAgent, tauriHeadset, tauriApps, tauriEngine, tauriHotkeys, tauriInfo, tauriLog, tauriMic, tauriSetup, tauriStartup, tauriTray, tauriWindow } from "./api";
-import { chooseSettings } from "./store";
+import { transport, onConnection, onQuit, githubAutoEq, mockAgent, mockHeadset, mockApps, mockEngine, mockHotkeys, mockInfo, mockLog, mockMic, mockSetup, mockStartup, mockTray, mockWindow, tauriAgent, tauriHeadset, tauriApps, tauriEngine, tauriHotkeys, tauriInfo, tauriLog, tauriMic, tauriSetup, tauriStartup, tauriTray, tauriWindow } from "./api";
+import { chooseSettings, daemonDown } from "./store";
 
 const inTauri = "__TAURI_INTERNALS__" in window;
 // Linux with the daemon's settings: the daemon's settings.json is the one store (Windows: localStorage as ever).
@@ -17,11 +17,16 @@ const [engine, win, log, startup, setup, info, hotkeys, apps, agent, headset, mi
 // Linux: the daemon can go away and come back (a PipeWire restart exits it with 75, systemd restarts it).
 // Calls fail while it is down and the page has no state to repair, so a reconnect reloads the page.
 if (inTauri && platform === "linux") {
-  let down = false;
+  // A page that found no daemon (it was down at launch) is only a placeholder: reload on the first connection.
+  let down = daemonDown;
   void onConnection((state) => {
     if (state === "reconnecting") down = true;
     else if (down) location.reload();
   });
+  if (daemonDown) {
+    // The "connected" event may have come before the listener above: ask once more.
+    void transport().then((invoke) => invoke("hello", { client: "ui" })).then(() => location.reload(), () => {});
+  }
   void onQuit(() => (win.destroy ?? win.close)()); // the daemon is quitting: the client exits with its window (Stage 2)
 }
 

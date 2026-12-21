@@ -168,7 +168,7 @@ pub struct Eq {
     /// A negative preamp (headroom for the boosts) is left out; the limiter keeps the peaks in.
     loud: bool,
     coeffs: Vec<Coeffs>,
-    /// Transposed direct form II state, indexed `[band * channels + channel]`.
+    /// Transposed direct form II state, indexed `[band * channels + channel]` (for two channels see `process_stereo`).
     state: Vec<[f64; 2]>,
 }
 
@@ -205,6 +205,9 @@ impl Eq {
     }
 
     pub fn process(&mut self, interleaved: &mut [f32]) {
+        if self.channels == 2 {
+            return self.process_stereo(interleaved);
+        }
         for frame in interleaved.chunks_exact_mut(self.channels) {
             for (ch, sample) in frame.iter_mut().enumerate() {
                 let mut x = *sample as f64 * self.preamp;
@@ -217,6 +220,25 @@ impl Eq {
                 }
                 *sample = x as f32;
             }
+        }
+    }
+
+    /// The same arithmetic as `process` for two channels, with left and right side by side in one pair per
+    /// value so the compiler can run both channels in one SIMD operation (every step is the same IEEE
+    /// multiply, add or subtract on each side, so the output is bit for bit the scalar one's). The state of
+    /// band `i` is `state[2 i]` = the first delay of (left, right) and `state[2 i + 1]` = the second.
+    fn process_stereo(&mut self, interleaved: &mut [f32]) {
+        let p = self.preamp;
+        for frame in interleaved.as_chunks_mut::<2>().0 {
+            let mut x = [frame[0] as f64 * p, frame[1] as f64 * p];
+            for (c, [s0, s1]) in self.coeffs.iter().zip(self.state.as_chunks_mut::<2>().0) {
+                let y = [c.b0 * x[0] + s0[0], c.b0 * x[1] + s0[1]];
+                *s0 = [c.b1 * x[0] - c.a1 * y[0] + s1[0], c.b1 * x[1] - c.a1 * y[1] + s1[1]];
+                *s1 = [c.b2 * x[0] - c.a2 * y[0], c.b2 * x[1] - c.a2 * y[1]];
+                x = y;
+            }
+            frame[0] = x[0] as f32;
+            frame[1] = x[1] as f32;
         }
     }
 }
@@ -276,7 +298,12 @@ mod tests {
             let (mut eq, mut limiter) = (Eq::new(&preset, sr, 2), Limiter::new(sr));
             eq.set_loud(loud);
             let amp = 10f64.powf(level_db / 20.0);
-            let mut buf: Vec<f32> = (0..96000).map(|n| (amp * (2.0 * PI * freq * (n / 2) as f64 / sr).sin()) as f32).collect(); // stereo, both sides alike
+            let mut buf: Vec<f32> = (0..96000).map(|n| {
+                    // Left and right differ (another pitch and level on the right), so a mix-up of the two
+                    // channels' filter state fails the bit comparison.
+                    let (f, a) = if n % 2 == 0 { (freq, amp) } else { (freq * 1.37, amp * 0.6) };
+                    (a * (2.0 * PI * f * (n / 2) as f64 / sr).sin()) as f32
+                }).collect(); // stereo, both sides alike
             eq.process(&mut buf);
             limiter.process(&mut buf, 2);
             20.0 * (buf[48000..].iter().fold(0f32, |m, s| m.max(s.abs())) as f64).log10()

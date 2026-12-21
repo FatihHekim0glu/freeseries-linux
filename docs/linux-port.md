@@ -404,14 +404,14 @@ The default is active links and an active engine, which keeps the real sink runn
 
 | Handler file (owner) | Commands |
 |---|---|
-| `rpc/engine.rs` (WP09) | list_outputs, snapshot, set_plan, set_preset, set_bypass, set_loud, set_analysing, spectrum, channel_spectrum, set_probe, levels, parse_preset |
+| `rpc/engine.rs` (WP09) | list_outputs, snapshot, set_plan (refused from the `ui` peer), set_preset, set_bypass, set_loud, set_analysing, spectrum, channel_spectrum, set_probe, levels, parse_preset |
 | `rpc/defaults.rs` (WP11) | default_output, make_default, open_sound_settings |
 | `rpc/setup.rs` (WP07) | install_device, name_device (no-op), add_channel_device |
 | `rpc/apps.rs` (WP10) | audio_apps, assign_app, app_icon |
 | `rpc/mic.rs` (WP12) | list_mics, set_mic, set_mic_strength, set_mic_volume, set_mic_eq, set_mic_analysing, mic_spectrum, mic_snapshot, mic_level, open_cable_site (returns the docs page) |
 | `rpc/headset.rs` (WP13) | headset_state, headset_features, headset_set, display_draw, display_release, set_dial; event `headset` |
 | `rpc/input.rs` (WP15) | set_hotkeys, idle_seconds; event `hotkey` |
-| `rpc/desktop.rs` (WP14) | set_tray_menu, starts_with_windows, set_starts_with_windows, open_ui, asm_*; events `tray`, `raise`, `quit` |
+| `rpc/desktop.rs` (WP14) | set_tray_menu (refused from the `ui` peer), starts_with_windows, set_starts_with_windows, open_ui, asm_*; events `tray`, `raise`, `quit` |
 | `rpc/agent.rs`, `rpc/info.rs` (WP16) | set_agent, agent_reply, about, open_log_folder, log_subscribe; events `agent-request`, `log` |
 | `rpc/compare.rs` (G1.2) | begin_comparison, update_comparison, finish_comparison, comparison; event `comparison` |
 | `rpc/spatial.rs` (WP27) | spatial_state, spatial_set, spatial_hrir |

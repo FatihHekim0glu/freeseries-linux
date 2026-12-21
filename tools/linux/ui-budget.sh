@@ -4,7 +4,7 @@
 #
 #   tools/pw-sandbox/run.sh env FS_DAEMON=<freeseriesd> FS_UI=<freeseries-app> [CYCLES=20] bash tools/linux/ui-budget.sh
 #
-# What it does: starts the daemon with every area running and reporting "owns everything" (the flipped Stage 2),
+# What it does: starts the daemon (Stage 2: it owns every area),
 # opens the window on demand (`ctl open_ui`, the daemon launches the UI), prints RSS/USS of the UI, WebKitWebProcess and
 # WebKitNetworkProcess, closes the window the way a user does (KWin closeWindow), and asserts that no UI or WebKit process
 # is left within 2 s (`budget-assert.sh ui-closed`). Then CYCLES (20) open/close rounds, and the daemon's Private_Dirty
@@ -47,8 +47,7 @@ for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/fsw0" ] && break; sleep 0.1; done
 [ -S "$XDG_RUNTIME_DIR/fsw0" ] || { echo "kwin did not start" >&2; kill $KW 2>/dev/null; exit 2; }
 export WAYLAND_DISPLAY=fsw0 GDK_BACKEND=wayland XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland
 
-for a in PLAN AGENT PLACEMENT DIAL TRAY HOTKEYS SCREEN; do export "FREESERIES_${a}_FORCE=1"; done
-export FREESERIES_OWNS_ALL=1 FREESERIES_UI=$ui
+export FREESERIES_UI=$ui
 env -u FREESERIES_INSTANCE "$FS_DAEMON" run >"$SANDBOX_DIR/freeseriesd.log" 2>&1 &
 D=$!
 ctl() { "$FS_DAEMON" ctl "$@"; }
@@ -62,10 +61,14 @@ import json
 bands=[{"kind":["peak","lowShelf","highShelf"][i%3],"fc":60.0*1.6**i,"gainDb":2.0 if i%2==0 else -2.0,"q":0.9} for i in range(10)]
 preset={"preampDb":-3.0,"bands":bands}
 ch=lambda i:{"id":i,"from":"pw:freeseries."+i,"volume":1.0,"preset":preset}
-print(json.dumps({"plan":{"channels":[ch("main"),ch("media"),ch("chat")],"outputs":[{"id":"pw:test.headphones","preset":preset}]}}))
+# What the Stage 2 window would have saved: the daemon derives the plan from the settings (policy/plan.rs).
+chan=lambda:{"volume":1.0,"muted":False,"presetName":"Budget","preset":preset}
+print(json.dumps({"patch":{"running":True,"autoSwitch":True,"chosen":"pw:test.headphones",
+  "outputs":[{"id":"pw:test.headphones","name":"Test Headphones","correction":{"name":"Budget","preset":preset}}],
+  "channels":{"main":chan(),"media":chan(),"chat":chan()}}}))
 PY
 )
-ctl set_plan "$plan" >/dev/null || { echo "set_plan failed" >&2; exit 2; }
+ctl settings_patch "$plan" >/dev/null || { echo "settings_patch failed" >&2; exit 2; }
 status_state() { ctl snapshot | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["status"]["state"])' 2>/dev/null; }
 xruns() { ctl engine_stats | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["xruns"])' 2>/dev/null; }
 for _ in $(seq 80); do [ "$(status_state)" = running ] && break; sleep 0.1; done

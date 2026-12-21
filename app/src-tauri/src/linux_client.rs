@@ -2,14 +2,14 @@
 //! and re-emits the daemon's events under the names the Windows shell uses, and nothing else. Adopted from
 //! the verified pre-work `tauri-client` (client/src/main.rs), plus: its own `hello` with an exit on
 //! `already-open`, `hello` again after every reconnect, reconnect backoff, a reply timeout, `raise` with the
-//! activation token, `quit`, and Stage 1 close = hide.
+//! activation token, and `quit`. Close exits (the daemon owns the policy, plan 15).
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -17,8 +17,6 @@ use tauri::{Emitter, Manager};
 
 /// The protocol the daemon's `hello` must report.
 const PROTOCOL: u64 = 1;
-/// The areas of the policy (plan 15). When the daemon owns all of them, closing the window exits.
-const AREAS: usize = 9;
 /// A reply that takes longer than this fails, so a stuck daemon cannot hang the page.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(40);
 /// The reader wakes this often when the daemon is silent, to expire replies.
@@ -69,8 +67,6 @@ static LINK: OnceLock<Link> = OnceLock::new();
 fn link() -> &'static Link {
     LINK.get_or_init(|| Link { w: Mutex::new(None), next: AtomicU64::new(1), pending: Mutex::new(HashMap::new()) })
 }
-/// True once the daemon's `hello` says it owns every area: close = exit instead of hide (plan 11.2).
-static STAGE2: AtomicBool = AtomicBool::new(false);
 /// The page of the command line (`--page ear|compare`), until the window has taken it (`launch_page`).
 static LAUNCH_PAGE: Mutex<Option<String>> = Mutex::new(None);
 
@@ -178,11 +174,6 @@ fn handshake(s: UnixStream, client: &str, token: Option<&str>, page: Option<&str
     }
 }
 
-fn note_owns(hello: &Value) {
-    let n = hello.get("owns").and_then(Value::as_array).map_or(0, Vec::len);
-    STAGE2.store(n >= AREAS, Ordering::Relaxed);
-}
-
 fn send(l: &Link, cmd: &str, args: Value) -> Result<Reply, String> {
     let id = l.next.fetch_add(1, Ordering::Relaxed);
     let r = Reply::new();
@@ -248,10 +239,7 @@ fn reader(app: tauri::AppHandle, mut first: Option<BufReader<UnixStream>>, mut s
                     continue;
                 };
                 match handshake(s, "ui", None, page.as_deref(), false) {
-                    Ok((r, hello)) => {
-                        note_owns(&hello);
-                        r
-                    }
+                    Ok((r, _hello)) => r,
                     // Another window took over while the daemon was down: this one is a stray.
                     Err(HelloError::AlreadyOpen) => std::process::exit(0),
                     Err(HelloError::Failed(_)) => {
@@ -405,8 +393,7 @@ pub fn run() {
     let mut first = None;
     if let Some(s) = connect(&mut started) {
         match handshake(s, "ui", token.as_deref(), page.as_deref(), minimized) {
-            Ok((r, hello)) => {
-                note_owns(&hello);
+            Ok((r, _hello)) => {
                 *link().w.lock().unwrap() = r.get_ref().try_clone().ok().inspect(|w| {
                     let _ = w.set_write_timeout(Some(Duration::from_secs(5)));
                 });
@@ -448,16 +435,6 @@ pub fn run() {
                 let _ = w.set_focus();
             }
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            // Stage 1: the UI still runs the policy, so close hides the window and the process stays. Stage 2 (the
-            // daemon owns every area): Tauri's default, close exits and the WebKit children go with it.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if !STAGE2.load(Ordering::Relaxed) {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
-            }
         })
         .build(tauri::generate_context!())
         .expect("build");

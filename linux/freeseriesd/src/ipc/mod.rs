@@ -650,6 +650,9 @@ pub fn set_peer(client: ClientId, peer: Peer) -> Result<(), ClientId> {
                 bus.fail_pending(); // asked of the old window, which cannot answer any more
             }
             bus.set_present(ui_client().is_some());
+            if peer == Peer::Ui {
+                crate::ui_launch::window_connected();
+            }
             Ok(())
         }
         Err(other) => Err(other),

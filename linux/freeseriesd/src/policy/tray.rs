@@ -16,14 +16,10 @@ use crate::policy::{microute, settings};
 /// This area runs in the daemon (`hello.owns`, plan §15). Stage 2: the window only shows and edits settings.
 pub const OWNED: bool = true;
 
-/// Inert test hook: the area runs in the daemon because [`OWNED`] is true; setting this changes nothing (the sandbox tests;
-/// `hello.owns` is not changed by it).
-pub const FORCE_ENV: &str = "FREESERIES_TRAY_FORCE";
-
 /// Needs the plan area as well (see [`super::actions::OWNED`]): a click patches the settings, and the plan
 /// area applies them to the engine.
 pub fn enabled() -> bool {
-    (OWNED || std::env::var_os(FORCE_ENV).is_some()) && super::actions::plan_runs()
+    OWNED && super::actions::plan_runs()
 }
 
 const _: () = assert!(
