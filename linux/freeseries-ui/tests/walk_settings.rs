@@ -257,7 +257,6 @@ fn busy_threads(a: &[(String, u64)], b: &[(String, u64)]) -> String {
 /// LG-01,04 and the idle budget: the log page lists lines oldest first, a line can be selected, and with one selected the
 /// window does not wake up at all (context switches over 6 s: 0).
 #[test]
-#[ignore = "FAILS today: a focused text field (any click in a log line) costs ~8 context switches/s (main + smithay-clipboard); run with --ignored"]
 fn log_lines_select_and_idle_is_silent() {
     let _g = serial();
     let mut u = Ui::start("s-log", Some("log"));

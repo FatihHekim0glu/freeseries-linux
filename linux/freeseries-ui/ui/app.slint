@@ -62,6 +62,7 @@ component StatusButton inherits Rectangle {
     in property <string> line;
     in property <string> small;
     in property <bool> alert: false;
+    out property <bool> hovered: ta.has-hover;
     callback clicked();
     min-height: col.preferred-height;
     accessible-role: button;
@@ -94,7 +95,6 @@ component StatusButton inherits Rectangle {
     fs := FocusScope { key-pressed(e) => { if (e.text == " " || e.text == "\n") { root.clicked(); return accept; } reject } }
     Rectangle { border-radius: Theme.r-control; border-width: fs.has-focus ? 2px : 0px; border-color: Theme.focus-ring; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    Tooltip { text: root.alert ? root.small : root.line; shown: ta.has-hover; x: 0px; y: -self.height - 2px; }
 }
 
 // A strip that moves the window (compositor move once the pointer has travelled a few pixels, so a click is still
@@ -229,15 +229,17 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
-                    StatusButton {
+                    st-main := StatusButton {
                         state: Shell.status-state;
                         head: Shell.status-head;
                         line: Shell.status-line;
                         small: Shell.status-battery;
                         clicked => { Shell.navigate("devices", ""); }
                     }
-                    if Shell.mic-alert != "": StatusButton {
-                        state: "reconnecting";
+                    st-mic := StatusButton {
+                        visible: Shell.mic-alert != "";
+                        max-height: Shell.mic-alert != "" ? 1000px : 0px;
+                        state: Shell.mic-alert != "" ? "reconnecting" : "";
                         head: "Mic off";
                         small: Shell.mic-alert;
                         alert: true;
@@ -306,6 +308,20 @@ export component AppWindow inherits Window {
         shown: close-button.hovered;
         x: root.width - self.width - 6px;
         y: Theme.toolbar-h - 10px;
+    }
+
+    // the status and mic-alert tooltips: drawn here so the page column cannot cover them (React: title={statusLine}, title={micStatus.error})
+    Tooltip {
+        text: Shell.status-line;
+        shown: st-main.hovered;
+        x: st-main.absolute-position.x - root.absolute-position.x;
+        y: st-main.absolute-position.y - root.absolute-position.y - self.height - 2px;
+    }
+    Tooltip {
+        text: Shell.mic-alert;
+        shown: Shell.mic-alert != "" && st-mic.hovered;
+        x: st-mic.absolute-position.x - root.absolute-position.x;
+        y: st-mic.absolute-position.y - root.absolute-position.y - self.height - 2px;
     }
 
     // toast, above everything

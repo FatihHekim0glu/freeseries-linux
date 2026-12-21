@@ -811,7 +811,7 @@ export component Tooltip inherits Rectangle {
     in property <string> text;
     in property <bool> shown: false;
     visible: root.shown && root.text != "";
-    width: t.preferred-width + 16px;
+    width: min(t.preferred-width, 320px) + 16px;
     height: t.preferred-height + 10px;
     border-radius: Theme.r-control;
     border-width: 1px;
@@ -820,6 +820,8 @@ export component Tooltip inherits Rectangle {
     t := Text {
         x: 8px;
         y: 5px;
+        width: root.width - 16px;
+        wrap: word-wrap;
         text: root.text;
         font-size: Theme.fs-label;
         color: Theme.ink;

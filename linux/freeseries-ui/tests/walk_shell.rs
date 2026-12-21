@@ -91,8 +91,11 @@ fn tooltips_show_on_hover() {
     let st = ctl("ui_shell", json!({}))["status"].clone();
     let (head, line) = (st["head"].as_str().unwrap().to_string(), st["line"].as_str().unwrap_or("").to_string());
     if !line.is_empty() {
+        u.wait("only the status block's own line before the hover", 3000, |u| u.list().iter().filter(|e| e["label"] == line.as_str()).count() == 1);
         u.hover(&format!("button:has:{head}"));
-        u.wait("the status tooltip", 3000, |u| u.list().iter().filter(|e| e["label"] == line.as_str()).count() >= 1);
+        u.wait("the status tooltip", 3000, |u| u.list().iter().filter(|e| e["label"] == line.as_str()).count() >= 2);
+        u.hover("button:Settings");
+        u.wait("the status tooltip to go", 3000, |u| u.list().iter().filter(|e| e["label"] == line.as_str()).count() == 1);
     }
 }
 
