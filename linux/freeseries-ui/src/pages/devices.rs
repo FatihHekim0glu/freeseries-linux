@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel, Weak};
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use crate::client::Client;
 use crate::model::{self, Device};
@@ -449,7 +449,7 @@ pub fn init(app: &AppWindow, client: &Client) {
             shell::navigate("mixer", "");
         }
     });
-    g.on_refresh(|| refresh_all());
+    g.on_refresh(refresh_all);
     g.on_set_up(|| shell::navigate("setup", ""));
     g.on_open_sound(|| {
         c().call("open_sound_settings", Value::Null, |r| {
