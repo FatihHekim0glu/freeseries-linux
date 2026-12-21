@@ -39,7 +39,6 @@ export global PresetsState {
     callback remove(string);
     callback import-file();
     callback import-path(string);
-    callback export-file();
     callback start-compare();
     callback set-rule(bool);
     callback open-devices();
@@ -219,7 +218,6 @@ export component PresetPicker inherits Rectangle {
                                 PresetsState.copied = true;
                             }
                         }
-                        FsButton { text: "Export file"; clicked => { PresetsState.export-file(); } }
                     }
                     HorizontalLayout {
                         spacing: 8px;

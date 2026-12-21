@@ -37,6 +37,7 @@ pub fn save(title: &str, name: &str, done: impl FnOnce(Option<PathBuf>) + 'stati
     run("SaveFile", title, Some(name.to_string()), &[], Box::new(done));
 }
 /// Pick where to write `name`, offering `filters` first.
+#[allow(dead_code)] // the window has no export (React has only Copy as text)
 pub fn save_with(title: &str, name: &str, filters: &[Filter], done: impl FnOnce(Option<PathBuf>) + 'static) {
     run("SaveFile", title, Some(name.to_string()), filters, Box::new(done));
 }
