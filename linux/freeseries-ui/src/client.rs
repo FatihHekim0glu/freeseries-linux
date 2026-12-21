@@ -268,6 +268,10 @@ pub fn instance_dir() -> &'static str {
 pub fn sock_path() -> String {
     std::env::var("FREESERIES_SOCK").unwrap_or_else(|_| format!("{}/{}/daemon.sock", std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(), instance_dir()))
 }
+/// False when there is no way to know where the daemon's socket is (no XDG_RUNTIME_DIR and no FREESERIES_SOCK).
+pub fn sock_known() -> bool {
+    std::env::var("FREESERIES_SOCK").is_ok_and(|v| !v.is_empty()) || std::env::var("XDG_RUNTIME_DIR").is_ok_and(|v| !v.is_empty())
+}
 
 /// `systemctl --user --no-block start freeseriesd`; `FREESERIES_START_CMD` replaces it (tests). The dev instance
 /// never starts the installed unit.

@@ -29,13 +29,31 @@ fn main() {
         println!("freeseries-ui {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if !client::sock_known() {
+        eprintln!("freeseries-ui: XDG_RUNTIME_DIR is not set (and no FREESERIES_SOCK): cannot find the daemon's socket");
+        std::process::exit(1);
+    }
+    // Known flags only: an unknown one must not open a window by accident.
+    let mut it = args.iter().skip(1);
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--selftest" | "--minimized" | "--version" => {}
+            "--page" => {
+                it.next();
+            }
+            _ => {
+                eprintln!("freeseries-ui: unknown argument {a}\nusage: freeseries-ui [--page <name>] [--selftest] [--version]");
+                std::process::exit(2);
+            }
+        }
+    }
     if args.iter().any(|a| a == "--selftest") {
         // Connect as a `ctl` peer (it does not take the window's single seat), ask one `list_outputs`, no window, no GUI library.
         std::process::exit(selftest());
     }
     let launch = Launch {
         page: arg("--page"),
-        minimized: args.iter().any(|a| a == "--minimized"),
+        minimized: false, // --minimized is accepted and ignored (the daemon never sends it)
         token: std::env::var("XDG_ACTIVATION_TOKEN").ok().filter(|t| !t.is_empty()),
     };
     let first = client::first_contact(&launch);
@@ -51,7 +69,10 @@ fn main() {
         eprintln!("freeseries-ui: could not set the app id: {e}");
     }
     quiet::install();
-    let app = AppWindow::new().expect("window");
+    let app = AppWindow::new().unwrap_or_else(|e| {
+        eprintln!("freeseries-ui: cannot create the window: {e}");
+        std::process::exit(1)
+    });
     let c = Client::get();
     shell::init(&app, &c, launch.page.as_deref());
     pages::init_all(&app, &c);
@@ -61,10 +82,14 @@ fn main() {
     #[cfg(feature = "uitest")]
     uitest::start(&app);
     client::start(first, launch.page.clone());
-    if !launch.minimized {
-        app.show().expect("show");
+    if let Err(e) = app.show() {
+        eprintln!("freeseries-ui: cannot show the window: {e}");
+        std::process::exit(1);
     }
-    slint::run_event_loop().expect("event loop");
+    if let Err(e) = slint::run_event_loop() {
+        eprintln!("freeseries-ui: event loop: {e}");
+        std::process::exit(1);
+    }
     // The window is gone: exit now, whatever the reader thread is blocked on.
     std::process::exit(0);
 }

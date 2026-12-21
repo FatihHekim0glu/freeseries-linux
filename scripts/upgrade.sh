@@ -42,7 +42,10 @@ cd "$root/packaging/arch"
 # a tmpfs on Arch and would hold the cargo target dirs in RAM).
 BUILDDIR=$root/target/makepkg PKGDEST=$dest makepkg -fC --noconfirm "${mpflags[@]}"
 pkgs=("$dest"/freeseries-[0-9]*.pkg.tar.*)
-((want_ui)) && pkgs+=("$dest"/freeseries-ui-[0-9]*.pkg.tar.*)
+if ((want_ui)); then
+	# the Slint window; the WebKit one only when it was built (FREESERIES_WEBKIT=1)
+	for f in "$dest"/freeseries-ui-[0-9]*.pkg.tar.* "$dest"/freeseries-ui-webkit-[0-9]*.pkg.tar.*; do [ -e "$f" ] && pkgs+=("$f"); done
+fi
 printf 'Built %s\n' "${pkgs[@]##*/}"
 
 if ((build_only)); then
@@ -53,11 +56,11 @@ fi
 
 # The UI binary is replaced under a running window otherwise; stop it and start it again later.
 ui_was_running=0
-if ((want_ui)) && pgrep -x freeseries >/dev/null; then
+if ((want_ui)) && pgrep -x 'freeseries|freeseries-ui|freeseries-webkit' >/dev/null; then
 	ui_was_running=1
 	# A glob that matches no unit still exits 0, so pkill always runs for UIs started outside a unit.
 	systemctl --user stop 'app-dev.freeseries.app@*.service' 2>/dev/null || true
-	pkill -x freeseries || true
+	pkill -x 'freeseries|freeseries-ui|freeseries-webkit' || true
 fi
 
 echo "Installing ${pkgs[*]##*/}"

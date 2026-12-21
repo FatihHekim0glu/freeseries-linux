@@ -36,7 +36,7 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel git sudo rustup nodejs npm clang pkgconf \
             pipewire libpipewire wireplumber dbus curl jq namcap \
             webkit2gtk-4.1 gtk3 libsoup3 librsvg \
-            pipewire-audio pipewire-pulse llvm kwin fontconfig libxkbcommon wayland
+            pipewire-audio pipewire-pulse llvm kwin fontconfig ttf-dejavu libxkbcommon wayland
           # pipewire-audio: the builtin and sofa filter-graph plugins (sandbox_spatial fails without them;
           #   it brings libmysofa). pipewire-pulse: pacat for the pulse tests. llvm: llvm-rc for the winapp
           #   stage. kwin: the private headless KWin of the two idle tests of the desktop stage and of the slint

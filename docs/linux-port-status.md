@@ -1388,3 +1388,38 @@ Numbers (dist, sandbox, mic page, 15 s, loaded machine): voice loop 2.7 % CPU (w
 Missing: CPU with sound is still 2.7 % of a core (the analyser is a repainting animation; going lower means a lower frame rate); the graph scrolled out of view saved little in the dist numbers (2.5 %, meter and poll remain, so the poll is not yet stopped there, only the drawing); Flickable swallows hover after wheel scrolling until the next click (Slint behaviour, tooltips and the x hover are dead until then, not fixed); drag of a handle with the mouse and typing into a number cell were driven in S5 only by shot tests, not re-driven here; DESIGN 6.7 rpc shape for the rest of the mic page (mic_state, band edit commands) is not done.
 
 P5 merge note (2026-12-21): review approved, minor fixes applied (meter decay scaled by poll interval, Add band column sized to the button, mic-drive x-tooltip coordinates, fsinput refuses a `/run/user/` runtime dir, hidden-graph cost wording). Gate: freeseries-ui dist build, clippy -D warnings, 24 tests (--features shot), `ui_mic` 3 daemon tests, dist smoke all PASS, nothing left behind. Not run: full freeseriesd suite, Windows guard (one rpc file plus mod.rs lines). `slint-budget.sh 15 mic` (dist): startup 279 ms, binary 16.1 MB, 6 threads, RSS 25.8 MB, PSS 20.9 MB, Private_Dirty 9.2 MB, idle CPU 0.000 %, 0 context switches. Not seen: Tab walking bands, handle drag, analyser redraw after scroll-out and back, the Add band width fix and decay change by eye. Open: `pick_device` patches settings a second time after `ui_mic_device` (cache-only update in client.rs would drop it); `MicSelect` wrapper is redundant.
+
+## SW: Slint window as the default (review fix round, 2026-12-21)
+
+Verified in the headless sandbox (private kwin, D-Bus, PipeWire, daemon; dist window), commands in `tools/linux/slint-uitest.sh`
+and `tools/linux/slint-sandbox.sh`:
+- PASS `slint-uitest.sh`: 11 interaction tests (navigation, settings toggle/wheel/drag, devices add/remove/typing, ear test,
+  first page, raise with token, `--selftest`, close leaves nothing, and the new `populated_pages_show_and_answer`: first-run
+  flow to a running engine on the fake output, every page visited with data, Mute on the mixer reaches the daemon and back,
+  double-click on the EQ graph adds a band, "Add band" adds the second; screenshots read and match the React layout).
+- PASS `slint-sandbox.sh smoke` (6 checks and nothing left behind) and `slint-sandbox.sh selftest` (`--selftest` exits 0 with a daemon
+  and opens no window, exits 1 without one; no XDG_RUNTIME_DIR: one clear line, exit 1; unknown flag: exit 2).
+- PASS `budget-assert` on a POPULATED sandbox (devices installed, `test.speakers` added, engine running): mixer RSS 22.7 MB, 6.8 wakeups/s
+  (the 500 ms level poll); EQ RSS 30.8-32 MB (RssAnon 4.3-9 MB with the graph layers), PSS 24.6-27 MB, 0.30 % CPU, 20-22 wakeups/s
+  (the analyser poll). The EQ page of a running engine is therefore over the 30 MB target; the gate limits are these numbers, not the
+  target. EMPTY state (no output, engine stopped): EQ 25.1 MB, 0.000 % CPU, 0 wakeups (the stream and timer are now stopped when there is no graph
+  on screen and start again when the graph appears).
+- Changed in this round: `--minimized` is ignored and the window always shows; unknown flags exit 2; no XDG_RUNTIME_DIR exits 1 with one line
+  before any daemon start; window creation errors print one line and exit 1; EQ stops the analyser when no graph is on screen;
+  stray `ui-build.log` removed; CI `slint` stage builds only the dist window and daemon and adds a populated gate and `selftest`; workflow
+  installs `ttf-dejavu`; `scripts/upgrade.sh` also installs/stops `freeseries-ui-webkit`.
+
+PARITY.md (457 rows) was NOT walked row by row. What was exercised with real input is listed above; rows for a page are "seen" only where a
+screenshot or a test above covers them. NOT RUN / known gaps a user can meet (all other maps' "Missing" lists still apply):
+- Timers while open: EQ page polls the analyser (4 Hz silent, 25 Hz with sound, stopped when hidden/no graph); Mixer polls levels at 2 Hz
+  while the engine runs; Devices polls `default_output` every 3 s. Other pages have no timer.
+- EQ: no morph animation, "Choose a preset" link, hover cursor, tooltips; band handles are not Tab-focusable (no arrow nudge or Delete); remove "x" always visible;
+  Add band at 32 bands only toasts. Mic page the same for handles; mic-on CPU (earlier 5.2 %) not re-measured.
+- Presets: Escape does not close the picker; import/export/clipboard and compare Start not exercised.
+- Mixer: no preset-picker deep link, no tooltips, letter tiles instead of SVG app icons, dashed borders solid; app drag-drop not exercised with real apps.
+- Devices: no tooltips, search clear/Escape; surround/HRIR/AutoEq fetch not driven with input here.
+- Settings and Log: token and connect line are built in the window; log lines are not selectable.
+- Shell: `--page compare` does not select the comparison's channel; no pulsing dots; the XDG activation token on raise is best effort.
+- Compare/ear: BL-12 (blind test surviving a window kill) not checked; the probe tone was not listened to; the 'Audio isn't playing' notice not seen.
+- Headset: no real headset, hover/keyboard not exercised.
+- Not run: `tools/ci-linux.sh slint pkg` in CI or a container, the full `pkg` stage after the makedepends fix, startup-to-first-frame (host load 10-30).

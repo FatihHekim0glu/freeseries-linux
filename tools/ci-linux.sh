@@ -224,14 +224,16 @@ stage_slint() { # the native window (the default one): unit tests, build, headle
 	need slint cargo kwin_wayland busctl || return 0
 	local t=${SLINT_TARGET:-$root/target/slint}
 	(cd linux/freeseries-ui && CARGO_TARGET_DIR=$t cargo test --locked)
-	# build = the dist window, the screenshot rig and the dist daemon (in $t, $t-shot, $t-d)
-	CARGO_TARGET_DIR=$t tools/linux/slint-sandbox.sh build
+	# build = the dist window and the dist daemon (in $t, $t-d)
+	CARGO_TARGET_DIR=$t tools/linux/slint-sandbox.sh build-dist
 	export CARGO_TARGET_DIR=$t
 	tools/linux/slint-sandbox.sh smoke
 	# The budget gate: RSS, PSS, Private_Dirty, threads, idle CPU and wakeups of the OPEN window stay under the limits
 	# of docs/linux-measurements.md ("Slint window"); a regression fails here.
 	tools/linux/slint-sandbox.sh budget-assert 20 mixer
 	tools/linux/slint-sandbox.sh budget-assert 20 eq
+	POPULATE=0 tools/linux/slint-sandbox.sh budget-assert 20 eq   # empty first-run state: no graph, no stream
+	tools/linux/slint-sandbox.sh selftest
 }
 
 stage_client() { # the optional WebKit client compiles (WebKitGTK headers needed)

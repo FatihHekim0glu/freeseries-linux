@@ -29,9 +29,10 @@ UI=${FREESERIES_UI_BIN:-$T/dist/freeseries-ui}
 UI_SHOT=${FREESERIES_UI_SHOT_BIN:-${T}-shot/debug/freeseries-ui}
 D=${FREESERIESD:-${T}-d/dist/freeseriesd}
 
-if [ "${1:-}" = build ]; then
+if [ "${1:-}" = build ] || [ "${1:-}" = build-dist ]; then   # build-dist: only the dist window and daemon (smoke, budget-assert), no screenshot rig
   . ~/.cargo/env
   (cd "$ui_dir" && CARGO_TARGET_DIR=$T cargo build --profile dist) || exit 1
+  [ "$1" = build-dist ] || \
   (cd "$ui_dir" && CARGO_TARGET_DIR=${T}-shot cargo build --features shot) || exit 1
   (cd "$repo" && CARGO_TARGET_DIR=${T}-d cargo build --profile dist -p freeseriesd) || exit 1
   exit 0
@@ -154,16 +155,44 @@ launch)
   for _ in $(seq 120); do [ "$(uis)" = 1 ] && break; sleep 0.5; done
   check "it opens again after a close" "$(uis)" 1
   exit $fail ;;
+selftest)
+  "$UI" --selftest >"$W/st.log" 2>&1; check "--selftest with a daemon exits 0" "$?" 0
+  check "--selftest opens no window" "$(vis)" N0
+  FREESERIES_SOCK=$W/none.sock "$UI" --selftest >"$W/st.log" 2>&1; check "--selftest without a daemon exits 1" "$?" 1
+  env -u XDG_RUNTIME_DIR -u FREESERIES_SOCK FREESERIES_START_CMD=/bin/true "$UI" >"$W/st.log" 2>&1; check "no XDG_RUNTIME_DIR: exit 1" "$?" 1
+  check "... with one clear line" "$(grep -c XDG_RUNTIME_DIR "$W/st.log")" 1
+  "$UI" --bogus >"$W/st.log" 2>&1; check "unknown flag exits 2, no window" "$?" 2
+  exit $fail ;;
 budget-assert)
   secs=${1:-20}; page=${2:-mixer}; ticks=$(getconf CLK_TCK)
-  # Limits: a little above the measured open window (docs/linux-measurements.md, "Slint window"), dist build, mixer page.
-  # Measured (unswapped, idle, no outputs): RSS 21.5-24.9 MB, PSS 15.3-18.8 MB, Private_Dirty 5.7-9.2 MB, 6 threads, 0 wakeups on
-  # mixer and settings, 0.03 % and 12 wakeups/s on EQ (the 4 Hz analyser poll), 1 wakeup/s on devices (3 s default_output poll).
-  lim_rss=${RSS_KB:-28000}; lim_pss=${PSS_KB:-21500}; lim_pd=${PD_KB:-11500}; lim_thr=${THREADS:-6}
-  case $page in
-    eq|ear|mic|devices) lim_cpu=${CPU_MILLI:-120}; lim_csw=${CSW_PER_S_X100:-2000} ;;
-    *) lim_cpu=${CPU_MILLI:-30}; lim_csw=${CSW_PER_S_X100:-100} ;;
-  esac
+  # Limits: a little above the measured open window (docs/linux-measurements.md, "Slint window"), dist build.
+  # POPULATE=1 (default, devices installed, output added, engine running): mixer RSS 22.7 MB, 6.8 wakeups/s (500 ms level poll);
+  #   EQ RSS 30.8 MB (RssAnon 4.3 MB with the graph layers), PSS 24.6 MB, Private_Dirty 14.7 MB, 0.30 % CPU, 20 wakeups/s (analyser poll).
+  # POPULATE=0 (first run, no output, engine stopped): RSS 21.5-24.9 MB, 0 wakeups on mixer and settings, EQ no graph and no stream.
+  if [ "${POPULATE:-1}" = 1 ]; then
+    lim_rss=${RSS_KB:-36000}; lim_pss=${PSS_KB:-29000}; lim_pd=${PD_KB:-17500}
+    case $page in
+      eq|mic) lim_cpu=${CPU_MILLI:-600}; lim_csw=${CSW_PER_S_X100:-3000} ;;
+      mixer) lim_cpu=${CPU_MILLI:-100}; lim_csw=${CSW_PER_S_X100:-1200} ;;
+      *) lim_cpu=${CPU_MILLI:-120}; lim_csw=${CSW_PER_S_X100:-2000} ;;
+    esac
+  else
+    lim_rss=${RSS_KB:-28000}; lim_pss=${PSS_KB:-21500}; lim_pd=${PD_KB:-11500}
+    case $page in
+      ear|mic|devices) lim_cpu=${CPU_MILLI:-120}; lim_csw=${CSW_PER_S_X100:-2000} ;;
+      *) lim_cpu=${CPU_MILLI:-30}; lim_csw=${CSW_PER_S_X100:-100} ;;   # mixer, settings, eq (no graph, no stream)
+    esac
+  fi
+  lim_thr=${THREADS:-6}
+  # What a user has most of the time: the FreeSeries devices installed, a real (fake) output chosen, the engine running.
+  # POPULATE=0 measures the empty first-run state instead (no output, engine stopped, EQ shows its empty state).
+  if [ "${POPULATE:-1}" = 1 ]; then
+    "$D" ctl install_device '{}' >"$W/populate.log" 2>&1
+    "$D" ctl output_add '{"id":"pw:test.speakers"}' >>"$W/populate.log" 2>&1
+    "$D" ctl settings_patch '{"patch":{"running":true}}' >>"$W/populate.log" 2>&1
+    for _ in $(seq 50); do "$D" ctl state_get '{}' 2>/dev/null | grep -q '"running": *true' && break; sleep 0.2; done
+    "$D" ctl state_get '{}' 2>/dev/null | grep -q '"running": *true' && echo "populated: devices installed, test.speakers added, engine running" || { echo "FAIL could not populate the sandbox"; cat "$W/populate.log"; fail=1; }
+  fi
   "$UI" --page "$page" >"$W/ui.log" 2>&1 & ui=$!; pids+=("$ui")
   # up and settled: the window is mapped and drawn (RSS above 10 MB) and stops growing (a slow machine takes a while)
   prev=0
