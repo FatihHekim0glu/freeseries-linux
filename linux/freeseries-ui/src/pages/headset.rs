@@ -4,8 +4,9 @@
 use crate::client::Client;
 use crate::{AppWindow, HeadsetSetting, HeadsetState};
 use serde_json::{Value, json};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::cell::RefCell;
+use std::rc::Rc;
 
 const IDLE: [i64; 6] = [1, 2, 5, 10, 30, 0];
 
@@ -21,6 +22,11 @@ struct St {
     take_error: String,
     /// What the settings rows were last built from; rows are rebuilt only when it changes.
     sig: String,
+    /// What the shape of the rows (the features) was last built from: only a change of that makes a new model,
+    /// a pick only updates its row, so a focused select keeps its keyboard focus.
+    fsig: String,
+    /// The model `headset_features` was asked for on this connection (once per model, not once per trigger).
+    asked: Option<String>,
 }
 thread_local! { static ST: RefCell<St> = RefCell::new(St::default()); }
 
@@ -61,6 +67,7 @@ fn setting_rows(features: &Value, saved: &Value) -> (Vec<HeadsetSetting>, Vec<(S
         for (i, v) in (min..=max).enumerate() {
             opts.push(names.get(i).map(|n| n.to_string()).unwrap_or_else(|| v.to_string()).into());
         }
+        let widest = opts.iter().map(|o| o.chars().count()).max().unwrap_or(0);
         let current = match value {
             None => 0,
             Some(v) if (min..=max).contains(&v) => (v - min) as i32,
@@ -70,13 +77,18 @@ fn setting_rows(features: &Value, saved: &Value) -> (Vec<HeadsetSetting>, Vec<(S
             label: s.get("label").and_then(Value::as_str).unwrap_or(&key).into(),
             options: ModelRc::new(VecModel::from(opts)),
             current,
+            // A native <select> is as wide as its widest option plus padding (10 + 30), at most 280 (styles.css).
+            fit: ((widest as f32) * 6.8 + 40.0).clamp(0.0, 280.0),
         });
         meta.push((key, min, value.is_none()));
     }
     (rows, meta)
 }
 
-thread_local! { static META: RefCell<Vec<(String, i64, bool)>> = const { RefCell::new(Vec::new()) }; }
+thread_local! {
+    static META: RefCell<Vec<(String, i64, bool)>> = const { RefCell::new(Vec::new()) };
+    static ROWS: RefCell<Option<Rc<VecModel<HeadsetSetting>>>> = const { RefCell::new(None) };
+}
 
 fn render() {
     let Some(app) = ST.with(|s| s.borrow().app.as_ref().and_then(Weak::upgrade)) else { return };
@@ -96,12 +108,23 @@ fn render() {
         g.set_has_dial(s.features.get("dial").and_then(Value::as_bool) == Some(true));
         g.set_has_display(s.features.get("display").is_some_and(|d| !d.is_null()));
         let saved = c.settings_get("headsetSettings").unwrap_or(Value::Null);
-        let sig = format!("{}|{}", s.features, saved);
+        let fsig = s.features.to_string();
+        let sig = format!("{fsig}|{saved}");
         if sig != s.sig {
+            let same_shape = fsig == s.fsig;
             s.sig = sig;
+            s.fsig = fsig;
             let (rows, meta) = if has { setting_rows(&s.features, &saved) } else { (vec![], vec![]) };
             META.with(|m| *m.borrow_mut() = meta);
-            g.set_settings(ModelRc::new(VecModel::from(rows)));
+            let model = ROWS.with(|r| r.borrow().clone()).filter(|m| same_shape && m.row_count() == rows.len());
+            match model {
+                Some(m) => rows.into_iter().enumerate().for_each(|(i, row)| m.set_row_data(i, row)),
+                None => {
+                    let m = Rc::new(VecModel::from(rows));
+                    ROWS.with(|r| *r.borrow_mut() = Some(m.clone()));
+                    g.set_settings(ModelRc::from(m));
+                }
+            }
         }
     });
     g.set_dial(c.settings_get("dial").and_then(|v| v.as_bool()).unwrap_or(true));
@@ -123,10 +146,22 @@ fn refresh_asm() {
 }
 
 fn refresh_features() {
-    let has_model = ST.with(|s| s.borrow().state.get("model").is_some_and(|m| !m.is_null()));
-    if !has_model {
-        ST.with(|s| s.borrow_mut().features = Value::Null);
+    let model = ST.with(|s| s.borrow().state.get("model").and_then(Value::as_str).map(str::to_string));
+    let Some(model) = model else {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.features = Value::Null;
+            s.asked = None;
+        });
         render();
+        return;
+    };
+    if ST.with(|s| {
+        let mut s = s.borrow_mut();
+        let dup = s.asked.as_deref() == Some(model.as_str());
+        s.asked = Some(model);
+        dup
+    }) {
         return;
     }
     Client::get().call("headset_features", Value::Null, |r| {
@@ -236,9 +271,12 @@ pub fn init(app: &AppWindow, client: &Client) {
         }
     });
     client.on_event("headset-access", |d| {
-        ST.with(|s| s.borrow_mut().access = d.get("access").and_then(Value::as_str).unwrap_or("").to_string());
+        let access = d.get("access").and_then(Value::as_str).unwrap_or("").to_string();
+        let changed = ST.with(|s| std::mem::replace(&mut s.borrow_mut().access, access.clone()) != access);
         render();
-        refresh_asm();
+        if changed {
+            refresh_asm();
+        }
     });
     client.on_settings(|changed| {
         let ours = ["dial", "display", "screen", "headsetSettings"];
@@ -251,6 +289,7 @@ pub fn init(app: &AppWindow, client: &Client) {
             return;
         }
         let c = Client::get();
+        ST.with(|s| s.borrow_mut().asked = None);
         c.call("headset_state", Value::Null, |r| {
             if let Ok(v) = r {
                 ST.with(|s| s.borrow_mut().state = v);
@@ -266,4 +305,32 @@ pub fn init(app: &AppWindow, client: &Client) {
         });
     });
     render();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_line_says_what_react_says() {
+        assert_eq!(status(&json!({"online": true, "battery": 0.72})), "Connected, battery 72%");
+        assert_eq!(status(&json!({"online": true, "battery": 0.05, "micMuted": true})), "Connected, battery 5%, mic muted");
+        assert_eq!(status(&json!({"online": false, "battery": 0.5, "micMuted": true})), "Headset switched off");
+        assert_eq!(status(&json!({"online": null})), "");
+    }
+
+    #[test]
+    fn settings_rows_follow_the_stored_value() {
+        let features = json!({"model": "M", "settings": [{"key": "sidetone", "label": "Sidetone", "min": 0, "max": 3, "names": ["Off", "Low"]}]});
+        let (rows, meta) = setting_rows(&features, &json!({}));
+        let opts: Vec<String> = rows[0].options.iter().map(|o| o.to_string()).collect();
+        assert_eq!(opts, ["As it is", "Off", "Low", "2", "3"]);
+        assert_eq!((rows[0].current, meta[0].clone()), (0, ("sidetone".to_string(), 0, true)));
+        assert!((rows[0].fit - (8.0 * 6.8 + 40.0)).abs() < 0.01, "as wide as the widest option plus 40: {}", rows[0].fit);
+        let (rows, meta) = setting_rows(&features, &json!({"M:sidetone": 1}));
+        assert_eq!(rows[0].options.row_count(), 4, "no placeholder once a value is stored");
+        assert_eq!((rows[0].current, meta[0].2), (1, false));
+        let (rows, _) = setting_rows(&features, &json!({"M:sidetone": 9}));
+        assert_eq!(rows[0].current, -1, "a stored value outside the list shows no option");
+    }
 }

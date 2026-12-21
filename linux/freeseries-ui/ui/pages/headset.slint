@@ -5,6 +5,7 @@ export struct HeadsetSetting {
     label: string,
     options: [string],
     current: int,
+    fit: length,
 }
 
 export global HeadsetState {
@@ -35,8 +36,33 @@ export global HeadsetState {
     callback give-back();
 }
 
+// A tab stop for a control of the theme (their widgets take no keyboard focus): outline 2 px at 70 % ink as in styles.css,
+// Space or Enter act, Up and Down step a select like the native one.
+component Tab inherits FocusScope {
+    in property <length> hgrow: 0px;
+    in property <length> vgrow: 0px;
+    callback activate();
+    callback step(int);
+    key-pressed(e) => {
+        if (e.text == " " || e.text == Key.Return) { root.activate(); return accept; }
+        if (e.text == Key.UpArrow) { root.step(-1); return accept; }
+        if (e.text == Key.DownArrow) { root.step(1); return accept; }
+        reject
+    }
+    @children
+    if root.has-focus: Rectangle {
+        x: -root.hgrow;
+        y: -root.vgrow;
+        width: parent.width + 2 * root.hgrow;
+        height: parent.height + 2 * root.vgrow;
+        border-radius: Theme.r-control;
+        border-width: 2px;
+        border-color: Theme.focus-ring;
+    }
+}
+
 component H2 inherits Text {
-    min-height: 30px;
+    min-height: 35px;
     vertical-alignment: bottom;
     font-size: Theme.fs-body;
     font-weight: 600;
@@ -63,6 +89,7 @@ component Radio inherits Rectangle {
 
 component ModeRow inherits Rectangle {
     in property <string> mode;
+    in property <bool> ring: false;
     in property <string> title;
     in property <string> detail;
     in property <bool> first: false;
@@ -72,6 +99,7 @@ component ModeRow inherits Rectangle {
     accessible-label: root.title;
     accessible-checked: HeadsetState.screen-mode == root.mode;
     if !root.first: Rectangle { y: 0px; height: 1px; background: Theme.line; }
+    if root.ring: Rectangle { x: -8px; y: 2px; width: parent.width + 16px; height: parent.height - 4px; border-radius: Theme.r-control; border-width: 2px; border-color: Theme.focus-ring; }
     HorizontalLayout {
         padding-top: 8px;
         padding-bottom: 8px;
@@ -105,19 +133,29 @@ export component HeadsetPage inherits Rectangle {
             }
             if HeadsetState.access == "readOnly": HorizontalLayout {
                 alignment: start;
-                FsButton {
-                    text: HeadsetState.taking ? "Taking over…" : "Take over";
-                    enabled: !HeadsetState.taking;
-                    clicked => { HeadsetState.take-over(); }
+                Tab {
+                    hgrow: 3px;
+                    vgrow: 3px;
+                    activate => { if (!HeadsetState.taking) { HeadsetState.take-over(); } }
+                    FsButton {
+                        text: HeadsetState.taking ? "Taking over…" : "Take over";
+                        enabled: !HeadsetState.taking;
+                        clicked => { HeadsetState.take-over(); }
+                    }
                 }
             }
             if HeadsetState.taken-over: Notice { text: "Arctis Sound Manager is stopped by FreeSeries."; }
             if HeadsetState.taken-over: HorizontalLayout {
                 alignment: start;
-                FsButton {
-                    text: HeadsetState.giving ? "Giving back…" : "Give back";
-                    enabled: !HeadsetState.giving;
-                    clicked => { HeadsetState.give-back(); }
+                Tab {
+                    hgrow: 3px;
+                    vgrow: 3px;
+                    activate => { if (!HeadsetState.giving) { HeadsetState.give-back(); } }
+                    FsButton {
+                        text: HeadsetState.giving ? "Giving back…" : "Give back";
+                        enabled: !HeadsetState.giving;
+                        clicked => { HeadsetState.give-back(); }
+                    }
                 }
             }
             if HeadsetState.take-error != "": Notice { text: HeadsetState.take-error; }
@@ -155,50 +193,78 @@ export component HeadsetPage inherits Rectangle {
             if HeadsetState.has-plugin && root.open: HorizontalLayout {
                 spacing: Theme.sp-sm;
                 alignment: start;
-                FsLink { text: "All plugins"; clicked => { root.opened = ""; } }
+                padding-top: 14px;
+                Tab {
+                    hgrow: 3px;
+                    vgrow: 3px;
+                    activate => { root.opened = ""; }
+                    FsLink { text: "All plugins"; clicked => { root.opened = ""; } }
+                }
                 Hint { text: HeadsetState.status; vertical-alignment: center; }
             }
             if HeadsetState.has-plugin && root.open: H2 { text: "Controls"; }
             if HeadsetState.has-plugin && root.open: Group {
-                if HeadsetState.has-dial: Row {
-                    first: true;
-                    title: "The ChatMix dial sets the Game and Media balance";
-                    clickable: true;
-                    clicked => { HeadsetState.set-dial(!HeadsetState.dial); }
+                if HeadsetState.has-dial: Tab {
+                    hgrow: 8px;
+                    activate => { HeadsetState.dial = !HeadsetState.dial; HeadsetState.set-dial(HeadsetState.dial); }
                     VerticalLayout {
-                        alignment: center;
-                        FsSwitch {
-                            label: "ChatMix dial";
-                            checked <=> HeadsetState.dial;
-                            toggled(v) => { HeadsetState.dial = v; HeadsetState.set-dial(v); }
+                        Row {
+                            first: true;
+                            title: "The ChatMix dial sets the Game and Media balance";
+                            clickable: true;
+                            clicked => { HeadsetState.dial = !HeadsetState.dial; HeadsetState.set-dial(HeadsetState.dial); }
+                            VerticalLayout {
+                                alignment: center;
+                                FsSwitch {
+                                    label: "ChatMix dial";
+                                    checked <=> HeadsetState.dial;
+                                    toggled(v) => { HeadsetState.dial = v; HeadsetState.set-dial(v); }
+                                }
+                            }
                         }
                     }
                 }
-                if HeadsetState.has-dial && HeadsetState.has-display: Row {
-                    title: "Show the balance on its display while the dial turns";
-                    opacity: HeadsetState.dial ? 1 : 0.4;
-                    clickable: HeadsetState.dial;
-                    clicked => { HeadsetState.set-show-balance(!HeadsetState.show-balance); }
+                if HeadsetState.has-dial && HeadsetState.has-display: Tab {
+                    hgrow: 8px;
+                    enabled: HeadsetState.dial;
+                    activate => { HeadsetState.show-balance = !HeadsetState.show-balance; HeadsetState.set-show-balance(HeadsetState.show-balance); }
                     VerticalLayout {
-                        alignment: center;
-                        FsSwitch {
-                            label: "Show the balance on the display";
-                            enabled: HeadsetState.dial;
-                            checked <=> HeadsetState.show-balance;
-                            toggled(v) => { HeadsetState.show-balance = v; HeadsetState.set-show-balance(v); }
+                        Row {
+                            title: "Show the balance on its display while the dial turns";
+                            opacity: HeadsetState.dial ? 1 : 0.4;
+                            clickable: HeadsetState.dial;
+                            clicked => { HeadsetState.show-balance = !HeadsetState.show-balance; HeadsetState.set-show-balance(HeadsetState.show-balance); }
+                            VerticalLayout {
+                                alignment: center;
+                                FsSwitch {
+                                    label: "Show the balance on the display";
+                                    enabled: HeadsetState.dial;
+                                    checked <=> HeadsetState.show-balance;
+                                    toggled(v) => { HeadsetState.show-balance = v; HeadsetState.set-show-balance(v); }
+                                }
+                            }
                         }
                     }
                 }
-                for s[i] in HeadsetState.settings: Row {
-                    first: i == 0 && !HeadsetState.has-dial;
-                    title: s.label;
+                for s[i] in HeadsetState.settings: Tab {
+                    hgrow: 8px;
+                    step(d) => {
+                        if (s.current + d >= 0 && s.current + d < s.options.length) { HeadsetState.pick-setting(i, s.current + d); }
+                    }
                     VerticalLayout {
-                        alignment: center;
-                        width: 150px;
-                        Select {
-                            options: s.options;
-                            current: s.current;
-                            selected(k) => { HeadsetState.pick-setting(i, k); }
+                        Row {
+                            first: i == 0 && !HeadsetState.has-dial;
+                            title: s.label;
+                            VerticalLayout {
+                                alignment: center;
+                                width: s.fit;
+                                Select {
+                                    min-width: 0px;
+                                    options: s.options;
+                                    current: s.current;
+                                    selected(k) => { HeadsetState.pick-setting(i, k); }
+                                }
+                            }
                         }
                     }
                 }
@@ -208,52 +274,68 @@ export component HeadsetPage inherits Rectangle {
             }
             if HeadsetState.has-plugin && root.open && HeadsetState.has-display: H2 { text: "Display"; }
             if HeadsetState.has-plugin && root.open && HeadsetState.has-display: Group {
-                FocusScope {
+                fs := FocusScope {
+                    // Native radios: one tab stop for the group, arrows move and pick, and wrap around.
                     key-pressed(e) => {
                         if (e.text == Key.UpArrow || e.text == Key.LeftArrow) {
-                            HeadsetState.pick-mode(HeadsetState.screen-mode == "off" ? "ours" : "stock");
+                            HeadsetState.pick-mode(HeadsetState.screen-mode == "stock" ? "off" : HeadsetState.screen-mode == "ours" ? "stock" : "ours");
                             return accept;
                         }
                         if (e.text == Key.DownArrow || e.text == Key.RightArrow) {
-                            HeadsetState.pick-mode(HeadsetState.screen-mode == "stock" ? "ours" : "off");
+                            HeadsetState.pick-mode(HeadsetState.screen-mode == "stock" ? "ours" : HeadsetState.screen-mode == "ours" ? "off" : "stock");
                             return accept;
                         }
                         reject
                     }
                     VerticalLayout {
-                        ModeRow { first: true; mode: "stock"; title: "The headset's own screen"; detail: "FreeSeries only draws on it while you turn the dial."; }
-                        ModeRow { mode: "ours"; title: "FreeSeries screen"; detail: "The time, the battery and the sound you have on."; }
-                        ModeRow { mode: "off"; title: "Dark"; detail: "Nothing, until you turn a knob."; }
+                        ModeRow { first: true; ring: fs.has-focus && HeadsetState.screen-mode == "stock"; mode: "stock"; title: "The headset's own screen"; detail: "FreeSeries only draws on it while you turn the dial."; }
+                        ModeRow { ring: fs.has-focus && HeadsetState.screen-mode == "ours"; mode: "ours"; title: "FreeSeries screen"; detail: "The time, the battery and the sound you have on."; }
+                        ModeRow { ring: fs.has-focus && HeadsetState.screen-mode == "off"; mode: "off"; title: "Dark"; detail: "Nothing, until you turn a knob."; }
                     }
                 }
             }
             if HeadsetState.has-plugin && root.open && HeadsetState.has-display: H2 { text: "Burn-in protection"; }
             if HeadsetState.has-plugin && root.open && HeadsetState.has-display: Group {
-                Row {
-                    first: true;
-                    title: "Move the FreeSeries screen by a pixel every minute";
-                    opacity: HeadsetState.screen-mode == "ours" ? 1 : 0.4;
-                    clickable: true;
-                    clicked => { HeadsetState.set-shift(!HeadsetState.shift); }
+                Tab {
+                    hgrow: 8px;
+                    activate => { HeadsetState.shift = !HeadsetState.shift; HeadsetState.set-shift(HeadsetState.shift); }
                     VerticalLayout {
-                        alignment: center;
-                        FsSwitch {
-                            label: "Move the screen by a pixel";
-                            checked <=> HeadsetState.shift;
-                            toggled(v) => { HeadsetState.shift = v; HeadsetState.set-shift(v); }
+                        Row {
+                            first: true;
+                            title: "Move the FreeSeries screen by a pixel every minute";
+                            opacity: HeadsetState.screen-mode == "ours" ? 1 : 0.4;
+                            clickable: true;
+                            clicked => { HeadsetState.shift = !HeadsetState.shift; HeadsetState.set-shift(HeadsetState.shift); }
+                            VerticalLayout {
+                                alignment: center;
+                                FsSwitch {
+                                    label: "Move the screen by a pixel";
+                                    checked <=> HeadsetState.shift;
+                                    toggled(v) => { HeadsetState.shift = v; HeadsetState.set-shift(v); }
+                                }
+                            }
                         }
                     }
                 }
-                Row {
-                    title: "Go dark when you are away from the PC";
-                    opacity: HeadsetState.screen-mode == "ours" ? 1 : 0.4;
+                Tab {
+                    hgrow: 8px;
+                    step(d) => {
+                        if (HeadsetState.idle + d >= 0 && HeadsetState.idle + d < HeadsetState.idle-options.length) { HeadsetState.pick-idle(HeadsetState.idle + d); }
+                    }
                     VerticalLayout {
-                        alignment: center;
-                        width: 150px;
-                        Select {
-                            options: HeadsetState.idle-options;
-                            current <=> HeadsetState.idle;
-                            selected(k) => { HeadsetState.idle = k; HeadsetState.pick-idle(k); }
+                        Row {
+                            title: "Go dark when you are away from the PC";
+                            opacity: HeadsetState.screen-mode == "ours" ? 1 : 0.4;
+                            VerticalLayout {
+                                alignment: center;
+                                width: 124px;
+                                Select {
+                                    min-width: 0px;
+                                    options: HeadsetState.idle-options;
+                                    current <=> HeadsetState.idle;
+                                    selected(k) => { HeadsetState.idle = k; HeadsetState.pick-idle(k); }
+                                }
+                            }
                         }
                     }
                 }

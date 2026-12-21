@@ -27,6 +27,10 @@ const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
 pub type Reply = Result<Value, String>;
 
+/// Argument-less reads several pages ask for at start-up (the shell, Mixer, Devices and the Headset page all want the headset):
+/// while one is on its way, the next caller waits for its answer instead of sending the same question again.
+const JOIN: [&str; 4] = ["headset_state", "headset_access", "headset_features", "asm_status"];
+
 struct Link {
     w: Mutex<Option<UnixStream>>,
     next: AtomicU64,
@@ -43,6 +47,8 @@ struct Reg {
     settings: Map<String, Value>,
     loaded: bool,
     on_settings: Vec<Rc<dyn Fn(&Value)>>,
+    /// Callers that asked for a read-only command (`JOIN`) while the same request was already on its way.
+    joined: HashMap<String, Vec<Box<dyn FnOnce(Reply)>>>,
 }
 thread_local! { static REG: RefCell<Reg> = RefCell::new(Reg::default()); }
 
@@ -58,8 +64,35 @@ impl Client {
 
     /// Sends `cmd`; `cb` gets the reply on the UI thread. Never blocks longer than the 5 s write timeout.
     pub fn call(&self, cmd: &str, args: Value, cb: impl FnOnce(Reply) + 'static) {
+        let mut cb: Box<dyn FnOnce(Reply)> = Box::new(cb);
+        if args.is_null() && JOIN.contains(&cmd) {
+            let waiting = REG.with(|r| {
+                let mut r = r.borrow_mut();
+                match r.joined.get_mut(cmd) {
+                    Some(list) => {
+                        list.push(std::mem::replace(&mut cb, Box::new(|_| {})));
+                        true
+                    }
+                    None => {
+                        r.joined.insert(cmd.to_string(), Vec::new());
+                        false
+                    }
+                }
+            });
+            if waiting {
+                return;
+            }
+            let (first, key) = (cb, cmd.to_string());
+            cb = Box::new(move |res: Reply| {
+                let rest = REG.with(|r| r.borrow_mut().joined.remove(&key)).unwrap_or_default();
+                for f in rest {
+                    f(res.clone());
+                }
+                first(res);
+            });
+        }
         let id = self.0.next.fetch_add(1, Ordering::Relaxed);
-        REG.with(|r| r.borrow_mut().pending.insert(id, Box::new(cb)));
+        REG.with(|r| r.borrow_mut().pending.insert(id, cb));
         let mut line = serde_json::to_vec(&json!({ "id": id, "cmd": cmd, "args": args })).unwrap();
         line.push(b'\n');
         let ok = self.0.w.lock().unwrap().as_mut().is_some_and(|s| {
@@ -454,5 +487,30 @@ mod tests {
         REG.with(|r| r.borrow_mut().pending.insert(99, Box::new(move |res| *g.borrow_mut() = Some(res))));
         deliver_conn(false);
         assert_eq!(*got.borrow(), Some(Err("disconnected".to_string())));
+    }
+
+    #[test]
+    fn a_second_headset_read_joins_the_first() {
+        use std::io::Read;
+        let (a, mut b) = UnixStream::pair().unwrap();
+        b.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        let c = Client::get();
+        *c.0.w.lock().unwrap() = Some(a);
+        let got = Rc::new(RefCell::new(Vec::<String>::new()));
+        for n in 0..2 {
+            let g = got.clone();
+            c.call("headset_state", Value::Null, move |r| g.borrow_mut().push(format!("{n}:{r:?}")));
+        }
+        let mut buf = [0u8; 512];
+        let n = b.read(&mut buf).unwrap();
+        let sent = String::from_utf8_lossy(&buf[..n]).to_string();
+        assert_eq!(sent.matches('\n').count(), 1, "one request on the wire: {sent}");
+        let id = serde_json::from_str::<Value>(sent.trim()).unwrap()["id"].as_u64().unwrap();
+        deliver(json!({"id": id, "ok": {"model": "x"}}));
+        assert_eq!(got.borrow().len(), 2, "{:?}", got.borrow());
+        // Answered: the next read goes out again.
+        c.call("headset_state", Value::Null, |_| {});
+        assert!(b.read(&mut buf).unwrap() > 0);
+        *c.0.w.lock().unwrap() = None;
     }
 }
