@@ -72,7 +72,10 @@ impl Pacer {
 }
 
 pub fn is_silent(bands: &[f32]) -> bool {
-    bands.iter().all(|b| !(*b > SILENT_DB))
+    // not above the floor, NaN included (what `!(b > floor)` said)
+    bands
+        .iter()
+        .all(|b| !matches!(b.partial_cmp(&SILENT_DB), Some(std::cmp::Ordering::Greater)))
 }
 
 fn frame_json(bands: &[f32]) -> Value {
