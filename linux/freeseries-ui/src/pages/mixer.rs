@@ -1,7 +1,7 @@
 //! The Mixer page (app/src/views.tsx `Mixer`): strips per channel with volume, mute, meters, EQ thumbnail, apps and
 //! drag-and-drop between channels, the output strip and the balance. Event driven: while the page is not shown nothing
 //! is loaded, held or polled; while it is shown the daemon's `apps`/`devices`/`headset`/`settings-changed` events keep it
-//! current and one timer polls `levels` (50 ms while there is sound, slower when the meters rest at the floor).
+//! current and one timer polls `levels` (only while the engine runs: 50 ms with sound, 500 ms when the meters rest at the floor).
 use crate::client::Client;
 use crate::draw::{self, Canvas};
 use crate::model::{self, Channel, Device};
@@ -101,7 +101,6 @@ pub fn init(app: &AppWindow, client: &Client) {
         let was = ST.with(|s| std::mem::replace(&mut s.borrow_mut().shown, show));
         if show && !was {
             load_all();
-            start_levels();
         } else if !show && was {
             stop();
         }
@@ -177,6 +176,7 @@ fn refresh_status() {
         if let Ok(v) = r {
             ST.with(|s| s.borrow_mut().status = v.get("status").cloned().unwrap_or(Value::Null));
             render();
+            sync_levels();
         }
     });
 }
@@ -682,6 +682,27 @@ fn render() {
 
 // ---- meters ----
 
+/// Meters are polled only while the page is shown AND the engine runs: no sound can exist otherwise.
+fn sync_levels() {
+    let running = ST.with(|s| s.borrow().status.get("state").and_then(Value::as_str) == Some("running"));
+    if shown() && running {
+        if !LEVELS.with(|t| t.running()) {
+            start_levels();
+        }
+    } else {
+        LEVELS.with(|t| t.stop());
+        ST.with(|s| s.borrow_mut().held.clear());
+        if let Some(a) = window() {
+            let m = a.global::<MixerState>();
+            m.set_out_level(0.0);
+            let lv = m.get_levels();
+            for i in 0..lv.row_count() {
+                lv.set_row_data(i, 0.0);
+            }
+        }
+    }
+}
+
 fn start_levels() {
     ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -742,7 +763,7 @@ fn tick() {
         if m.get_out_level() != out {
             m.set_out_level(out);
         }
-        // Silence: look every 250 ms; the first sound brings the 50 ms rate back.
+        // Silence: look every 500 ms; the first sound brings the 50 ms rate back.
         let fast = ST.with(|s| {
             let mut s = s.borrow_mut();
             s.calm = if busy { 0 } else { s.calm + 1 };
@@ -752,7 +773,7 @@ fn tick() {
             changed.then_some(fast)
         });
         if let Some(f) = fast {
-            set_interval(if f { 50 } else { 250 });
+            set_interval(if f { 50 } else { 500 });
         }
     });
 }
