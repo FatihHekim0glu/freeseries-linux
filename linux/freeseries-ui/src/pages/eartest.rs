@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 
 use crate::client::Client;
-use crate::model::short_name;
 use crate::shell;
 use crate::{AppWindow, EarRow, EarTestState};
 
@@ -56,41 +55,42 @@ fn rows_of(points: &[Value]) -> ModelRc<EarRow> {
     ModelRc::new(VecModel::from(rows))
 }
 
-/// Reads which output is tested and what the page shows before a run (the last stored result).
-fn refresh(w: &Weak<AppWindow>, c: &Client) {
+/// Shows the idle page from the daemon's `EarState` (`ear_state`, event `ear`): which output is tested, whether
+/// audio plays on it, the correction that stays on and the last stored run.
+fn apply_idle(w: &Weak<AppWindow>, v: &Value) {
     let Some(app) = w.upgrade() else { return };
     if !ST.with(|s| s.borrow().shown) || ST.with(|s| s.borrow().running) {
         return;
     }
-    let outputs = c.settings_get("outputs").and_then(|v| v.as_array().cloned()).unwrap_or_default();
-    let w2 = w.clone();
-    c.call("snapshot", Value::Null, move |r| {
-        let Some(app) = w2.upgrade() else { return };
-        let snap = r.unwrap_or(Value::Null);
-        let active = (snap["status"]["state"] == "running").then(|| snap["status"]["output"].as_str().unwrap_or("").to_string());
-        let bypass = snap["bypass"].as_bool().unwrap_or(false);
-        let editing = outputs.iter().find(|o| active.as_deref() == o["id"].as_str()).or_else(|| outputs.first());
-        let st = app.global::<EarTestState>();
-        let Some(o) = editing else {
-            st.set_playing(false);
-            st.set_device("".into());
-            st.set_error("No output saved yet. Add your headphones in Devices first.".into());
-            st.set_rows(rows_of(&[]));
-            return;
-        };
-        let id = o["id"].as_str().unwrap_or("").to_string();
-        let device = short_name(o["name"].as_str().unwrap_or(&id));
-        let correction = if bypass { None } else { o["correction"]["name"].as_str().map(str::to_string) };
+    let st = app.global::<EarTestState>();
+    let Some(device) = v["outputName"].as_str() else {
+        st.set_playing(false);
+        st.set_device("".into());
         st.set_error("".into());
-        st.set_playing(active.as_deref() == Some(id.as_str()));
-        st.set_device(device.as_str().into());
-        st.set_correction(correction.unwrap_or_default().into());
-        let last = o["earTest"]["points"].as_array().cloned().unwrap_or_default();
-        st.set_rows(rows_of(&last));
-        let title = if ST.with(|s| s.borrow().fresh) { "What it found".to_string() } else { format!("Last run, {}", o["earTest"]["date"].as_str().unwrap_or("")) };
-        st.set_found_title(title.into());
+        st.set_rows(rows_of(&[]));
+        return;
+    };
+    st.set_error("".into());
+    st.set_playing(v["canRun"].as_bool().unwrap_or(false));
+    st.set_device(device.into());
+    st.set_correction(v["correctionName"].as_str().unwrap_or("").into());
+    let last = v["last"]["points"].as_array().cloned().unwrap_or_default();
+    st.set_rows(rows_of(&last));
+    let title = if ST.with(|s| s.borrow().fresh) { "What it found".to_string() } else { format!("Last run, {}", v["last"]["date"].as_str().unwrap_or("")) };
+    st.set_found_title(title.into());
+}
+
+/// Reads the idle state from the daemon (page shown, link up, settings or devices changed; never on a timer).
+fn refresh(w: &Weak<AppWindow>, c: &Client) {
+    if !ST.with(|s| s.borrow().shown) || ST.with(|s| s.borrow().running) {
+        return;
+    }
+    let w2 = w.clone();
+    c.call("ear_state", Value::Null, move |r| {
+        if let Ok(v) = r {
+            apply_idle(&w2, &v);
+        }
     });
-    let _ = app;
 }
 
 fn show_band(st: &EarTestState<'_>, v: &Value) {
@@ -201,6 +201,7 @@ pub fn init(app: &AppWindow, client: &Client) {
                 let st = app.global::<EarTestState>();
                 st.set_saved(false);
                 st.set_running(false);
+                st.set_content_y(0.0);
             }
             ST.with(|s| s.borrow_mut().fresh = false);
             refresh(&w2, &c);
@@ -226,6 +227,8 @@ pub fn init(app: &AppWindow, client: &Client) {
     client.on_settings(move |_| refresh(&w2, &c));
     let (w2, c) = (w.clone(), client.clone());
     client.on_event("devices", move |_| refresh(&w2, &c));
+    let w2 = w.clone();
+    client.on_event("ear", move |v| apply_idle(&w2, v));
 
     #[cfg(feature = "shot")]
     script(app);
@@ -250,6 +253,7 @@ fn script(app: &AppWindow) {
             "start" => st.invoke_start(),
             "stop" => st.invoke_stop(),
             "save" => st.invoke_save(),
+            "bottom" => st.set_content_y(-420.0),
             a => st.invoke_answer(a.into()),
         }
     });

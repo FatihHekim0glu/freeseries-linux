@@ -359,6 +359,8 @@ fn settings_file_alone_plays_with_the_expected_gains() {
 /// What a window connected as `ui` hears: the lines the daemon sends it, read without blocking for long.
 struct Window {
     r: std::io::BufReader<std::os::unix::net::UnixStream>,
+    /// Lines read while waiting for a reply (events), handed out by the next `lines`.
+    kept: Vec<Value>,
 }
 
 impl Window {
@@ -373,6 +375,7 @@ impl Window {
             .unwrap();
         let mut w = Window {
             r: std::io::BufReader::new(s),
+            kept: Vec::new(),
         };
         w.lines(); // the hello reply
         w
@@ -381,7 +384,7 @@ impl Window {
     /// Every line that arrives within a short while.
     fn lines(&mut self) -> Vec<Value> {
         use std::io::BufRead;
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.kept);
         let mut buf = String::new();
         loop {
             buf.clear();
@@ -390,6 +393,22 @@ impl Window {
                 _ => return out,
             }
         }
+    }
+
+    /// One command over this connection (as the window sends it); the reply's `ok` value.
+    fn call(&mut self, cmd: &str, args: Value) -> Value {
+        use std::io::Write;
+        let line = json!({ "id": 7, "cmd": cmd, "args": args }).to_string();
+        self.r.get_mut().write_all(format!("{line}\n").as_bytes()).unwrap();
+        for _ in 0..25 {
+            for l in self.lines() {
+                if l["id"] == 7 {
+                    return l;
+                }
+                self.kept.push(l);
+            }
+        }
+        panic!("no reply to {cmd}");
     }
 
     /// The data of the `comparison` events so far.
@@ -473,4 +492,60 @@ fn comparison_rpcs_drive_the_channel_eq() {
         d.call("begin_comparison", json!({ "channel": "media" }))
             .is_err()
     );
+}
+
+/// S7/P7: `compare_state` carries the offsets and the audio state and is pushed as event `compare`; a blind test the
+/// window began ends when the window's connection drops, one the agent began does not (BL-12).
+#[test]
+#[ignore = "needs tools/pw-sandbox/run.sh"]
+fn a_blind_test_started_by_the_window_ends_with_the_window() {
+    {
+        let mut d = start_daemon();
+        d.ok("install_device", json!({}));
+        d.ok("add_channel_device", json!({}));
+        d.ok("add_channel_device", json!({}));
+    }
+    let file = settings_file();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, settings(channel(1.0, false, flat())).to_string()).unwrap();
+    let mut d = start_daemon();
+    d.wait_running(HEADPHONES, Duration::from_secs(8));
+    let a = json!({ "name": "Peaky", "preset": { "preampDb": 0.0,
+        "bands": [{ "kind": "peak", "fc": 1000.0, "gainDb": 6.0, "q": 1.0 }] } });
+    let b = json!({ "name": "Plain", "preset": flat() });
+    let begin = json!({ "channel": "media", "a": a, "b": b, "random": 0.0 });
+
+    // The agent's test survives a window that comes and goes.
+    d.ok("begin_comparison", begin.clone());
+    let mut window = Window::connect();
+    let st = window.call("compare_state", json!({}));
+    assert_eq!(st["ok"]["presets"][0]["name"], "Peaky", "{st}");
+    assert_eq!(st["ok"]["audioRunning"], true, "{st}");
+    assert_eq!(st["ok"]["matchDb"].as_array().map(Vec::len), Some(2), "{st}");
+    drop(window);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_ne!(d.ok("comparison", json!({})), Value::Null, "the agent's test stays");
+    d.ok("finish_comparison", json!({ "keep": null }));
+
+    // A window command that fails does not make the agent's test the window's.
+    d.ok("begin_comparison", begin.clone());
+    let mut window = Window::connect();
+    let r = window.call("preset_compare", json!({ "channel": "media", "a": "Flat", "b": "NoSuchPreset" }));
+    assert!(r.get("err").is_some(), "{r}");
+    drop(window);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_ne!(d.ok("comparison", json!({})), Value::Null, "the agent's test stays after a failed window command");
+    d.ok("finish_comparison", json!({ "keep": null }));
+
+    // The window's own test ends with it, and the other window-less client hears no more of it.
+    let mut window = Window::connect();
+    let r = window.call("begin_comparison", begin);
+    assert!(r.get("ok").is_some(), "{r}");
+    assert_ne!(d.ok("comparison", json!({})), Value::Null);
+    let events: Vec<Value> = window.lines().into_iter().filter(|l| l["event"] == "compare").collect();
+    assert!(!events.is_empty(), "event compare after begin");
+    drop(window);
+    wait_for("the test ends with the window", Duration::from_secs(5), || {
+        d.ok("comparison", json!({})) == Value::Null
+    });
 }

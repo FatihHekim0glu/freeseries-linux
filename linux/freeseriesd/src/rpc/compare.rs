@@ -40,6 +40,7 @@ pub fn announce() {
     if let Ok(v) = json_of(&plan::comparison()) {
         crate::ipc::emit("comparison", &v);
     }
+    super::ui_s7::announce_compare();
 }
 
 /// `begin_comparison {channel, a: {name, preset}, b: {name, preset}, random?}`: `random` is the window's
