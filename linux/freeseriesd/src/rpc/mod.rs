@@ -21,6 +21,7 @@ pub mod settings;
 pub mod setup;
 pub mod spatial;
 pub mod ui_devices;
+pub mod ui_headset;
 pub mod ui_s0;
 pub mod ui_s7;
 
@@ -290,6 +291,7 @@ pub fn dispatch(call: &Call) -> Handled {
         spatial::handle,
         ui_devices::handle,
         ui_s7::handle,
+        ui_headset::handle,
     ];
     for h in HANDLERS {
         match h(call) {
