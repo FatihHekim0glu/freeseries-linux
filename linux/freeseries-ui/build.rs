@@ -13,7 +13,6 @@ fn main() {
     // non-constant ones made constant (a role only matters to the tests as a label carrier).
     if std::env::var_os("CARGO_FEATURE_UITEST").is_some() {
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("ui");
-        let _ = std::fs::remove_dir_all(&out);
         copy_patched(std::path::Path::new("ui"), &out);
         root = out.join("app.slint");
         cfg = cfg.with_debug_info(true).embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
@@ -34,9 +33,9 @@ fn copy_patched(from: &std::path::Path, to: &std::path::Path) {
                 (Some(i), Some(_)) if l[i..].contains(" : none;") || l[i..].contains(": none;") => format!("{}accessible-role: button;", &l[..i]),
                 _ => l.to_string(),
             }).collect::<Vec<_>>().join("\n");
-            std::fs::write(&t, s).unwrap();
+            if std::fs::read(&t).ok().as_deref() != Some(s.as_bytes()) { std::fs::write(&t, s).unwrap(); }
         } else {
-            std::fs::copy(&p, &t).unwrap();
+            if std::fs::read(&t).ok() != std::fs::read(&p).ok() { std::fs::copy(&p, &t).unwrap(); }
         }
     }
 }

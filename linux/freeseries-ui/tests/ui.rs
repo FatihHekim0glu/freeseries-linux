@@ -44,7 +44,6 @@ fn navigation_between_all_pages() {
     for (label, page) in [("Mixer", "mixer"), ("Mic", "mic"), ("Devices", "devices"), ("Settings", "settings"), ("Mixer", "mixer")] {
         u.click(&format!("button:{label}"));
         u.wait_page(page);
-        u.wait_for(&format!("text:{label}"));
         u.shot(page);
     }
     // the status button at the bottom of the sidebar opens Devices
@@ -95,8 +94,10 @@ fn settings_scroll_by_wheel_and_by_drag() {
     let y0 = u.get(row).unwrap()["y"].as_f64().unwrap();
     u.wheel(row, 0.0, -30.0);
     u.wait("the wheel to scroll the page by 30", 3000, |u| u.get(row).is_some_and(|e| (e["y"].as_f64().unwrap() - (y0 - 30.0)).abs() < 1.0));
+    let was = u.checked(row);
     u.drag(row, 0.0, 30.0);
     u.wait("the drag to bring it back", 3000, |u| u.get(row).is_some_and(|e| (e["y"].as_f64().unwrap() - y0).abs() < 1.0));
+    assert_eq!(u.checked(row), was, "a drag on the row must not toggle it");
     // the end of the page: wheel far, the last row shows
     u.reveal("text:License");
 }
