@@ -60,7 +60,7 @@ component StatusButton inherits Rectangle {
     in property <string> small;
     in property <bool> alert: false;
     callback clicked();
-    min-height: col.preferred-height + 24px;
+    min-height: col.preferred-height;
     accessible-role: button;
     accessible-label: root.head + " " + root.line;
     Rectangle { y: 0px; height: 1px; background: Theme.line; }
@@ -255,7 +255,7 @@ export component AppWindow inherits Window {
                             overflow: elide;
                         }
                     }
-                    if Shell.page == "channel": PresetPicker { }
+                    if Shell.page == "channel" && !Shell.comparing: PresetPicker { }
                     if Shell.page == "channel": EqHeader { }
                     if Shell.page == "mic": MicHeader { }
                     HorizontalLayout {

@@ -532,6 +532,7 @@ export component Select inherits Rectangle {
                         item := TouchArea {
                             clicked => {
                                 root.current = i;
+                                pop.close();
                                 root.selected(i);
                             }
                         }
@@ -669,13 +670,15 @@ export component PageScroll inherits Rectangle {
     in property <length> pad-x: Theme.sp-xxl;
     in property <length> pad-top: 24px;
     in property <length> pad-bottom: 40px;
+    // .page > * { max-width: 720px } (1040 px for wide pages: set 1040px)
+    in property <length> max-content-width: 720px;
     in-out property <length> content-y <=> fl.content-y;
     fl := Flickable {
         content-height: col.preferred-height + root.pad-top + root.pad-bottom;
         col := VerticalLayout {
             x: root.pad-x;
             y: root.pad-top;
-            width: root.width - 2 * root.pad-x;
+            width: Math.min(root.width - 2 * root.pad-x, root.max-content-width);
             spacing: Theme.sp-md;
             alignment: start;
             @children
@@ -702,12 +705,13 @@ export component Modal inherits Rectangle {
     background: #0000008c;
     accessible-role: none;
     TouchArea { clicked => { root.dismissed(); } }
-    FocusScope {
+    fs := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) { root.dismissed(); return accept; }
             reject
         }
     }
+    changed open => { if (root.open) { fs.focus(); } }
     Rectangle {
         width: root.card-width;
         height: inner.preferred-height + 28px;

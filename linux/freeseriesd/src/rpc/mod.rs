@@ -20,6 +20,7 @@ pub mod mic;
 pub mod settings;
 pub mod setup;
 pub mod spatial;
+pub mod ui_s0;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;

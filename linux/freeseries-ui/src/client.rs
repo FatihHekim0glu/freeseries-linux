@@ -133,6 +133,10 @@ impl Client {
                 }
             }
         });
+        // The daemon does not echo a patch to the client that sent it: tell our own listeners (shell, pages), after
+        // the current handler has returned so a listener never runs inside another one.
+        let changed = patch.clone();
+        slint::invoke_from_event_loop(move || notify_settings(&changed)).ok();
         self.call("settings_patch", json!({ "patch": patch }), move |res| {
             if let Err(e) = &res {
                 crate::shell::toast(&format!("Could not save settings: {e}"));
@@ -327,6 +331,10 @@ pub fn first_contact(l: &Launch) -> Option<BufReader<UnixStream>> {
         Ok((r, hello)) => {
             let link = Client::get().0;
             *link.hello.lock().unwrap() = hello;
+            // Requests made from a page's init() (before `start`) can go out on this stream already.
+            *link.w.lock().unwrap() = r.get_ref().try_clone().ok().inspect(|w| {
+                let _ = w.set_write_timeout(Some(Duration::from_secs(5)));
+            });
             Some(r)
         }
         Err(HelloError::AlreadyOpen) => std::process::exit(0),

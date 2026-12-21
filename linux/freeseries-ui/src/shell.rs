@@ -72,6 +72,18 @@ pub fn toast(msg: &str) {
     });
 }
 
+/// Pages hear `("", "")` when the window is hidden (minimized) and the current view again when it is back, so
+/// they stop and restart their streams.
+fn set_visible(v: bool) {
+    let Some(app) = window() else { return };
+    let sh = app.global::<Shell>();
+    let (p, c) = if v { (sh.get_page().to_string(), sh.get_channel().to_string()) } else { (String::new(), String::new()) };
+    let hs: Vec<_> = ST.with(|s| s.borrow().pages.clone());
+    for h in hs {
+        h(&p, &c);
+    }
+}
+
 pub fn navigate(page: &str, channel: &str) {
     let Some(app) = window() else { return };
     let sh = app.global::<Shell>();
@@ -90,7 +102,7 @@ fn channel_label(key: &str) -> String {
     ST.with(|s| {
         let s = s.borrow();
         let source = Client::get().settings_get("source").and_then(|v| v.as_str().map(str::to_string));
-        model::channels_of(&s.devices, source.as_deref()).into_iter().find(|c| c.key == key).map(|c| c.label).unwrap_or_else(|| key.to_string())
+        model::channels_of(&s.devices, source.as_deref()).into_iter().find(|c| c.key == key).map(|c| c.label).unwrap_or_default()
     })
 }
 
@@ -117,7 +129,8 @@ pub fn init(app: &AppWindow, client: &Client, launch_page: Option<&str>) {
         let w = w.clone();
         move || {
             if let Some(a) = w.upgrade() {
-                a.window().set_minimized(true)
+                a.window().set_minimized(true);
+                set_visible(false);
             }
         }
     });
@@ -166,6 +179,12 @@ pub fn init(app: &AppWindow, client: &Client, launch_page: Option<&str>) {
     client.on_event("devices", |_| {
         refresh_devices();
         refresh_status();
+        refresh_mic();
+    });
+    // The engine pushes its status (started, stopped, output lost or back): no polling.
+    client.on_event("status", |d| {
+        ST.with(|s| s.borrow_mut().status = d.clone());
+        render();
     });
     client.on_event("headset", |d| {
         let model_changed = ST.with(|s| {
@@ -258,6 +277,7 @@ fn raise() {
     let Some(a) = window() else { return };
     let _ = a.show();
     a.window().set_minimized(false);
+    set_visible(true);
     a.window().with_winit_window(|w| {
         w.set_minimized(false);
         w.focus_window();
@@ -342,7 +362,7 @@ pub fn render() {
             sh.set_channels(ModelRc::new(VecModel::from(items)));
         }
         let cur = sh.get_channel().to_string();
-        sh.set_channel_label(channels.iter().find(|c| c.key == cur).map(|c| c.label.clone()).unwrap_or(cur).into());
+        sh.set_channel_label(channels.iter().find(|c| c.key == cur).map(|c| c.label.clone()).unwrap_or_default().into());
 
         let name_of = |id: &str| -> String {
             let n = s.devices.iter().find(|d| d.id == id).map(|d| d.name.clone()).or_else(|| {
@@ -384,6 +404,9 @@ pub fn render() {
         let mic_state = if !mic_on { "off" } else if s.mic_error.is_some() { "error" } else { "on" };
         sh.set_mic_detail(if cable { mic_state } else { "" }.into());
         sh.set_mic_alert(if mic_on { s.mic_error.clone().unwrap_or_default() } else { String::new() }.into());
+        if std::env::var_os("FREESERIES_UI_TRACE").is_some() {
+            eprintln!("trace: mic {} | {}", sh.get_mic_detail(), sh.get_mic_alert());
+        }
         sh.set_has_plugins(s.features || matches!(s.access.as_str(), "noPermission" | "readOnly" | "monitor"));
     });
 }
