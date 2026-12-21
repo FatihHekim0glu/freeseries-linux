@@ -22,6 +22,7 @@ pub mod setup;
 pub mod spatial;
 pub mod ui_devices;
 pub mod ui_s0;
+pub mod ui_s7;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -273,6 +274,7 @@ pub fn dispatch_line(client: ClientId, line: &[u8]) -> Option<(Value, Result<Val
 pub fn dispatch(call: &Call) -> Handled {
     type Handler = fn(&Call) -> Handled;
     const HANDLERS: &[Handler] = &[
+    const HANDLERS: [Handler; 15] = [
         core,
         engine::handle,
         compare::handle,
@@ -288,6 +290,7 @@ pub fn dispatch(call: &Call) -> Handled {
         settings::handle,
         spatial::handle,
         ui_devices::handle,
+        ui_s7::handle,
     ];
     for h in HANDLERS {
         match h(call) {

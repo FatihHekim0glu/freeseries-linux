@@ -1,12 +1,144 @@
-// Package page "compare": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/compare.rs fills in (app.global::<CompareState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Package page "compare" (S7): the blind A/B test, in place of the channel's editor (the curve would give it away).
+// Source: views.tsx BlindTest + styles.css .blind*. State comes from the daemon's `comparison` (src/pages/compare.rs).
+import { Theme, Hint, Kbd, FsButton } from "../theme.slint";
 
 export global CompareState {
-    // in property <...> and callback ... for this page
+    in property <string> name0;            // preset names, shown after the reveal
+    in property <string> name1;
+    in property <string> detail0;          // "turned down 2.1 dB to match" | "at its own level"
+    in property <string> detail1;
+    in property <int> playing: 0;          // 0 or 1
+    in property <bool> revealed: false;
+    in property <bool> audio-running: true;
+    in property <color> accent: Theme.game;
+    in property <string> error;            // inline notice, "" for none
+    callback play(int);
+    callback swap();
+    callback reveal();
+    callback end(int);                     // keep: 0, 1 or -1 (neither)
+}
+
+component Choice inherits Rectangle {
+    in property <string> number;
+    in property <string> name;
+    in property <string> detail;
+    in property <bool> checked;
+    in property <color> accent;
+    callback clicked();
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    border-radius: Theme.r-panel;
+    border-width: 1px;
+    border-color: root.checked ? root.accent : Theme.line-2;
+    background: root.checked ? root.accent.mix(Theme.surface, 0.08) : ta.has-hover ? Theme.raise : Theme.surface;
+    accessible-role: radio-button;
+    accessible-label: root.number;
+    accessible-checked: root.checked;
+    col := VerticalLayout {
+        padding-top: 28px;
+        padding-bottom: 22px;
+        spacing: 6px;
+        Text { text: root.number; font-size: 44px; font-weight: 600; color: root.checked ? root.accent : Theme.ink; horizontal-alignment: center; }
+        Text { text: root.name == "" ? " " : root.name; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; horizontal-alignment: center; }
+        if root.detail != "": Text { text: root.detail; font-size: Theme.fs-label; color: Theme.faint; horizontal-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 export component ComparePage inherits Rectangle {
-    PageStub { title: "Blind A/B test"; }
+    fs := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == " ") { CompareState.swap(); return accept; }
+            reject
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        padding: Theme.sp-xxl;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: Math.min(560px, root.width - 2 * Theme.sp-xxl);
+                spacing: Theme.sp-lg;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Choice {
+                        number: "1";
+                        name: CompareState.revealed ? CompareState.name0 : CompareState.playing == 0 ? "Playing" : "";
+                        detail: CompareState.revealed ? CompareState.detail0 : "";
+                        checked: CompareState.playing == 0;
+                        accent: CompareState.accent;
+                        clicked => { CompareState.play(0); }
+                    }
+                    Choice {
+                        number: "2";
+                        name: CompareState.revealed ? CompareState.name1 : CompareState.playing == 1 ? "Playing" : "";
+                        detail: CompareState.revealed ? CompareState.detail1 : "";
+                        checked: CompareState.playing == 1;
+                        accent: CompareState.accent;
+                        clicked => { CompareState.play(1); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 40px;
+                        width: lab.preferred-width + kb.width + 36px + 10px;
+                        border-radius: Theme.r-control;
+                        background: sw.has-hover ? #ffffff : Theme.ink;
+                        accessible-role: button;
+                        accessible-label: lab.text;
+                        lab := Text {
+                            x: 18px;
+                            text: "Swap to " + (CompareState.playing == 1 ? "1" : "2");
+                            font-size: Theme.fs-body;
+                            font-weight: 500;
+                            color: Theme.ground;
+                            vertical-alignment: center;
+                            height: parent.height;
+                        }
+                        kb := Rectangle {
+                            x: 18px + lab.preferred-width + 10px;
+                            y: (parent.height - self.height) / 2;
+                            width: kt.preferred-width + 12px;
+                            height: 20px;
+                            border-radius: 4px;
+                            border-width: 1px;
+                            background: Theme.raise;
+                            border-color: #11121499;
+                            kt := Text { text: "Space"; font-size: Theme.fs-note; color: #111214aa; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        sw := TouchArea { mouse-cursor: pointer; clicked => { CompareState.swap(); } }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Hint {
+                        max-width: 440px;
+                        horizontal-alignment: center;
+                        text: CompareState.audio-running ? "Both play at the same loudness. Listen to the same passage on each and pick the one you'd keep." : "Audio is stopped, so neither one can be heard. Start it in Devices.";
+                    }
+                }
+                if CompareState.error != "": Hint { color: Theme.amber-text; horizontal-alignment: center; text: CompareState.error; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    if CompareState.revealed: FsButton { text: "Keep 1"; clicked => { CompareState.end(0); } }
+                    if CompareState.revealed: FsButton { text: "Keep 2"; clicked => { CompareState.end(1); } }
+                    if CompareState.revealed: FsButton { text: "Keep neither"; clicked => { CompareState.end(-1); } }
+                    if !CompareState.revealed: FsButton { text: "Reveal"; clicked => { CompareState.reveal(); } }
+                    if !CompareState.revealed: FsButton { text: "End"; clicked => { CompareState.end(-1); } }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Hint {
+                        horizontal-alignment: center;
+                        text: CompareState.revealed ? "Keeping one loads it at its own level: the match only lasts for the test." : "Ending puts your sound back.";
+                    }
+                }
+            }
+        }
+    }
 }
-
