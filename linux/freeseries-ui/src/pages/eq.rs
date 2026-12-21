@@ -657,7 +657,7 @@ fn tick() {
     if ST.with(|s| s.borrow().hidden) {
         // Hidden: no stream. One look a second: did the compositor draw a frame since the last poke?
         let (back, minimized) = ST.with(|s| {
-            let mut s = s.borrow_mut();
+            let s = s.borrow();
             (frames != s.poked_at, app.window().is_minimized())
         });
         if back && !minimized {

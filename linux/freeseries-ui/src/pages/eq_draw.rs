@@ -68,6 +68,7 @@ pub struct Scratch {
     cols: Vec<f32>,
     gains: Vec<f64>,
     pts: Vec<(f32, f32)>,
+    tops: Vec<f32>,
 }
 impl Scratch {
     fn ensure_freqs(&mut self) {
@@ -170,6 +171,7 @@ fn rbox(px: f32, py: f32, hs: f32, r: f32) -> f32 {
 }
 
 /// A rounded square (SVG rect with rx) of `size` x `size` logical px at (cx, cy): fill and a centred stroke.
+#[allow(clippy::too_many_arguments)]
 fn square(s: &mut Surf, cx: f32, cy: f32, size: f32, rx: f32, fill: Option<([u8; 3], f32)>, line: Option<([u8; 3], f32, f32)>, sc: f32) {
     let (hs, r) = (size / 2.0 * sc, rx * sc);
     let reach = hs + 2.0 * sc + 1.0;
@@ -338,13 +340,22 @@ pub fn draw_spectrum(layer: &mut Layer, sc: &mut Scratch, held: &[f32], pw: f64,
     let mut s = Surf { px: layer.buf.make_mut_slice(), w, h };
     let ncols = w as usize + 1;
     sample(&sc.pts, 0, ncols, &mut sc.cols);
-    // A faint fill under the line (gradient 10 % to 1 % ink, top to bottom), then the 1 px line at 35 %.
-    for i in 0..(w as usize) {
-        let yc = (sc.cols[i] + sc.cols[i + 1]) / 2.0;
-        for r in yc.floor().max(0.0) as i32..h {
-            let cov = if (r as f32) < yc { 1.0 - (yc - r as f32) } else { 1.0 };
-            let a = 0.10 - 0.09 * (r as f32 / h as f32);
-            s.put(i as i32, r, INK, a * cov.clamp(0.0, 1.0));
+    // A faint fill under the line (gradient 10 % to 1 % ink, top to bottom), written row by row (the layer is clear).
+    let (wu, hu) = (w as usize, h as usize);
+    sc.tops.clear();
+    sc.tops.extend((0..wu).map(|i| (sc.cols[i] + sc.cols[i + 1]) / 2.0));
+    for r in 0..hu {
+        let a = ((0.10 - 0.09 * (r as f32 / h as f32)) * 255.0 + 0.5) as u8;
+        let fill = Rgba8Pixel { r: INK[0], g: INK[1], b: INK[2], a };
+        let row = &mut s.px[r * wu..(r + 1) * wu];
+        let rf = r as f32;
+        for (px, &top) in row.iter_mut().zip(&sc.tops) {
+            if rf >= top.ceil() {
+                *px = fill;
+            } else if rf + 1.0 > top {
+                // the row the line passes through: partial coverage
+                *px = Rgba8Pixel { a: (a as f32 * (rf + 1.0 - top)) as u8, ..fill };
+            }
         }
     }
     stroke(&mut s, &sc.cols, 0, k as f32, None, INK, 0.35);
