@@ -39,7 +39,8 @@ struct St {
     morph_key: String,
     geo: Geo,
     scale: f32,
-    curve: Option<Layer>,
+    curve: [Option<Layer>; 2],
+    ci: usize,
     sc: Scratch,
     held: Vec<f32>,
     levels: Vec<f32>,
@@ -100,8 +101,8 @@ pub fn init(app: &AppWindow, client: &Client) {
         ST.with(|s| {
             let mut s = s.borrow_mut();
             s.geo = Geo { w: w as f64, h: h as f64 };
-            s.curve = None;
-            });
+            s.curve = [None, None];
+        });
         redraw_curve();
         // The graph came on screen after the stream was stopped for lack of one (no output yet): start it again.
         let go = ST.with(|s| {
@@ -133,7 +134,14 @@ pub fn init(app: &AppWindow, client: &Client) {
             set_band(i, b);
         }
     });
-    st.on_g_release(|| ST.with(|s| s.borrow_mut().drag = None));
+    st.on_g_release(|| {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.drag = None;
+            let spare = 1 - s.ci;
+            s.curve[spare] = None; // the drag is over: keep only the buffer on show
+        })
+    });
     st.on_g_double(|x, y| {
         let (hit, geo) = ST.with(|s| {
             let s = s.borrow();
@@ -450,9 +458,6 @@ fn hit(s: &St, x: f64, y: f64) -> Option<usize> {
 
 fn redraw_curve() {
     let Some(app) = app() else { return };
-    // The image the page shows holds a second reference to the one buffer: let it go first, so the buffer is drawn in place
-    // (a shared buffer would be copied on write: a second full-size buffer, or a new one every frame).
-    app.global::<EqState>().set_graph(Default::default());
     let img = ST.with(|s| {
         let mut s = s.borrow_mut();
         let s = &mut *s;
@@ -462,12 +467,21 @@ fn redraw_curve() {
         let k = app.window().scale_factor();
         s.scale = k;
         let (pw, ph) = ((s.geo.w * k as f64).round() as u32, (s.geo.h * k as f64).round() as u32);
-        if s.curve.as_ref().is_none_or(|l| l.w != pw || l.h != ph) {
-            s.curve = Some(Layer::new(pw, ph));
+        // Ping-pong: draw into the buffer that is not on show (the shown one is also held by the Image binding, so drawing
+        // into it would copy it). Outside a drag the spare is dropped again: an idle page holds one buffer.
+        let n = 1 - s.ci;
+        if s.curve[n].as_ref().is_none_or(|l| l.w != pw || l.h != ph) {
+            s.curve = [None, None];
+            s.curve[n] = Some(Layer::new(pw, ph));
         }
-        let layer = s.curve.as_mut().unwrap();
+        let layer = s.curve[n].as_mut().unwrap();
         eq_draw::draw_curve(layer, &mut s.sc, &View { geo: s.geo, scale: k, preset: &s.preset, base: s.base.as_ref(), selected: s.selected, bypass: s.bypass, accent: accent_of(&s.key) });
-        Some(layer.image())
+        let img = layer.image();
+        s.ci = n;
+        if s.drag.is_none() {
+            s.curve[1 - n] = None;
+        }
+        Some(img)
     });
     if let Some(img) = img {
         if std::env::var_os("FREESERIES_UI_TRACE").is_some() {
@@ -643,7 +657,7 @@ fn leave() {
     ST.with(|s| {
         let mut s = s.borrow_mut();
         s.shown = false;
-        s.curve = None;
+        s.curve = [None, None];
         s.drag = None;
     });
     stop_spectrum();
@@ -782,8 +796,8 @@ fn spectrum_frame(live: bool) {
         } else {
             s.held.clear();
         }
-        let paths = eq_draw::spectrum_paths(&s.held, s.geo.plot_w(), s.geo.plot_h());
-        let silent = paths.is_none();
+        let (pw, ph) = (s.geo.plot_w(), s.geo.plot_h());
+        let silent = !eq_draw::spectrum_paths(&mut s.sc, &s.held, pw, ph);
         let was_blank = std::mem::replace(&mut s.blank, silent);
         if silent && was_blank {
             return None; // still nothing to see: nothing new, no repaint
@@ -796,7 +810,7 @@ fn spectrum_frame(live: bool) {
         } else {
             s.pushed_unseen += 1;
         }
-        Some(paths.unwrap_or_default())
+        Some(if silent { Default::default() } else { (slint::SharedString::from(s.sc.fill.as_str()), slint::SharedString::from(s.sc.line.as_str())) })
     });
     if stop_now {
         stop_spectrum();
@@ -804,8 +818,8 @@ fn spectrum_frame(live: bool) {
     }
     if let Some((fill, line)) = img {
         let g = app.global::<EqState>();
-        g.set_spectrum_fill(fill.into());
-        g.set_spectrum_line(line.into());
+        g.set_spectrum_fill(fill);
+        g.set_spectrum_line(line);
     }
 }
 

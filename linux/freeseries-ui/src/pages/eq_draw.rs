@@ -69,6 +69,8 @@ pub struct Scratch {
     gains: Vec<f64>,
     pts: Vec<(f32, f32)>,
     tops: Vec<f32>,
+    pub fill: String,
+    pub line: String,
 }
 impl Scratch {
     fn ensure_freqs(&mut self) {
@@ -298,39 +300,40 @@ pub fn hold(held: &mut Vec<f32>, levels: &[f32], dt: f64) {
     }
 }
 
-/// The analyser as two SVG path strings in logical plot pixels (`pw` x `ph`): a closed one for the faint fill and an open one
-/// for the line. Slint draws them; no pixel buffer is kept. Silence returns None.
-pub fn spectrum_paths(held: &[f32], pw: f64, ph: f64) -> Option<(String, String)> {
+/// The analyser as two SVG path strings in logical plot pixels (`pw` x `ph`), built into `sc.fill` (closed, for the faint fill)
+/// and `sc.line` (open): the strings are reused, nothing is allocated once they have grown. Slint draws them; no pixel buffer
+/// is kept. Returns false (and builds nothing) for silence.
+pub fn spectrum_paths(sc: &mut Scratch, held: &[f32], pw: f64, ph: f64) -> bool {
     use std::fmt::Write;
     let n = held.len();
     if n < 2 {
-        return None;
+        return false;
     }
-    let mut silent = true;
     let point = |i: usize| -> (f64, f64, bool) {
         let hz = F_MIN * (F_MAX / F_MIN).powf((i as f64 + 0.5) / n as f64);
         let shown = clamp(held[i] as f64 + TILT_DB_PER_OCTAVE * (hz / 1000.0).log2(), ANALYSER_BOTTOM_DB, ANALYSER_TOP_DB);
         let y = ph - (shown - ANALYSER_BOTTOM_DB) / (ANALYSER_TOP_DB - ANALYSER_BOTTOM_DB) * ph;
         (pw * (i as f64 + 0.5) / n as f64, y, y >= ph - 0.5)
     };
-    let mut line = String::with_capacity(n * 24);
+    // first pass: silence check, before any text is built
+    if (0..n).all(|i| point(i).2) {
+        return false;
+    }
+    let line = &mut sc.line;
+    line.clear();
     let (_, y0, _) = point(0);
     let _ = write!(line, "M0 {y0:.1}");
     for i in 0..n - 1 {
-        let (ax, ay, sa) = point(i);
-        let (bx, by, sb) = point(i + 1);
-        silent &= sa && sb;
+        let (ax, ay, _) = point(i);
+        let (bx, by, _) = point(i + 1);
         let _ = write!(line, " Q{ax:.1} {ay:.1} {:.1} {:.1}", (ax + bx) / 2.0, (ay + by) / 2.0);
-    }
-    if silent {
-        return None;
     }
     let (_, ly, _) = point(n - 1);
     let _ = write!(line, " L{pw:.1} {ly:.1}");
-    let mut fill = String::with_capacity(line.len() + 32);
-    fill.push_str(&line);
-    let _ = write!(fill, " L{pw:.1} {ph:.1} L0 {ph:.1} Z");
-    Some((fill, line))
+    sc.fill.clear();
+    sc.fill.push_str(&sc.line);
+    let _ = write!(sc.fill, " L{pw:.1} {ph:.1} L0 {ph:.1} Z");
+    true
 }
 
 #[cfg(test)]
@@ -344,9 +347,9 @@ mod tests {
         let mut sc = Scratch::default();
         draw_curve(&mut l, &mut sc, &View { geo, scale: 1.0, preset: &preset, base: None, selected: Some(0), bypass: false, accent: [255, 106, 61] });
         assert!(l.buf.as_slice().iter().filter(|p| p.a > 0).count() > 2000);
-        let (f, l) = spectrum_paths(&vec![-40.0f32; 96], 350.0, 160.0).expect("sound draws");
-        assert!(f.ends_with('Z') && l.starts_with("M0 "));
-        assert!(spectrum_paths(&vec![-120.0f32; 96], 350.0, 160.0).is_none(), "silence draws nothing");
+        assert!(spectrum_paths(&mut sc, &vec![-40.0f32; 96], 350.0, 160.0), "sound draws");
+        assert!(sc.fill.ends_with('Z') && sc.line.starts_with("M0 "));
+        assert!(!spectrum_paths(&mut sc, &vec![-120.0f32; 96], 350.0, 160.0), "silence draws nothing");
     }
     #[test]
     fn geometry_round_trips() {
