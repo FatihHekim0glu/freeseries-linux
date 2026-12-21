@@ -1692,9 +1692,12 @@ fn stage_one_commands() {
     // there is none here), so the engine stays stopped; sandbox_plan covers the restart from settings.
     let state =
         PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap()).join("freeseries/state.json");
-    wait_for("the plan is saved", Duration::from_secs(3), || {
-        std::fs::read_to_string(&state).is_ok_and(|s| s.contains("pw:test.headphones"))
-    });
+    // The daemon no longer writes a Stage 1 plan at all: nothing of this session's plan reaches state.json.
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        !std::fs::read_to_string(&state).is_ok_and(|s| s.contains("pw:test.headphones")),
+        "the plan was written to state.json"
+    );
     drop(d);
     let mut d = start_daemon();
     std::thread::sleep(Duration::from_secs(3));

@@ -545,8 +545,17 @@ fn ui_open_close_cycles() {
 
     // Each cycle: the daemon launches the UI on demand (open_ui), the window connects, uses the analyser,
     // and closes; the stand-in process ends by itself.
+    // open_ui first asks systemd for a surviving unit (an async call), so the launch follows the reply: wait
+    // for the stand-in's log line before the "window" connects, or a window that connects first is raised
+    // instead of launched (correct for the daemon, but not one launch per request).
+    let launched = || std::fs::read_to_string(format!("{ui}.log")).map_or(0, |s| s.lines().count());
     let cycle = |d: &mut Daemon| {
+        let n = launched();
         d.ok("open_ui", json!({}));
+        let until = Instant::now() + Duration::from_secs(5);
+        while launched() == n && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         window_cycle();
     };
     // The negative control: ui-closed sees a UI that is running (a long-lived stand-in of the same name).

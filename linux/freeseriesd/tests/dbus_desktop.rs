@@ -433,8 +433,10 @@ fn the_menu_answers_what_plasma_asks() {
         { "id": "outputs", "label": "Play on", "items": [item("output:pw:a", Some(true)), item("output:pw:b", Some(false))] },
         item("bypass", Some(true)),
     ]);
+    // The daemon refuses a window's menu (it builds its own, Stage 2); a plain client may still set one.
     window.send(json!({ "id": 1, "cmd": "set_tray_menu", "args": { "items": tree } }));
-    assert!(window.wait(|v| v["id"] == 1, SHORT).get("err").is_none());
+    assert!(window.wait(|v| v["id"] == 1, SHORT).get("err").is_some());
+    ctl("set_tray_menu", json!({ "items": tree })).unwrap();
 
     assert_eq!(
         host.item_props().len(),
