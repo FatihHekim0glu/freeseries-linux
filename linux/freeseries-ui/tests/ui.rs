@@ -279,3 +279,256 @@ fn populated_pages_show_and_answer() {
     u.wait_for("button:Select band 2");
     u.shot("pop-bands");
 }
+
+// ---- the Equalizer page (P1) ----
+
+const GRAPH: &str = "groupbox:Frequency response. Double-click to add a band.";
+
+/// The channel page with `bands` = (kind, fc, gain, q) on "main", flat preamp.
+fn eq_page(name: &str, bands: &[(&str, f64, f64, f64)]) -> Ui {
+    let mut u = Ui::start(name, None);
+    start_audio(&mut u);
+    let mut ch = setting("channels");
+    let preset = json!({"preampDb": 0, "bands": bands.iter().map(|b| json!({"kind": b.0, "fc": b.1, "gainDb": b.2, "q": b.3})).collect::<Vec<_>>()});
+    ch["main"]["preset"] = preset;
+    ch["main"]["presetName"] = json!("Flat");
+    ctl("settings_patch", json!({"patch": {"channels": ch, "bypass": false, "loud": false}}));
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.click("button:has:Everything");
+    u.wait_page("channel");
+    u.wait_for(GRAPH);
+    pause(500);
+    u
+}
+
+fn main_bands() -> Vec<serde_json::Value> {
+    setting("channels")["main"]["preset"]["bands"].as_array().cloned().unwrap_or_default()
+}
+
+/// Window position of a (hz, dB) point of the graph, from the graph's own size (EQ-07).
+fn at(u: &mut Ui, hz: f64, db: f64) -> (f32, f32) {
+    let g = u.get(GRAPH).expect("graph");
+    let (x, y, w, h) = (g["x"].as_f64().unwrap(), g["y"].as_f64().unwrap(), g["w"].as_f64().unwrap(), g["h"].as_f64().unwrap());
+    let px = x + 36.0 + (hz / 20.0).ln() / 1000f64.ln() * (w - 50.0);
+    let py = y + 14.0 + (0.5 - db.clamp(-18.0, 18.0) / 36.0) * (h - 38.0);
+    (px as f32, py as f32)
+}
+
+fn near(a: &serde_json::Value, b: f64, tol: f64) -> bool {
+    a.as_f64().is_some_and(|a| (a - b).abs() <= tol)
+}
+
+const THREE: [(&str, f64, f64, f64); 3] = [("lowShelf", 100.0, 3.0, 0.7), ("peak", 1000.0, -4.0, 1.41), ("peak", 5000.0, 2.0, 2.0)];
+
+#[test]
+fn eq_drag_a_band_moves_frequency_and_gain() {
+    let _g = serial();
+    let mut u = eq_page("eqdrag", &THREE);
+    u.shot("before");
+    let from = at(&mut u, 1000.0, -4.0);
+    let to = at(&mut u, 2000.0, 6.0);
+    u.drag_xy(from, to);
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["fc"].as_f64().is_some_and(|f| (f - 2000.0).abs() < 60.0));
+    let b = main_bands();
+    assert!(near(&b[1]["fc"], 2000.0, 60.0) && near(&b[1]["gainDb"], 6.0, 0.6), "{:?}", b[1]);
+    assert!(near(&b[1]["q"], 1.41, 0.001), "Q is kept by a drag");
+    assert!(near(&b[0]["fc"], 100.0, 0.001), "other bands untouched");
+    u.shot("after");
+}
+
+#[test]
+fn eq_wheel_over_a_handle_changes_q() {
+    let _g = serial();
+    let mut u = eq_page("eqwheel", &THREE);
+    let (x, y) = at(&mut u, 1000.0, -4.0);
+    u.wheel_xy(x, y, 0.0, 20.0);
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["q"].as_f64().is_some_and(|q| q > 1.5));
+    assert!(near(&main_bands()[1]["q"], 1.55, 0.011), "{:?}", main_bands()[1]);
+    u.wheel_xy(x, y, 0.0, -20.0);
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["q"].as_f64().is_some_and(|q| q < 1.5));
+    assert!(near(&main_bands()[1]["q"], 1.41, 0.011));
+}
+
+#[test]
+fn eq_double_click_adds_and_removes_a_band() {
+    let _g = serial();
+    let mut u = eq_page("eqdbl", &THREE);
+    let (x, y) = at(&mut u, 300.0, 8.0);
+    u.dblclick_xy(x, y);
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"].as_array().is_some_and(|a| a.len() == 4));
+    let added = main_bands().into_iter().find(|b| near(&b["fc"], 300.0, 15.0)).expect("new band near 300 Hz");
+    assert!(near(&added["gainDb"], 8.0, 0.6) && near(&added["q"], 1.41, 0.001) && added["kind"] == "peak", "{added}");
+    u.wait_for("button:Remove band 4");
+    u.shot("added");
+    // double-click on a handle removes it
+    let (x, y) = at(&mut u, 1000.0, -4.0);
+    u.dblclick_xy(x, y);
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"].as_array().is_some_and(|a| a.len() == 3));
+    assert!(!main_bands().iter().any(|b| near(&b["fc"], 1000.0, 1.0)), "band at 1 kHz is gone");
+}
+
+#[test]
+fn eq_keyboard_nudges_the_selected_band() {
+    let _g = serial();
+    let mut u = eq_page("eqkeys", &THREE);
+    let (x, y) = at(&mut u, 1000.0, -4.0);
+    u.click_xy(x, y); // select and focus
+    u.key("Up");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["gainDb"].as_f64().is_some_and(|g| g > -4.0));
+    assert!(near(&main_bands()[1]["gainDb"], -3.5, 0.01), "{:?}", main_bands()[1]);
+    u.key("Shift+Down");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["gainDb"].as_f64().is_some_and(|g| g < -5.9));
+    assert!(near(&main_bands()[1]["gainDb"], -6.0, 0.01));
+    u.key("Right");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["fc"].as_f64().is_some_and(|f| f > 1000.0));
+    assert!(near(&main_bands()[1]["fc"], 1020.0, 1.0));
+    u.key("Left");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["fc"].as_f64().is_some_and(|f| f < 1010.0));
+    assert!(near(&main_bands()[1]["fc"], 1000.0, 1.0));
+    u.key("Delete");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"].as_array().is_some_and(|a| a.len() == 2));
+}
+
+#[test]
+fn eq_band_table_takes_typing() {
+    let _g = serial();
+    let mut u = eq_page("eqtable", &THREE);
+    u.wait_for("textinput:Band 2 gain");
+    // type "-3,5" (a decimal comma) into the gain of band 2: applies live as -3.5
+    u.click("textinput:Band 2 gain");
+    u.type_text("-3,5");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["gainDb"].as_f64().is_some_and(|g| (g + 3.5).abs() < 0.01));
+    u.key("Enter");
+    // letters change nothing
+    u.click("textinput:Band 2 frequency");
+    u.key("Ctrl+a");
+    u.type_text("abc");
+    pause(400);
+    assert!(near(&main_bands()[1]["fc"], 1000.0, 0.001), "{:?}", main_bands()[1]);
+    u.key("Ctrl+a");
+    u.type_text("1200");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][1]["fc"].as_f64().is_some_and(|f| (f - 1200.0).abs() < 0.01));
+    // Shift+Up steps the Q cell by 0.1 (Shift x10 of 0.01)
+    u.click("textinput:Band 3 width (Q)");
+    u.key("Shift+Up");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["bands"][2]["q"].as_f64().is_some_and(|q| q > 2.05));
+    assert!(near(&main_bands()[2]["q"], 2.1, 0.011), "{:?}", main_bands()[2]);
+    u.click("textinput:Preamp");
+    u.key("Ctrl+a");
+    u.type_text("-2");
+    wait_setting("channels", 5000, |c| c["main"]["preset"]["preampDb"].as_f64().is_some_and(|p| (p + 2.0).abs() < 0.01));
+    u.shot("typed");
+}
+
+#[test]
+fn eq_bypass_and_loud_reach_the_daemon() {
+    let _g = serial();
+    let mut u = eq_page("eqbypass", &THREE);
+    u.shot("eq-on");
+    u.click("radiobutton:Bypass");
+    wait_setting("bypass", 5000, |v| *v == json!(true));
+    u.shot("bypassed");
+    u.click("radiobutton:EQ on");
+    wait_setting("bypass", 5000, |v| *v == json!(false));
+    u.click("radiobutton:Loud");
+    wait_setting("loud", 5000, |v| *v == json!(true));
+    u.shot("loud");
+    u.click("radiobutton:Headroom");
+    wait_setting("loud", 5000, |v| *v == json!(false));
+    // a change made behind the window's back shows too
+    ctl("settings_patch", json!({"patch": {"bypass": true}}));
+    u.wait("Bypass selected", 5000, |u| u.checked("radiobutton:Bypass"));
+    ctl("settings_patch", json!({"patch": {"bypass": false}}));
+}
+
+/// (CPU clock ticks, context switches) of every thread of a process.
+fn proc_cost(pid: u32) -> (u64, u64) {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let rest = stat.rsplit_once(')').map(|x| x.1.to_string()).unwrap_or_default();
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    let ticks = f.get(11).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + f.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let mut sw = 0;
+    for t in std::fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
+        let s = std::fs::read_to_string(t.path().join("sched")).unwrap_or_default();
+        sw += s.lines().find(|l| l.starts_with("nr_switches")).and_then(|l| l.rsplit(':').next()).and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
+    }
+    (ticks, sw)
+}
+
+fn daemon_pid() -> u32 {
+    let out = std::process::Command::new("pgrep").args(["-u", &std::env::var("UID").unwrap_or_else(|_| "1000".into()), "-x", "freeseriesd"]).output().expect("pgrep");
+    String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.parse().ok()).find(|p| std::fs::read_to_string(format!("/proc/{p}/environ")).is_ok_and(|e| e.contains(&format!("XDG_RUNTIME_DIR={}", std::env::var("XDG_RUNTIME_DIR").unwrap_or_default())))).unwrap_or(0)
+}
+
+/// Prints what the EQ page costs the window and the daemon: silence, a tone, a tone while a band is dragged. Opt-in:
+/// `tools/linux/slint-uitest.sh eq_cost -- --ignored --nocapture`. The numbers go in docs/linux-port-status.md.
+#[test]
+#[ignore = "measures for 30 s: tools/linux/slint-uitest.sh eq_cost -- --ignored --nocapture"]
+fn eq_cost_silence_tone_drag() {
+    let _g = serial();
+    let mut u = eq_page("eqcost", &THREE);
+    let (win, dmn) = (u.pid(), daemon_pid());
+    let secs = 10.0;
+    let hz = 100.0; // CLK_TCK
+    let measure = |label: &str, run: &mut dyn FnMut()| {
+        let (w0, d0, t0) = (proc_cost(win), proc_cost(dmn), std::time::Instant::now());
+        run();
+        let s = t0.elapsed().as_secs_f64();
+        let (w1, d1) = (proc_cost(win), proc_cost(dmn));
+        println!(
+            "COST {label}: window cpu {:.2} %  {:.0} switches/s | daemon cpu {:.2} %  {:.0} switches/s",
+            (w1.0 - w0.0) as f64 / hz / s * 100.0, (w1.1 - w0.1) as f64 / s, (d1.0 - d0.0) as f64 / hz / s * 100.0, (d1.1 - d0.1) as f64 / s
+        );
+    };
+    pause(3000);
+    measure("silence", &mut || pause((secs * 1000.0) as u64));
+    let tone = std::process::Command::new("sh")
+        .args(["-c", "python3 -I -c 'import array,math,sys\nb=array.array(\"f\")\nfor n in range(4800):\n s=0.1*math.sin(math.tau*440*n/48000); b.append(s); b.append(s)\nd=b.tobytes()\nwhile True:\n sys.stdout.buffer.write(d); sys.stdout.buffer.flush()' | pw-cat -p --raw --target freeseries.main --latency 1024 --rate 48000 --channels 2 --format f32 - >/dev/null 2>&1"])
+        .spawn();
+    let mut tone = tone.expect("tone");
+    pause(3000);
+    u.shot("tone");
+    measure("tone", &mut || pause((secs * 1000.0) as u64));
+    let (a, b) = (at(&mut u, 1000.0, -4.0), at(&mut u, 1600.0, 4.0));
+    measure("tone + dragging a band", &mut || {
+        let t = std::time::Instant::now();
+        // a pointer at about 60 moves a second: short drags of 8 px around the band, each one press, move, release
+        let mut i = 0u32;
+        while t.elapsed().as_secs_f64() < secs {
+            let ph = f64::from(i) * 0.15;
+            let p = (a.0 + (ph.sin() * 30.0) as f32, a.1 + (ph.cos() * 20.0) as f32);
+            u.drag_xy(p, (p.0 + 8.0, p.1));
+            pause(10);
+            i += 1;
+        }
+        let _ = b;
+    });
+    u.shot("dragged");
+    let _ = std::process::Command::new("pkill").args(["-P", &tone.id().to_string()]).status();
+    let _ = tone.kill();
+    let _ = tone.wait();
+}
+
+#[test]
+fn eq_analyser_runs_only_while_the_graph_is_shown() {
+    let _g = serial();
+    let mut u = eq_page("eqanalyser", &THREE);
+    let on = || ctl("spectrum", json!({"bands": 96})).is_array();
+    u.wait("the analyser to start with the graph", 5000, |_| on());
+    // leaving the page switches it off (the window unsubscribes; no timer, no polling)
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.wait("the analyser to stop on the Mixer page", 5000, |_| !on());
+    u.click("button:has:Everything");
+    u.wait_page("channel");
+    u.wait("the analyser to come back", 5000, |_| on());
+    // minimised: off as well (the window hears it from the compositor)
+    u.click("button:Minimize");
+    u.wait("the analyser to stop while minimised", 8000, |_| !on());
+    // closing the window leaves nothing running in the daemon
+    u.click("button:Close");
+    assert_eq!(u.wait_exit(5000), Some(0));
+    pause(500);
+    assert!(!on(), "the daemon kept the analyser on after the window closed");
+}

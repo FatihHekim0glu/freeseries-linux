@@ -3,6 +3,7 @@
 // TouchArea whose events Rust turns into band edits (src/pages/eq.rs); the band table is Slint.
 import { Theme, Cap, Hint, FsButton, FsLink, IconButton } from "../theme.slint";
 import { Shell } from "../shell.slint";
+import { PresetsState } from "presets.slint";
 
 export struct BandRow {
     kind: int,        // 0 low shelf, 1 peak, 2 high shelf
@@ -109,6 +110,7 @@ component NumCell inherits Rectangle {
     in property <string> raw;
     in property <bool> sel;
     in property <bool> title-only: false;
+    in property <string> label;
     callback edited(string);
     callback step(int, bool) -> string;
     callback focused();
@@ -130,6 +132,8 @@ component NumCell inherits Rectangle {
         overflow: elide;
     }
     input := TextInput {
+        accessible-role: text-input;
+        accessible-label: root.label;
         x: 8px;
         width: parent.width - 16px;
         height: parent.height;
@@ -168,6 +172,7 @@ component TypeCell inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     callback selected(int);
+    callback focused();
     width: 92px;
     height: 28px;
     border-radius: Theme.r-control;
@@ -197,7 +202,7 @@ component TypeCell inherits Rectangle {
         stroke: Theme.dim;
         stroke-width: 1.4px;
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { pop.show(); } }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.focused(); pop.show(); } }
     pop := PopupWindow {
         x: 0px;
         y: root.height + 4px;
@@ -334,7 +339,7 @@ export component EqPage inherits Rectangle {
                 if EqState.empty: Rectangle {
                     x: graph.width - self.width - 12px;
                     y: 10px;
-                    width: emp.preferred-width + 20px;
+                    width: emp.preferred-width + 20px + 12px + choose.preferred-width;
                     height: 26px;
                     border-radius: Theme.r-control;
                     background: Theme.surface;
@@ -346,8 +351,16 @@ export component EqPage inherits Rectangle {
                         vertical-alignment: center;
                         height: parent.height;
                     }
+                    choose := FsLink {
+                        x: emp.x + emp.preferred-width + 12px;
+                        y: (parent.height - self.height) / 2;
+                        text: "Choose a preset";
+                        clicked => { PresetsState.open-request += 1; }
+                    }
                 }
                 fs := FocusScope {
+                    accessible-role: groupbox;
+                    accessible-label: "Frequency response. Double-click to add a band.";
                     key-pressed(e) => {
                         if (EqState.g-key(e.text == Key.UpArrow ? 1 : e.text == Key.DownArrow ? 2 : e.text == Key.RightArrow ? 3 : e.text == Key.LeftArrow ? 4 : (e.text == Key.Delete || e.text == Key.Backspace) ? 5 : 0, e.modifiers.shift)) {
                             return accept;
@@ -446,7 +459,7 @@ export component EqPage inherits Rectangle {
                                 Rectangle { horizontal-stretch: 1; }
                                 Rectangle {
                                     width: 100px;
-                                    FsButton { x: 5px; y: 3px; text: "Add band"; clicked => { EqState.add-band(); } }
+                                    FsButton { x: 5px; y: 3px; text: "Add band"; enabled: EqState.bands.length < 32; clicked => { EqState.add-band(); } }
                                 }
                                 PreampSlot { Cap { x: 14px; text: "Preamp"; } }
                             }
@@ -461,6 +474,7 @@ export component EqPage inherits Rectangle {
                                         y: 5px;
                                         options: ["Low shelf", "Peak", "High shelf"];
                                         current: b.kind;
+                                        focused => { EqState.pick(i); }
                                         selected(k) => { EqState.set-kind(i, k); }
                                     }
                                 }
@@ -481,6 +495,7 @@ export component EqPage inherits Rectangle {
                                         raw: b.fc-raw;
                                         sel: EqState.selected == i;
                                         focused => { EqState.pick(i); }
+                                        label: "Band " + (i + 1) + " frequency";
                                         edited(t) => { EqState.cell-edited(i, 0, t); }
                                         step(d, s) => { return EqState.cell-step(i, 0, d, s); }
                                     }
@@ -503,6 +518,7 @@ export component EqPage inherits Rectangle {
                                         raw: b.gain-raw;
                                         sel: EqState.selected == i;
                                         focused => { EqState.pick(i); }
+                                        label: "Band " + (i + 1) + " gain";
                                         edited(t) => { EqState.cell-edited(i, 1, t); }
                                         step(d, s) => { return EqState.cell-step(i, 1, d, s); }
                                     }
@@ -514,6 +530,7 @@ export component EqPage inherits Rectangle {
                                         x: 14px;
                                         y: 5px;
                                         width: 92px;
+                                        label: "Preamp";
                                         display: EqState.preamp;
                                         raw: EqState.preamp-raw;
                                         edited(t) => { EqState.preamp-edited(t); }
@@ -535,6 +552,7 @@ export component EqPage inherits Rectangle {
                                         raw: b.q-raw;
                                         sel: EqState.selected == i;
                                         focused => { EqState.pick(i); }
+                                        label: "Band " + (i + 1) + " width (Q)";
                                         edited(t) => { EqState.cell-edited(i, 2, t); }
                                         step(d, s) => { return EqState.cell-step(i, 2, d, s); }
                                     }
