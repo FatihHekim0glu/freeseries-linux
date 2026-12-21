@@ -41,9 +41,9 @@ filters=("$@")
 . ~/.cargo/env
 stage=$(mktemp -d "$TMPDIR/uitest.XXXXXX")   # per run: parallel runs share nothing
 # 1. build: the window and the test binary with the uitest feature (dev profile: fast to build, plenty fast to run)
-out=$(cd "$ui_dir" && CARGO_TARGET_DIR=$UT cargo test --features uitest --test ui --no-run --message-format=json 2>"$stage/build.log") \
+out=$(cd "$ui_dir" && CARGO_TARGET_DIR=$UT cargo test --features uitest --test "${UITEST_TEST:-ui}" --no-run --message-format=json 2>"$stage/build.log") \
   || { tail -30 "$stage/build.log"; exit 1; }
-exe=$(printf '%s\n' "$out" | jq -r 'select(.reason=="compiler-artifact" and .target.name=="ui" and .executable!=null) | .executable' | tail -1)
+exe=$(printf '%s\n' "$out" | jq -r 'select(.reason=="compiler-artifact" and .target.name=="'"${UITEST_TEST:-ui}"'" and .executable!=null) | .executable' | tail -1)
 uibin=$UT/debug/freeseries-ui
 [ -x "$exe" ] && [ -x "$uibin" ] || { echo "no test binary built"; exit 1; }
 # 2. the daemon
