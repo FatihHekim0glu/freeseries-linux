@@ -49,16 +49,17 @@ pub fn handle(call: &Call) -> Handled {
         "begin_comparison" | "preset_compare" => {
             // Run the owner here (the window's A/B button sends `preset_compare`), and record ownership only on success.
             let by_window = crate::ipc::peer(call.client).is_some_and(|(p, _)| p == Peer::Ui);
-            let out = if call.cmd == "preset_compare" { super::ui_presets::handle(call) } else { super::compare::handle(call) };
-            match &out {
-                Handled::Now(Ok(_)) => {
-                    let id = by_window.then(running_identity).flatten();
-                    if id.is_some() {
-                        hook();
-                    }
-                    WINDOW_TEST.with(|w| *w.borrow_mut() = id);
+            let out = if call.cmd == "preset_compare" {
+                super::ui_presets::handle(call)
+            } else {
+                super::compare::handle(call)
+            };
+            if let Handled::Now(Ok(_)) = &out {
+                let id = by_window.then(running_identity).flatten();
+                if id.is_some() {
+                    hook();
                 }
-                _ => {}
+                WINDOW_TEST.with(|w| *w.borrow_mut() = id);
             }
             return out;
         }
@@ -89,7 +90,9 @@ fn compare_state(_: &Call) -> Result<Value, String> {
 }
 
 fn compare_value() -> Value {
-    let Some(c) = plan::comparison() else { return Value::Null };
+    let Some(c) = plan::comparison() else {
+        return Value::Null;
+    };
     let loud = settings::with(|s| s.loud).unwrap_or(false);
     let mut v = serde_json::to_value(&c).unwrap_or(Value::Null);
     v["matchDb"] = plan::match_db(Some(&c), loud).map_or(Value::Null, |m| json!(m));
@@ -98,7 +101,12 @@ fn compare_value() -> Value {
 }
 
 fn running_identity() -> Option<(String, [String; 2])> {
-    plan::comparison().map(|c| (c.channel, [c.presets[0].name.clone(), c.presets[1].name.clone()]))
+    plan::comparison().map(|c| {
+        (
+            c.channel,
+            [c.presets[0].name.clone(), c.presets[1].name.clone()],
+        )
+    })
 }
 
 /// Event `compare` (called by `compare::announce` after every change of the comparison, main loop).
@@ -141,7 +149,9 @@ fn view(s: &EarState) -> Value {
 /// The whole `EarState` (DESIGN 6.5): the staircase `s` (or the running one), and the idle facts about the output.
 fn ear_value(shown: Option<&EarState>) -> Value {
     let run = EAR.with(|e| e.borrow().clone());
-    let st = shown.cloned().or_else(|| run.as_ref().map(|r| r.state.clone()));
+    let st = shown
+        .cloned()
+        .or_else(|| run.as_ref().map(|r| r.state.clone()));
     let mut v = match &st {
         Some(s) => view(s),
         None => json!({ "band": 0, "bands": EAR_BANDS.len(), "finished": false, "points": [] }),
@@ -150,15 +160,27 @@ fn ear_value(shown: Option<&EarState>) -> Value {
     let editing = editing();
     let active = active_id();
     v["outputName"] = json!(editing.as_ref().map(|(_, n)| plan::short_name(n)));
-    v["canRun"] = json!(editing.as_ref().is_some_and(|(id, _)| active.as_deref() == Some(id.as_str())));
-    v["presetName"] = json!(editing.as_ref().map(|(_, n)| format!("Ear test, {}", plan::short_name(n))));
+    v["canRun"] = json!(
+        editing
+            .as_ref()
+            .is_some_and(|(id, _)| active.as_deref() == Some(id.as_str()))
+    );
+    v["presetName"] = json!(
+        editing
+            .as_ref()
+            .map(|(_, n)| format!("Ear test, {}", plan::short_name(n)))
+    );
     let bypass = cx().engine().is_some_and(|e| e.dsp().bypassed());
     let (correction, last) = editing
         .as_ref()
         .and_then(|(id, _)| {
             settings::with(|s| {
                 s.outputs.iter().find(|o| &o.id == id).map(|o| {
-                    let c = if bypass { None } else { o.correction.clone().flatten().map(|c| c.name) };
+                    let c = if bypass {
+                        None
+                    } else {
+                        o.correction.clone().flatten().map(|c| c.name)
+                    };
                     (c, serde_json::to_value(&o.ear_test).unwrap_or(Value::Null))
                 })
             })
@@ -287,7 +309,13 @@ fn ear_begin(_: &Call) -> Result<Value, String> {
     let s = eqmath::start_ear();
     play(&s)?;
     SAVED.with(|f| *f.borrow_mut() = false);
-    EAR.with(|e| *e.borrow_mut() = Some(Run { state: s.clone(), output: id, correction }));
+    EAR.with(|e| {
+        *e.borrow_mut() = Some(Run {
+            state: s.clone(),
+            output: id,
+            correction,
+        })
+    });
     Ok(ear_value(Some(&s)))
 }
 
@@ -302,7 +330,12 @@ fn ear_answer(call: &Call) -> Result<Value, String> {
         EAR.with(|e| *e.borrow_mut() = None);
         store_result(&run.output, &run.correction, &next.points)?;
     } else {
-        EAR.with(|e| *e.borrow_mut() = Some(Run { state: next.clone(), ..run }));
+        EAR.with(|e| {
+            *e.borrow_mut() = Some(Run {
+                state: next.clone(),
+                ..run
+            })
+        });
     }
     Ok(ear_value(Some(&next)))
 }
