@@ -1275,3 +1275,9 @@ Works: headset list/detail, Take over / Give back (asm_status, asm_giveback), de
 Missing: hover/focus/keyboard not exercised (radio arrows may need Tab focus); no real headset so page content unseen; asm_giveback and headset_setting not driven against a real daemon; headset_state/access/features requested twice per connect; Select fixed 150 px; FsSwitch/Select theme still write their own properties; no UI test files.
 Numbers (dist, sandbox, headset page, 10 s idle): RSS 24.3 MB, PSS 18.3 MB, Private_Dirty 9.1 MB, CPU 0.000 %, 0 context switches, startup to first frame 974 ms, binary 15.06 MB, 6 threads.
 Gate note: clippy -D warnings on freeseriesd fails in engine.rs (collapsible_if, lines 481/491), not from S6 code.
+
+### Slint window: S5 (Mic page), 2026-12-21
+
+Works: Mic page with EQ graph (curve from bands without preamp, 12 px handles, selected-band accent, analyser as a separate image layer redrawn only while it has content), band table with number cells (arrow/shift stepping), preamp, voice card, switches with keyboard (Space/Enter), page 1040 px wide, graph frees its images when the page is hidden, wheel only taken over a handle. clippy -D warnings clean on freeseries-ui; 13 tests pass (6 mic tests with `--features shot`); smoke run PASS (window visible, shows state, sole UI, close exits, nothing survives).
+Missing: no interaction test (click, drag, type, scroll could not be injected); remove-band x always visible; handles not focusable (no arrow nudge / Delete); row titles do not forward clicks; tooltips missing; analyser fill flat; NVIDIA Broadcast strength rule still in the window not the daemon; band table without panel surface/separators; mic-on CPU (earlier 5.2 %) not re-measured.
+Numbers (dist, sandbox, mic page, 20 s idle): RSS 22.3 MB, PSS 16.2 MB, Private_Dirty 6.4 MB, CPU 0.000 %, 0 context switches, startup to first frame 401 ms, binary 15.43 MB, 6 threads.
