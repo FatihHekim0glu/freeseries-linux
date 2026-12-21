@@ -6,7 +6,7 @@
 //!
 //! A blind test the window started (`begin_comparison` from the window's connection) ends, with the sound put
 //! back, when the window's connection drops (BL-12): this file is listed before `compare` in `rpc::dispatch` so
-//! it sees who sends `begin_comparison`, and then lets the command through.
+//! it sees who sends `begin_comparison` or `preset_compare` (the preset picker's A/B), and then lets the command through.
 //!
 //! The ear test's staircase is `policy::eqmath::{start_ear, answer, ear_preset}` (the port of eartest.ts);
 //! this file only keeps its state between calls and drives the probe tone, so the tone is always the
@@ -45,8 +45,8 @@ thread_local! {
 
 pub fn handle(call: &Call) -> Handled {
     let r = match call.cmd {
-        "begin_comparison" => {
-            // Not ours: note who starts the test, then let `compare` run it.
+        "begin_comparison" | "preset_compare" => {
+            // Not ours: note who starts the test (the window's A/B button sends `preset_compare`), then let the owner run it.
             let by_window = crate::ipc::peer(call.client).is_some_and(|(p, _)| p == Peer::Ui);
             WINDOW_TEST.with(|w| *w.borrow_mut() = by_window);
             if by_window {
