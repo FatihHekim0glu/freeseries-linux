@@ -42,3 +42,27 @@ only while it is shown, so a hidden page costs nothing.
 * Font: the system's (fontconfig), as in the React UI (it ships no font file); Slint has no tabular-figure switch.
 * `vendor/blocking` is `blocking` 1.7.0 with the 500 ms idle wakeup removed (zbus pulls it in): 0 wakeups when idle instead of 2 per second.
 * Wayland focus on `raise` is best effort: winit 0.30 cannot apply an XDG activation token to a window that exists already.
+
+## Interaction tests (clicks, drags, wheel, typing, keys)
+The headless compositor cannot inject input, so with `--features uitest` (never in the dist build) the window drives itself:
+`src/uitest.rs` listens on the unix socket named by `FREESERIES_UITEST_SOCK` (off when unset) and runs one command per line on the UI
+thread with Slint's own window events and element queries, the path a real pointer or key takes. `tests/common/mod.rs` wraps it
+(`Ui`), `tests/ui.rs` holds the tests, `tools/linux/slint-uitest.sh [filter] [-- --nocapture]` builds and runs them inside the private
+sandbox (compositor, runtime dir, D-Bus, PipeWire, daemon; fails if a `freeseries-ui` is left). Screenshots and logs: `tmp/uitest-last`.
+* Elements are found by accessible label (a `Text` carries its text as its label; widgets in theme.slint set `accessible-label`), with
+  an optional role: `u.click("switch:Start on login")`, `"button:Devices"`, `"text:Add#1"` (`#n` = n-th match), `"has:Band 1 of"`
+  (label contains), `"textinput:"` (a field), `"id:FsText::input"` (element id). Several elements share one label (a Row's text, its
+  switch): use the role. The query skips what a Flickable clips: `u.reveal(sel)` wheels the page until it is there.
+* `Ui::start(name, Some("page"))`, `click`, `drag(sel, dx, dy)`, `wheel(sel, dx, dy)`, `type_text`, `key("Enter" | "Ctrl+a" | "2")`,
+  `get(sel)` -> `{role,label,value,checked,x,y,w,h}`, `list()`, `page()`, `shot(name)`, `wait(..)`/`wait_for`/`wait_page`/`wait_gone`.
+  The window has no timers: tests poll. The daemon side: `ctl(cmd, args)`, `setting(key)`, `wait_setting(key, ms, pred)`
+  (`freeseriesd ctl`, a second client). `start_audio(&mut u)` in tests/ui.rs does the first-run flow through the window.
+* To add a test for a page: add `#[test] fn name() { let _g = serial(); let mut u = Ui::start("name", Some("page")); ... }` to
+  tests/ui.rs. Find labels with `-- --nocapture` and `println!("{:?}", u.labels())`; assert what the user sees (`checked`, `exists`,
+  `page`) AND what the daemon got (`setting`, `ctl_try`). One window at a time (the daemon allows one UI): take `serial()`.
+* By hand: `tools/linux/slint-uitest.sh shell <script>` runs <script> with daemon + compositor up; the commands (`click`, `list`,
+  `get`, `shot`, ... one per line, `ok <json>` / `err <msg>` back) are documented at the top of src/uitest.rs.
+* build.rs compiles a patched copy of ui/ for this feature only: the software-renderer embedding drops all `accessible-*`, and the
+  compiler then requires `accessible-role` to be constant (theme.slint:582 `clickable ? button : none` is not; the dist build never
+  checks). Keep roles constant in new widgets.
+* Known gap found by the first tests: FsSwitch does not react to Space/Enter (the React checkbox does).
