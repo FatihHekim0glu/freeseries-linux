@@ -1,6 +1,7 @@
 //! owned by WP14 (the start-up switch, `launch_hidden_at_start`, by WP26): Starting the UI: `systemd-run --user` as app-dev.freeseries.app@<pid>x<n>.service, the setsid fallback, the activation token. Stage 1 launches it hidden at start-up; Stage 2 never does.
 //!
-//! Plan §11.4. The UI is a separate program, `/usr/bin/freeseries [--page ear|compare] [--minimized]`,
+//! Plan §11.4. The UI is a separate program, `/usr/bin/freeseries [--page ear|compare] [--minimized]` (the native Slint
+//! window, linux/freeseries-ui; the WebKit client is the optional `/usr/bin/freeseries-webkit`),
 //! started on demand: by a tray click, the "Open" entry, the `open_ui` command, an agent tool that needs a
 //! page, and (Stage 1 only) at start-up, hidden, because the policy still lives in it.
 //!
@@ -42,9 +43,23 @@ pub fn launch_hidden_at_start() -> bool {
 /// the UI hidden anyway.
 const VERDICT_PATIENCE: Duration = Duration::from_secs(3);
 
-/// The UI binary: `FREESERIES_UI`, or the installed one.
+/// The UI binary: `FREESERIES_UI`, or the installed one. `/usr/bin/freeseries` is the native Slint window (package
+/// `freeseries-ui`); a machine that has only the optional WebKit client (package `freeseries-ui-webkit`, installed as
+/// `/usr/bin/freeseries-webkit`) gets that one. Both speak the same UI socket protocol.
 pub fn ui_exe() -> String {
-    std::env::var("FREESERIES_UI").unwrap_or_else(|_| "/usr/bin/freeseries".into())
+    std::env::var("FREESERIES_UI").unwrap_or_else(|_| default_ui(Path::new("/usr/bin")))
+}
+
+/// `freeseries` in `dir`, else `freeseries-webkit` there when only that one is installed, else `freeseries`.
+fn default_ui(dir: &Path) -> String {
+    let native = dir.join("freeseries");
+    let webkit = dir.join("freeseries-webkit");
+    let pick = if !native.exists() && webkit.exists() {
+        webkit
+    } else {
+        native
+    };
+    pick.to_string_lossy().into_owned()
 }
 
 /// argv for a page: `freeseries [--page ear|compare] [--minimized]`.
@@ -405,6 +420,31 @@ mod tests {
         with(|s| s.pending_raise = Some((None, Some("ear".into()))));
         launch(Some("compare"), None, false);
         assert!(with(|s| s.pending_raise.is_none()));
+    }
+
+    #[test]
+    fn the_default_window_is_the_native_one_and_webkit_is_the_fallback() {
+        let d = std::env::temp_dir().join(format!("fs-ui-default-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let want = |n: &str| d.join(n).to_string_lossy().into_owned();
+        assert_eq!(
+            default_ui(&d),
+            want("freeseries"),
+            "nothing installed: the native path (the error names it)"
+        );
+        std::fs::write(d.join("freeseries-webkit"), "").unwrap();
+        assert_eq!(
+            default_ui(&d),
+            want("freeseries-webkit"),
+            "only the optional WebKit client installed"
+        );
+        std::fs::write(d.join("freeseries"), "").unwrap();
+        assert_eq!(
+            default_ui(&d),
+            want("freeseries"),
+            "both installed: the native window wins"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

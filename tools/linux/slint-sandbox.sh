@@ -10,6 +10,10 @@
 #   tools/linux/slint-sandbox.sh smoke                       window starts, connects, shows daemon state, closes,
 #                                                            nothing is left (exit 0 = all PASS)
 #   tools/linux/slint-sandbox.sh budget [secs] [page]        RSS/PSS/Private_Dirty/threads/CPU/startup (slint-budget.sh)
+#   tools/linux/slint-sandbox.sh budget-assert [secs] [page]  the same, then FAIL when the open window is over its limits
+#                                                            (RSS_KB, PSS_KB, PD_KB, THREADS, CPU_MILLI [1/1000 %], CSW_PER_S [x100], START_MS)
+#   tools/linux/slint-sandbox.sh launch                      the daemon starts the window (ctl open_ui, as the tray does) from FREESERIES_UI
+#                                                            (default: the dist window), a second open raises it, closing it leaves no UI process
 #   tools/linux/slint-sandbox.sh run <cmd...>                run <cmd> with the daemon + compositor up (env: UI, UI_SHOT)
 #
 # Env: CARGO_TARGET_DIR (default <repo>/linux/freeseries-ui/target-ui), FREESERIESD (daemon binary),
@@ -25,9 +29,10 @@ UI=${FREESERIES_UI_BIN:-$T/dist/freeseries-ui}
 UI_SHOT=${FREESERIES_UI_SHOT_BIN:-${T}-shot/debug/freeseries-ui}
 D=${FREESERIESD:-${T}-d/dist/freeseriesd}
 
-if [ "${1:-}" = build ]; then
+if [ "${1:-}" = build ] || [ "${1:-}" = build-dist ]; then   # build-dist: only the dist window and daemon (smoke, budget-assert), no screenshot rig
   . ~/.cargo/env
   (cd "$ui_dir" && CARGO_TARGET_DIR=$T cargo build --profile dist) || exit 1
+  [ "$1" = build-dist ] || \
   (cd "$ui_dir" && CARGO_TARGET_DIR=${T}-shot cargo build --features shot) || exit 1
   (cd "$repo" && CARGO_TARGET_DIR=${T}-d cargo build --profile dist -p freeseriesd) || exit 1
   exit 0
@@ -123,5 +128,100 @@ budget)
   echo "CPU over ${secs} s idle: $(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%.3f", (b-a)/t/s*100}') %  ($((c1 - c0)) ticks)"
   echo "context switches over ${secs} s idle: $((v1 - v0)) ($(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%.2f", (b-a)/s}')/s)"
   echo "VmRSS after: $(status_kb $ui VmRSS) kB" ;;
+launch)
+  # a daemon that sees the compositor (the tray click runs inside the daemon), restarted with WAYLAND_DISPLAY
+  kill "$dpid" 2>/dev/null; wait "$dpid" 2>/dev/null
+  FREESERIES_UI=$UI "$D" >"$W/daemon.log" 2>&1 & dpid=$!; pids+=("$dpid")
+  for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/freeseries/daemon.sock" ] && break; sleep 0.1; done
+  uis() { pgrep -u "$(id -u)" -x freeseries-ui | while read -r p; do { tr "\0" "\n" <"/proc/$p/environ"; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" && echo "$p"; done | wc -l; }
+  # (the sandbox has no StatusNotifierWatcher, so the daemon opens the window at start, plan 11.3: close that one first)
+  for _ in $(seq 120); do [ "$(uis)" = 1 ] && break; sleep 0.5; done
+  check "no tray host: the daemon opens the window at start" "$(uis)" 1
+  for _ in $(seq 60); do [ "$(vis)" = N1 ] && break; sleep 1; done
+  kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
+  for _ in $(seq 40); do [ "$(uis)" = 0 ] && break; sleep 0.25; done
+  check "closing it leaves no UI process" "$(uis)" 0
+  "$D" ctl open_ui '{}' >"$W/ctl.log" 2>&1
+  for _ in $(seq 120); do [ "$(vis)" = N1 ] && break; sleep 1; done
+  check "ctl open_ui (the tray's Open) starts the window" "$(vis)" N1
+  check "exactly one window process" "$(uis)" 1
+  "$D" ctl open_ui '{"page":"ear"}' >>"$W/ctl.log" 2>&1; sleep 3
+  check "a second open raises the same window, no second process" "$(uis)" 1
+  kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
+  for _ in $(seq 40); do [ "$(uis)" = 0 ] && break; sleep 0.25; done
+  check "closing the window leaves no UI process" "$(uis)" 0
+  check "the daemon is still running with the window closed" "$([ -d /proc/$dpid ] && echo yes || echo no)" yes
+  "$D" ctl open_ui '{}' >>"$W/ctl.log" 2>&1
+  for _ in $(seq 120); do [ "$(uis)" = 1 ] && break; sleep 0.5; done
+  check "it opens again after a close" "$(uis)" 1
+  exit $fail ;;
+selftest)
+  "$UI" --selftest >"$W/st.log" 2>&1; check "--selftest with a daemon exits 0" "$?" 0
+  check "--selftest opens no window" "$(vis)" N0
+  FREESERIES_SOCK=$W/none.sock "$UI" --selftest >"$W/st.log" 2>&1; check "--selftest without a daemon exits 1" "$?" 1
+  env -u XDG_RUNTIME_DIR -u FREESERIES_SOCK FREESERIES_START_CMD=/bin/true "$UI" >"$W/st.log" 2>&1; check "no XDG_RUNTIME_DIR: exit 1" "$?" 1
+  check "... with one clear line" "$(grep -c XDG_RUNTIME_DIR "$W/st.log")" 1
+  "$UI" --bogus >"$W/st.log" 2>&1; check "unknown flag exits 2, no window" "$?" 2
+  exit $fail ;;
+budget-assert)
+  secs=${1:-20}; page=${2:-mixer}; ticks=$(getconf CLK_TCK)
+  # Limits: a little above the measured open window (docs/linux-measurements.md, "Slint window"), dist build.
+  # POPULATE=1 (default, devices installed, output added, engine running): mixer RSS 22.7 MB, 6.8 wakeups/s (500 ms level poll);
+  #   EQ RSS 30.8 MB (RssAnon 4.3 MB with the graph layers), PSS 24.6 MB, Private_Dirty 14.7 MB, 0.30 % CPU, 20 wakeups/s (analyser poll).
+  # POPULATE=0 (first run, no output, engine stopped): RSS 21.5-24.9 MB, 0 wakeups on mixer and settings, EQ no graph and no stream.
+  if [ "${POPULATE:-1}" = 1 ]; then
+    lim_rss=${RSS_KB:-36000}; lim_pss=${PSS_KB:-29000}; lim_pd=${PD_KB:-17500}
+    case $page in
+      eq|mic) lim_cpu=${CPU_MILLI:-600}; lim_csw=${CSW_PER_S_X100:-3000} ;;
+      mixer) lim_cpu=${CPU_MILLI:-100}; lim_csw=${CSW_PER_S_X100:-1200} ;;
+      *) lim_cpu=${CPU_MILLI:-120}; lim_csw=${CSW_PER_S_X100:-2000} ;;
+    esac
+  else
+    lim_rss=${RSS_KB:-28000}; lim_pss=${PSS_KB:-21500}; lim_pd=${PD_KB:-11500}
+    case $page in
+      ear|mic|devices) lim_cpu=${CPU_MILLI:-120}; lim_csw=${CSW_PER_S_X100:-2000} ;;
+      *) lim_cpu=${CPU_MILLI:-30}; lim_csw=${CSW_PER_S_X100:-100} ;;   # mixer, settings, eq (no graph, no stream)
+    esac
+  fi
+  lim_thr=${THREADS:-6}
+  # What a user has most of the time: the FreeSeries devices installed, a real (fake) output chosen, the engine running.
+  # POPULATE=0 measures the empty first-run state instead (no output, engine stopped, EQ shows its empty state).
+  if [ "${POPULATE:-1}" = 1 ]; then
+    "$D" ctl install_device '{}' >"$W/populate.log" 2>&1
+    "$D" ctl output_add '{"id":"pw:test.speakers"}' >>"$W/populate.log" 2>&1
+    "$D" ctl settings_patch '{"patch":{"running":true}}' >>"$W/populate.log" 2>&1
+    for _ in $(seq 50); do "$D" ctl state_get '{}' 2>/dev/null | grep -q '"running": *true' && break; sleep 0.2; done
+    "$D" ctl state_get '{}' 2>/dev/null | grep -q '"running": *true' && echo "populated: devices installed, test.speakers added, engine running" || { echo "FAIL could not populate the sandbox"; cat "$W/populate.log"; fail=1; }
+  fi
+  "$UI" --page "$page" >"$W/ui.log" 2>&1 & ui=$!; pids+=("$ui")
+  # up and settled: the window is mapped and drawn (RSS above 10 MB) and stops growing (a slow machine takes a while)
+  prev=0
+  for _ in $(seq 120); do
+    cur=$(status_kb $ui VmRSS); cur=${cur:-0}
+    [ "$cur" -gt 10000 ] && [ $((cur - prev)) -lt 200 ] && [ $((prev - cur)) -lt 200 ] && break
+    prev=$cur; sleep 1
+  done
+  check "window visible in the compositor" "$(vis)" N1
+  sleep 2
+  # memory: the larger of a reading now and one after the idle window (a host short of memory swaps an idle window out,
+  # which only ever lowers a reading)
+  rss0=$(status_kb $ui VmRSS); pss0=$(smaps $ui Pss); pd0=$(smaps $ui Private_Dirty)
+  c0=$(awk '{print $14+$15}' /proc/$ui/stat); v0=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
+  sleep "$secs"
+  c1=$(awk '{print $14+$15}' /proc/$ui/stat); v1=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
+  rss=$(status_kb $ui VmRSS); pss=$(smaps $ui Pss); pd=$(smaps $ui Private_Dirty); thr=$(ls /proc/$ui/task | wc -l)
+  [ "$rss0" -gt "$rss" ] && rss=$rss0; [ "$pss0" -gt "$pss" ] && pss=$pss0; [ "$pd0" -gt "$pd" ] && pd=$pd0
+  cpu=$(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%d", (b-a)/t/s*100000}')
+  csw=$(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%d", (b-a)/s*100}')
+  tail -5 "$W/ui.log"; echo "open window ($page, ${secs} s idle): VmSwap $(status_kb $ui VmSwap) kB, RssAnon $(status_kb $ui RssAnon) kB, RSS $rss kB, PSS $pss kB, Private_Dirty $pd kB, threads $thr, CPU $cpu/1000 %, context switches $csw/100 per s"
+  # A host short of memory swaps an idle window out: the readings are then too LOW (never too high), so a pass proves nothing.
+  [ "$(status_kb $ui VmSwap)" -gt 0 ] 2>/dev/null && echo "NOTE the window was partly swapped out (VmSwap > 0): memory readings are low, run again on a quiet host"
+  le() { if [ "$2" -le "$3" ]; then echo "PASS $1 $2 <= $3"; else echo "FAIL $1 $2 > $3"; fail=1; fi; }
+  le "RSS kB" "$rss" "$lim_rss"; le "PSS kB" "$pss" "$lim_pss"; le "Private_Dirty kB" "$pd" "$lim_pd"
+  le "threads" "$thr" "$lim_thr"; le "CPU (1/1000 %)" "$cpu" "$lim_cpu"; le "context switches (x100 per s)" "$csw" "$lim_csw"
+  kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
+  for _ in $(seq 30); do [ -d /proc/$ui ] || break; sleep 0.1; done
+  check "closing the window exits the process" "$([ -d /proc/$ui ] && echo alive || echo gone)" gone
+  exit $fail ;;
 *) echo "unknown mode '$mode'" >&2; exit 2 ;;
 esac

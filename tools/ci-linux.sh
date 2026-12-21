@@ -4,7 +4,7 @@
 #   tools/ci-linux.sh              every stage
 #   tools/ci-linux.sh pkg windows  only the named stages, in the order of the list below
 #
-# Stages: lint root daemon clippy sandbox desktop ui client windows winapp pkg
+# Stages: lint root daemon clippy sandbox desktop ui slint client windows winapp pkg
 # Every selected stage runs, whatever an earlier one did; the script prints a summary and exits non-zero when any
 # stage failed.
 # A stage whose inputs do not exist yet (no daemon crate, no sandbox tests, no PKGBUILD) prints
@@ -33,7 +33,7 @@ cd "$root"
 out=${CI_OUT:-$root/target/ci}
 mkdir -p "$out"
 
-all_stages=(lint root daemon clippy sandbox desktop ui client windows winapp pkg)
+all_stages=(lint root daemon clippy sandbox desktop ui slint client windows winapp pkg)
 stages=("$@")
 ((${#stages[@]})) || stages=("${all_stages[@]}")
 
@@ -219,7 +219,24 @@ stage_ui() {
 	(cd app && npm ci --no-audit --no-fund && npm run check:linux && npm run build)
 }
 
-stage_client() { # the Linux thin client compiles (WebKitGTK headers needed)
+stage_slint() { # the native window (the default one): unit tests, build, headless smoke test, open-window budget
+	[ -f linux/freeseries-ui/Cargo.toml ] || { skip slint "linux/freeseries-ui missing"; return 0; }
+	need slint cargo kwin_wayland busctl || return 0
+	local t=${SLINT_TARGET:-$root/target/slint}
+	(cd linux/freeseries-ui && CARGO_TARGET_DIR=$t cargo test --locked)
+	# build = the dist window and the dist daemon (in $t, $t-d)
+	CARGO_TARGET_DIR=$t tools/linux/slint-sandbox.sh build-dist
+	export CARGO_TARGET_DIR=$t
+	tools/linux/slint-sandbox.sh smoke
+	# The budget gate: RSS, PSS, Private_Dirty, threads, idle CPU and wakeups of the OPEN window stay under the limits
+	# of docs/linux-measurements.md ("Slint window"); a regression fails here.
+	tools/linux/slint-sandbox.sh budget-assert 20 mixer
+	tools/linux/slint-sandbox.sh budget-assert 20 eq
+	POPULATE=0 tools/linux/slint-sandbox.sh budget-assert 20 eq   # empty first-run state: no graph, no stream
+	tools/linux/slint-sandbox.sh selftest
+}
+
+stage_client() { # the optional WebKit client compiles (WebKitGTK headers needed)
 	grep -q linux_client app/src-tauri/src/main.rs 2>/dev/null || { skip client "app/src-tauri has no linux_client yet"; return 0; }
 	need client cargo || return 0
 	[ -d app/dist ] || mkdir -p app/dist # tauri::generate_context! wants frontendDist to exist

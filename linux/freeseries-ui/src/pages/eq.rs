@@ -115,6 +115,14 @@ pub fn init(app: &AppWindow, client: &Client) {
             s.spec = [None, None];
         });
         redraw_curve();
+        // The graph came on screen after the stream was stopped for lack of one (no output yet): start it again.
+        let go = ST.with(|s| {
+            let s = s.borrow();
+            s.shown && !s.analysing && s.geo.w >= 8.0
+        });
+        if go && crate::pages::eq::app().is_some_and(|a| a.global::<Shell>().get_page() == "channel" && !a.global::<Shell>().get_comparing()) {
+            start_spectrum();
+        }
     });
     st.on_g_press(|x, y| {
         ST.with(|s| {
@@ -783,10 +791,17 @@ fn tick() {
 fn spectrum_frame(live: bool) {
     let Some(app) = app() else { return };
     let mut retime = None;
+    let mut stop_now = false;
     let img = ST.with(|s| {
         let mut s = s.borrow_mut();
         let s = &mut *s;
-        if !s.shown || !s.analysing || s.geo.w < 8.0 {
+        if !s.shown || !s.analysing {
+            return None;
+        }
+        if s.geo.w < 8.0 {
+            // No graph on screen (the empty state: no output yet): nothing to show, so no stream and no timer;
+            // on_graph_resized starts it again when a graph appears.
+            stop_now = true;
             return None;
         }
         let now = Instant::now();
@@ -833,6 +848,10 @@ fn spectrum_frame(live: bool) {
         }
         Some(layer.image())
     });
+    if stop_now {
+        stop_spectrum();
+        return;
+    }
     if let Some(every) = retime {
         TICK.with(|t| t.start(TimerMode::Repeated, every, tick));
     }

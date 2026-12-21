@@ -239,3 +239,43 @@ fn zz_close_ends_the_process_and_leaves_nothing() {
     let mut u2 = Ui::start("close2", None);
     u2.wait_for("button:Settings");
 }
+
+/// The populated walk: the engine runs on the fake output (first-run flow through the window), then every page is
+/// visited with data in it; the labels the window offers are printed (`-- --nocapture`) and a screenshot of each is kept.
+#[test]
+fn populated_pages_show_and_answer() {
+    let _g = serial();
+    let mut u = Ui::start("populated", None);
+    start_audio(&mut u);
+    for (label, page) in [("Mixer", "mixer"), ("Mic", "mic"), ("Devices", "devices"), ("Settings", "settings"), ("Mixer", "mixer")] {
+        u.click(&format!("button:{label}"));
+        u.wait_page(page);
+        pause(700);
+        let labels = u.labels();
+        println!("PAGE {page}: {}", labels.join(" | "));
+        u.shot(&format!("pop-{page}"));
+    }
+    // Mixer: Mute reaches the daemon and back
+    let before = ctl("state_get", json!({}));
+    u.click("button:Mute Everything");
+    u.wait("the daemon's state to change after Mute", 5000, |_| ctl("state_get", json!({})) != before);
+    u.shot("pop-muted");
+    let muted = ctl("state_get", json!({}));
+    u.click("button:Mute Everything");
+    u.wait("the daemon's state to change again after the second click", 5000, |_| ctl("state_get", json!({})) != muted);
+    u.click("button:has:Everything");
+    u.wait_page("channel");
+    pause(1200);
+    println!("PAGE channel: {}", u.labels().join(" | "));
+    u.shot("pop-channel");
+    // EQ: double-click on the graph adds a band (and the daemon's preset changes), a click selects it, Add band adds one
+    let before = ctl("state_get", json!({}));
+    u.click_xy(600.0, 250.0);
+    u.click_xy(600.0, 250.0);
+    u.wait_for("button:Select band 1");
+    u.wait("the daemon's state to change after adding a band", 5000, |_| ctl("state_get", json!({})) != before);
+    u.shot("pop-band");
+    u.click("button:Add band");
+    u.wait_for("button:Select band 2");
+    u.shot("pop-bands");
+}

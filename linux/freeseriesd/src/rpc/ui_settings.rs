@@ -45,21 +45,28 @@ fn hex(b: &[u8]) -> String {
 
 /// The line that adds the endpoint to Claude Code.
 fn connect_line(url: &str, token: &str) -> String {
-    format!("claude mcp add --transport http freeseries {url} --header \"Authorization: Bearer {token}\"")
+    format!(
+        "claude mcp add --transport http freeseries {url} --header \"Authorization: Bearer {token}\""
+    )
 }
 
 /// `{on, url, token, connect}` as the settings and the endpoint are now.
 fn view() -> Value {
     let (on, token) = settings::with(|s| (s.agent, s.agent_token.clone())).unwrap_or_default();
     let port = cx().instance.agent_port();
-    let url = (on && !token.is_empty() && mcp::is_open_with(port, &token)).then(|| format!("http://127.0.0.1:{port}/mcp"));
+    let url = (on && !token.is_empty() && mcp::is_open_with(port, &token))
+        .then(|| format!("http://127.0.0.1:{port}/mcp"));
     let connect = url.as_deref().map(|u| connect_line(u, &token));
     json!({ "on": on, "url": url, "token": token, "connect": connect })
 }
 
 /// The settings patch for the agent switch: a token is made only when none is stored; a token that cannot be
 /// made is an error (nothing is patched, the switch stays off).
-fn enable_patch(enabled: bool, token_empty: bool, mk_token: impl FnOnce() -> Result<String, String>) -> Result<Value, String> {
+fn enable_patch(
+    enabled: bool,
+    token_empty: bool,
+    mk_token: impl FnOnce() -> Result<String, String>,
+) -> Result<Value, String> {
     let mut patch = json!({ "agent": enabled });
     if enabled && token_empty {
         patch["agentToken"] = json!(mk_token()?);
@@ -90,7 +97,10 @@ mod tests {
         let a = new_token().unwrap();
         let b = new_token().unwrap();
         assert_eq!(a.len(), 32);
-        assert!(a.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+        assert!(
+            a.bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        );
         assert_ne!(a, b);
         assert_eq!(hex(&[0, 15, 255]), "000fff");
     }
@@ -119,6 +129,9 @@ mod tests {
 
     #[test]
     fn enable_patch_fails_without_a_token() {
-        assert_eq!(enable_patch(true, true, || Err("no random".into())), Err("no random".into()));
+        assert_eq!(
+            enable_patch(true, true, || Err("no random".into())),
+            Err("no random".into())
+        );
     }
 }

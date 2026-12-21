@@ -118,3 +118,27 @@ The silent channels cost nothing but the zero test (their chains are skipped aft
 Two further sets of five consecutive windows: before 0.435 0.445 0.455 0.476 0.478 (mean 0.458 under a busy host), after 0.326-0.332 and 0.330-0.412. The gate run of the final tree read 0.476 % (30 s) and 0.552 % (agent on); `sandbox_engine::s1_budget_and_silence_cpu` (silence with an active engine <= 0.5 %, sleeping engine <= 0.1 %) passes.
 
 **The S1 limit stays 0.5 %.** A real reduction was made (mean -18 %, EQ share halved), and at the boost clock S1 is now 0.33-0.34 %, under the plan's 0.5 %. But CPU time is cycles over clock, the sandbox has no real-time scheduling, and the host's governor leaves the core mostly idle between wakeups, so low-clock stretches still read up to 0.60 %. The remaining cost is PipeWire's own per-cycle work in `data-loop.0`. The gate (`budget-assert.sh`, `sandbox_engine::s1_budget_and_silence_cpu`) keeps the plan's 0.5 % as its default, because only the user may loosen it (FIX-LIST section 4, plan item 16); `FS_S1_CPU_MILLI=700` is the per-run opt-in for the powersave laptop (worst measured 0.60 %). A decision to move the default is the user's and is not recorded.
+
+## Slint window: the native default (SW, 2026-12-21)
+
+`tools/linux/slint-sandbox.sh budget-assert 20 <page>` (and `budget 30 <page>`): the dist `freeseries-ui` (fat LTO, opt-level s, 15.8 MB binary) and the dist daemon, a private headless `kwin_wayland --virtual`, the private PipeWire of `tools/pw-sandbox/run.sh`; no output is added, so the engine is stopped and the EQ page shows its empty state. Memory is read once the window is mapped and drawn and RSS stopped growing, and again after the idle window (the larger of the two is judged: a host that is short of memory swaps an idle window out, which only lowers a reading; the tool prints a NOTE when VmSwap is above 0). Measured on a loaded laptop (load average 11 to 30, 24 GB RAM, 8 GB of it swapped).
+
+| Row (open, idle, one process) | Slint window | WebKit client (G3, three processes) | Gate |
+|---|---|---|---|
+| RSS | **21.5 to 25.0 MB** (RssAnon 3.5 MB; the rest is file pages of the 15.8 MB binary and libraries) | 431 MB | 28000 kB |
+| PSS | **15.3 to 20.0 MB** | not logged (USS 195 MB) | 21500 kB |
+| Private_Dirty | **5.7 to 9.2 MB** (relocations of the binary, Slint's data) | | 11500 kB |
+| Threads | 6 (main, `fs-reader`, `async-io`, `blocking-1`, `zbus`, `smithay-clipboard`) | | 6 |
+| CPU over 20 to 30 s idle, mixer, settings, devices | **0.000 %** | | 0.030 % |
+| CPU over 30 s idle, EQ page (empty state) | 0.033 % | | 0.120 % |
+| Wakeups (context switches) per second, mixer and settings | **0** | | 1 |
+| Wakeups per second, EQ page, devices page | 12 (the 4 Hz analyser poll and its replies), 1 (the 3 s default_output poll) | | 20 |
+| Window closed: UI processes left | none (`tools/linux/slint-sandbox.sh launch`, `smoke`) | none within 2 s | none |
+| Startup to the first committed frame | not measured (load average above 10 distorts it; `slint-sandbox.sh budget` prints it) | | |
+
+Notes:
+
+- The first EQ reading was 0.33 % CPU and 74 wakeups a second: with no graph on screen (no output added) the analyser polled at 25 Hz for nothing. Fixed in `pages/eq.rs`: no graph means the slow 4 Hz poll. With a graph and silence the poll is also 4 Hz; only while sound is playing is it 25 Hz, and only while the EQ page is visible.
+- The window is 6 threads: main, `fs-reader` (the daemon socket) and four from winit (zbus's portal settings: `async-io`, `blocking-1`, `zbus::Connection`; the Wayland clipboard: `smithay-clipboard`); `vendor/blocking` removes the 500 ms idle wakeup of zbus's pool thread.
+- The gate is `tools/ci-linux.sh slint` (smoke test, then `budget-assert` on the mixer and EQ pages); the limits are in `tools/linux/slint-sandbox.sh` and can be overridden per run with `RSS_KB`, `PSS_KB`, `PD_KB`, `THREADS`, `CPU_MILLI`, `CSW_PER_S_X100`.
+- Populated sandbox (devices installed, `test.speakers` added, engine running, silence), measured 2026-12-21 after the review: mixer RSS 22.7 MB, PSS 17.2 MB, Private_Dirty 6.4 MB, 0.000 % CPU, 6.8 wakeups/s (500 ms level poll); EQ with the graph RSS 30.8 to 32.1 MB, PSS 24.6 to 27.0 MB, Private_Dirty 14.7 to 15.9 MB, RssAnon 4.3 to 9.0 MB, CPU 0.30 %, 20 to 22 wakeups/s (4 Hz analyser poll in silence). This is over the 30 MB target on the EQ page; the gate (`budget-assert`, default POPULATE=1) uses these numbers plus margin. The idle "about 22 MB and no wakeups" holds for the Mixer or Settings page without a running engine, and for the empty EQ page (25.1 MB, 0 wakeups). The analyser at 25 Hz with real sound was not measured.
