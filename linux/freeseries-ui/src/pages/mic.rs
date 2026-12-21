@@ -154,7 +154,7 @@ fn update(f: impl FnOnce(&mut Mic)) {
 
 fn format_db(db: f64) -> String {
     let r = (db.abs() * 10.0).round() / 10.0;
-    format!("{}{:.1} dB", if db > 0.0 && r > 0.0 { "+" } else if db < 0.0 && r > 0.0 { "\u{2212}" } else { "" }, r)
+    format!("{}{:.1} dB", if db > 0.0 && r > 0.0 { "+" } else if db < 0.0 && r > 0.0 { "-" } else { "" }, r)
 }
 fn format_hz(hz: f64) -> String {
     if hz >= 1000.0 {
@@ -305,7 +305,7 @@ fn render_controls() {
     ms.set_level_frac(if running { (1.0 + db / 60.0).clamp(0.0, 1.0) as f32 } else { 0.0 });
     ms.set_hint(
         if running {
-            "In Discord and your games, pick \u{201c}FreeSeries Mic\u{201d} as the microphone. Never pick \u{201c}FreeSeries Mic Feed\u{201d}."
+            "In Discord and your games, pick \"FreeSeries Mic\" as the microphone. Never pick \"FreeSeries Mic Feed\"."
         } else if m.device.is_some() {
             "Switch the mic on at the top, then pick FreeSeries Mic as the microphone in Discord and your games."
         } else {
@@ -317,6 +317,17 @@ fn render_controls() {
     ms.set_credit("Noise removal is RNNoise by Xiph.Org. The virtual microphone is a PipeWire device.".into());
     ms.set_header_live(live);
     ms.set_header_label(if live { "Live in FreeSeries Mic" } else if m.on && snap.error.is_some() { "Mic failed" } else { "Mic off" }.into());
+}
+
+/// The meter alone: the only thing that changes 20 times a second.
+fn render_level() {
+    let Some(app) = window() else { return };
+    let (on, snap, peak) = (load().on, st(|s| s.snap.clone()), st(|s| s.peak));
+    let running = on && snap.running && snap.error.is_none();
+    let db = FLOOR_DB.max(20.0 * peak.max(1e-6).log10());
+    let ms = app.global::<MicState>();
+    ms.set_level_text(if running { if db <= FLOOR_DB { "Silent".to_string() } else { format!("{} dBFS", db.round()) } } else { "Off".to_string() }.into());
+    ms.set_level_frac(if running { (1.0 + db / 60.0).clamp(0.0, 1.0) as f32 } else { 0.0 });
 }
 
 fn render_eq() {
@@ -422,8 +433,9 @@ fn render_graph(app: &AppWindow, m: &Mic) {
         .collect();
     let zero = gy(0.0);
     for p in pts.windows(2) {
-        for x in sc(p[0].0).floor() as i32..=sc(p[1].0).ceil() as i32 {
-            let t = if p[1].0 > p[0].0 { ((x as f32 / scale - p[0].0) / (p[1].0 - p[0].0)).clamp(0.0, 1.0) } else { 0.0 };
+        let (xa, xb) = (sc(p[0].0).ceil() as i32, sc(p[1].0).ceil() as i32);
+        for x in xa..xb {
+            let t = ((x as f32 / scale - p[0].0) / (p[1].0 - p[0].0).max(1e-6)).clamp(0.0, 1.0);
             let y = p[0].1 + (p[1].1 - p[0].1) * t;
             let (a, b) = if y < zero { (y, zero) } else { (zero, y) };
             for yy in sc(a).round() as i32..sc(b).round() as i32 {
@@ -518,7 +530,7 @@ fn tick() {
                 if let Ok(v) = r {
                     let v = v.as_f64().unwrap_or(0.0);
                     st(|s| s.peak = v.max(s.peak * 0.8));
-                    render_controls();
+                    render_level();
                 }
             });
         }
@@ -626,6 +638,10 @@ pub fn init(app: &AppWindow, client: &Client) {
     });
     let ms = app.global::<MicState>();
     ms.set_bands(ModelRc::from(st(|s| s.bands_model.clone())));
+    // Test rigs: scroll the page (screenshots of the lower part).
+    if let Some(y) = std::env::var("FREESERIES_UI_MIC_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+        ms.set_scroll_y(-y);
+    }
 
     ms.on_pick_device(|i| {
         let mics: Vec<Device> = st(|s| s.mics.iter().filter(|d| !model::is_role(d, &["mic", "micFeed"])).cloned().collect());

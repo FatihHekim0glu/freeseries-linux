@@ -53,6 +53,7 @@ export global MicState {
     in property <length> readout-y;
     in property <string> headroom;
     in property <string> lower-text;
+    in-out property <length> scroll-y;
     // ---- callbacks ----
     callback pick-device(int);
     callback set-strength(float);
@@ -263,7 +264,7 @@ component MicRow inherits Rectangle {
 
 component BandTable inherits Rectangle {
     height: 190px;
-    property <length> col-w: 100px;
+    property <length> col-w: 120px;
     Flickable {
         content-width: tbl.preferred-width;
         content-height: self.height;
@@ -414,6 +415,7 @@ component Graph inherits Rectangle {
 
 export component MicPage inherits Rectangle {
     PageScroll {
+        content-y <=> MicState.scroll-y;
         if !MicState.has-cable: VerticalLayout {
             spacing: Theme.sp-md;
             H2 { text: "Virtual microphone"; }
@@ -435,6 +437,7 @@ export component MicPage inherits Rectangle {
             spacing: Theme.sp-lg;
             Group {
                 horizontal-stretch: 3;
+                preferred-width: 300px;
                 min-width: 0px;
                 VerticalLayout {
                     padding-left: 0px;
@@ -444,6 +447,7 @@ export component MicPage inherits Rectangle {
                         detail: "What FreeSeries listens to";
                         Select {
                             y: (parent.height - self.height) / 2;
+                            width: 200px;
                             options: MicState.devices;
                             current: MicState.device-index;
                             placeholder: "Choose a microphone";
@@ -495,6 +499,7 @@ export component MicPage inherits Rectangle {
             }
             Card {
                 horizontal-stretch: 2;
+                preferred-width: 200px;
                 min-width: 0px;
                 VerticalLayout {
                     padding: 16px;
