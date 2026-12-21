@@ -22,6 +22,8 @@ use eq_math::*;
 
 const MAX_BANDS: usize = 32;
 const FRAME: Duration = Duration::from_millis(40);
+const IDLE_FRAME: Duration = Duration::from_millis(250);
+const QUIET_AFTER: u32 = 10;
 
 #[derive(Default)]
 struct St {
@@ -58,7 +60,11 @@ struct St {
     ticking: bool,
     /// hidden (minimised, or no frame callbacks): the analyser is off and one slow timer watches for the window coming back
     hidden: bool,
+    /// analyser frames pushed since the compositor last asked for a redraw (50 = 2 s without a frame callback: hidden)
     pushed_unseen: u32,
+    /// frames in a row without a sound: poll slowly (4 per second) until one comes back
+    quiet: u32,
+    slow: bool,
     seen_frames: u64,
     poked_at: u64,
     filter_set: bool,
@@ -614,6 +620,8 @@ fn start_spectrum() {
         s.analysing = true;
         s.waiting = false;
         s.ticking = true;
+        s.slow = false;
+        s.quiet = 0;
         first
     });
     if go {
@@ -628,6 +636,8 @@ fn stop_spectrum() {
         let mut s = s.borrow_mut();
         s.ticking = false;
         s.hidden = false;
+        s.slow = false;
+        s.quiet = 0;
         s.pushed_unseen = 0;
         s.waiting = false;
         s.last_frame = None;
@@ -664,6 +674,8 @@ fn tick() {
             ST.with(|s| {
                 let mut s = s.borrow_mut();
                 s.hidden = false;
+                s.slow = false;
+                s.quiet = 0;
                 s.pushed_unseen = 0;
                 s.seen_frames = frames;
             });
@@ -673,7 +685,7 @@ fn tick() {
             app.window().request_redraw();
             return;
         }
-    } else if app.window().is_minimized() || ST.with(|s| s.borrow().pushed_unseen >= 6) {
+    } else if app.window().is_minimized() || ST.with(|s| s.borrow().pushed_unseen >= 50) {
         let was = ST.with(|s| {
             let mut s = s.borrow_mut();
             s.hidden = true;
@@ -727,6 +739,7 @@ fn tick() {
 
 fn spectrum_frame(live: bool) {
     let Some(app) = app() else { return };
+    let mut retime = None;
     let img = ST.with(|s| {
         let mut s = s.borrow_mut();
         let s = &mut *s;
@@ -738,6 +751,11 @@ fn spectrum_frame(live: bool) {
         if live {
             eq_draw::hold(&mut s.held, &s.levels, dt);
         } else if s.held.is_empty() {
+            s.quiet += 1;
+            if s.quiet >= QUIET_AFTER && !s.slow {
+                s.slow = true;
+                retime = Some(IDLE_FRAME);
+            }
             return None;
         } else {
             s.held.clear();
@@ -750,8 +768,14 @@ fn spectrum_frame(live: bool) {
         }
         let n = 1 - s.si;
         let layer = s.spec[n].as_mut().unwrap();
-        eq_draw::draw_spectrum(layer, &mut s.sc, &s.held, pw, ph, k);
+        let silent = eq_draw::draw_spectrum(layer, &mut s.sc, &s.held, pw, ph, k);
         s.si = n;
+        s.quiet = if silent { s.quiet + 1 } else { 0 };
+        let want_slow = s.quiet >= QUIET_AFTER;
+        if want_slow != s.slow {
+            s.slow = want_slow;
+            retime = Some(if want_slow { IDLE_FRAME } else { FRAME });
+        }
         let frames = FRAMES.with(|f| f.get());
         if frames != s.seen_frames {
             s.seen_frames = frames;
@@ -761,6 +785,9 @@ fn spectrum_frame(live: bool) {
         }
         Some(layer.image())
     });
+    if let Some(every) = retime {
+        TICK.with(|t| t.start(TimerMode::Repeated, every, tick));
+    }
     if let Some(img) = img {
         app.global::<EqState>().set_spectrum(img);
     }

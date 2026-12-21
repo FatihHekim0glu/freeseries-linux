@@ -298,14 +298,15 @@ pub fn hold(held: &mut Vec<f32>, levels: &[f32], dt: f64) {
     }
 }
 
-/// Draws the analyser into `layer`, which covers the plot area exactly (`pw` x `ph` logical px). Silence draws nothing.
-pub fn draw_spectrum(layer: &mut Layer, sc: &mut Scratch, held: &[f32], pw: f64, ph: f64, scale: f32) {
+/// Draws the analyser into `layer`, which covers the plot area exactly (`pw` x `ph` logical px). Silence draws nothing
+/// and returns true.
+pub fn draw_spectrum(layer: &mut Layer, sc: &mut Scratch, held: &[f32], pw: f64, ph: f64, scale: f32) -> bool {
     let (w, h) = (layer.w as i32, layer.h as i32);
     let px = layer.buf.make_mut_slice();
     px.fill(Rgba8Pixel { r: 0, g: 0, b: 0, a: 0 });
     let n = held.len();
     if n < 2 {
-        return;
+        return true;
     }
     let k = scale as f64;
     sc.pts.clear();
@@ -335,7 +336,7 @@ pub fn draw_spectrum(layer: &mut Layer, sc: &mut Scratch, held: &[f32], pw: f64,
     let (_, ly, _) = point(n - 1);
     sc.pts.push(((pw * k) as f32, ly));
     if silent {
-        return;
+        return true;
     }
     let mut s = Surf { px: layer.buf.make_mut_slice(), w, h };
     let ncols = w as usize + 1;
@@ -359,6 +360,7 @@ pub fn draw_spectrum(layer: &mut Layer, sc: &mut Scratch, held: &[f32], pw: f64,
         }
     }
     stroke(&mut s, &sc.cols, 0, k as f32, None, INK, 0.35);
+    false
 }
 
 #[cfg(test)]
