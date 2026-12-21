@@ -1124,6 +1124,7 @@ name = "freeseries-ui"
 version = "0.3.0"
 dependencies = [
  "dbus",
+ "i-slint-backend-testing",
  "libc",
  "png",
  "serde_json",

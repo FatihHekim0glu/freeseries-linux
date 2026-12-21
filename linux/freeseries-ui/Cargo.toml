@@ -23,6 +23,8 @@ dbus = { version = "=0.9.12", default-features = false }
 libc = "0.2"
 # Already in the closure (winit): decodes the PNG app icons.
 png = "0.18"
+# Test rigs only (feature uitest): element queries (accessible label / id) of the window, used by src/uitest.rs.
+i-slint-backend-testing = { version = "=1.19.1", optional = true }
 
 [build-dependencies]
 slint-build = "=1.19.1"
@@ -46,6 +48,15 @@ debug = false
 [features]
 # Test rigs only: FREESERIES_UI_SHOT=<png> writes a screenshot of the window and quits (tools/linux/slint-sandbox.sh).
 shot = []
+# Test rigs only, NOT in the dist build: the window listens on the unix socket named by FREESERIES_UITEST_SOCK and
+# executes click/drag/wheel/type/key/get/shot commands (src/uitest.rs, tests/common, tools/linux/slint-uitest.sh).
+# Also compiles the .slint with debug info so elements can be found by id ("Comp::name") as well as by label.
+uitest = ["dep:i-slint-backend-testing"]
+
+[[test]]
+name = "ui"
+path = "tests/ui.rs"
+required-features = ["uitest"]
 
 [profile.dev]
 opt-level = 1

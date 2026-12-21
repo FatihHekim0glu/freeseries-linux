@@ -13,6 +13,8 @@ mod model;
 mod pages;
 mod portal;
 mod shell;
+#[cfg(feature = "uitest")]
+mod uitest;
 
 slint::include_modules!();
 
@@ -42,6 +44,8 @@ fn main() {
     shell::announce();
     #[cfg(feature = "shot")]
     shot::arm(&app, &c);
+    #[cfg(feature = "uitest")]
+    uitest::start(&app);
     client::start(first, launch.page.clone());
     if !launch.minimized {
         app.show().expect("show");
