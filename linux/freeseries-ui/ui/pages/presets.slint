@@ -1,15 +1,308 @@
-// Package page "presets": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/presets.rs fills in (app.global::<PresetsState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Package page "presets": the "Presets" popover of a channel page (App.tsx PresetPicker, views.tsx PresetPicker).
+// State and callbacks live in the global below, which src/pages/presets.rs fills in (app.global::<PresetsState>()).
+// Other pages open the popover with `PresetsState.open-request += 1` (the EQ page's "Choose a preset" link, the
+// mixer's preset button after it navigates to the channel).
+import { Theme, Cap, Hint, FsButton, FsLink, FsText, FsSwitch, IconButton, ListRow, Select, Notice } from "../theme.slint";
+import { Shell } from "../shell.slint";
 
 export global PresetsState {
-    // in property <...> and callback ... for this page
+    in property <string> current-name;            // the channel's presetName, "(edited)" included
+    // Rows as parallel lists (a struct would have to be exported by app.slint): name, detail ("N bands", "edited",
+    // "no change") and the index of the current row (-1: none). Built in = Flat first, then the built-ins.
+    in property <[string]> builtin-names;
+    in property <[string]> builtin-details;
+    in property <int> builtin-current: -1;
+    in property <[string]> yours-names;
+    in property <[string]> yours-details;
+    in property <int> yours-current: -1;
+    in property <[string]> all-names;             // Flat, built-ins, library: the two compare selects
+    in-out property <int> pair-a: 0;
+    in-out property <int> pair-b: 1;
+    in-out property <string> clip-text;               // the channel's curve as Equalizer APO text (for "Copy as text")
+    // "On this device"
+    in property <bool> has-device: false;
+    in property <string> rule-label;
+    in property <string> rule-hint;
+    in-out property <bool> rule-on: false;
+    in property <bool> rule-enabled: false;
+    in-out property <string> error;               // the amber notice inside the popover
+    in-out property <bool> copied: false;
+    in-out property <int> open-request: 0;        // +1 opens the popover (when the picker is shown already)
+    in-out property <bool> open-pending: false;   // open as soon as the picker exists (after a navigation)
+    in property <length> max-h: 600px;            // window height - 80 (PK-02)
+    in-out property <int> close-request: 0;       // +1 closes it (Rust: after an import or a compare start)
+
+    callback opened();                            // the popover was opened: refresh the device rule and the text
+    callback load(string, bool /* a "Yours" row */);
+    callback save(string);
+    callback remove(string);
+    callback import-file();
+    callback export-file();
+    callback start-compare();
+    callback set-rule(bool);
+    callback open-devices();
+    pure callback has-text(string) -> bool;      // not blank once trimmed
 }
 
-export component PresetsPage inherits Rectangle {
-    PageStub { title: "Presets"; }
+export component PresetsPage inherits Rectangle { }
+
+component Chevron inherits Path {
+    width: 12px;
+    height: 12px;
+    viewbox-width: 12;
+    viewbox-height: 12;
+    commands: "M2.5 4.5 L6 8 L9.5 4.5";
+    stroke: Theme.dim;
+    stroke-width: 1.4px;
+    stroke-line-cap: round;
 }
-// PresetPicker: the "Presets" popover trigger in the header of a channel page (App.tsx PresetPicker).
+
+// A heading (.popover h3): the Cap, 10 px in
+component Head inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 10px;
+    Cap { text: root.text; }
+}
+
+// One list of presets (.preset-list)
+component PresetList inherits VerticalLayout {
+    in property <[string]> names;
+    in property <[string]> details;
+    in property <int> current: -1;
+    in property <bool> removable: false;
+    callback pick(string);
+    callback remove(string);
+    spacing: 1px;
+    for n[i] in root.names: HorizontalLayout {
+        spacing: 2px;
+        ListRow {
+            horizontal-stretch: 1;
+            text: n;
+            detail: root.details[i];
+            current: i == root.current;
+            clicked => { root.pick(n); }
+        }
+        if root.removable: IconButton {
+            y: 3px;
+            glyph: "M3 3 L9 9 M9 3 L3 9";
+            label: "Delete " + n;
+            danger: true;
+            clicked => { root.remove(n); }
+        }
+    }
+}
+
+// PresetPicker: the "Presets" popover trigger in the header of a channel page.
 export component PresetPicker inherits Rectangle {
-    width: 0px;
+    property <int> req: PresetsState.open-request;
+    property <int> creq: PresetsState.close-request;
+    width: Shell.comparing ? 0px : Math.min(340px, lay.preferred-width);
+    visible: !Shell.comparing;
+    init => { if (PresetsState.open-pending) { PresetsState.open-pending = false; root.open(); } }
+    changed req => { PresetsState.open-pending = false; if (!Shell.comparing) { root.open(); } }
+    changed creq => { pop.close(); }
+    function open() {
+        PresetsState.error = "";
+        PresetsState.opened();
+        pop.show();
+    }
+
+    trigger := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: Theme.control-h;
+        border-radius: Theme.r-control;
+        border-width: 1px;
+        border-color: ta.has-hover ? Theme.line-3 : Theme.line-2;
+        background: ta.has-hover ? Theme.raise-hover : Theme.raise;
+        accessible-role: button;
+        accessible-label: "Preset " + PresetsState.current-name;
+        lay := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 8px;
+            Text { text: "Preset"; font-size: Theme.fs-label; color: Theme.faint; vertical-alignment: center; }
+            Text {
+                text: PresetsState.current-name;
+                font-size: Theme.fs-body;
+                font-weight: 500;
+                color: Theme.ink;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Chevron { y: (parent.height - self.height) / 2; }
+        }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+    }
+
+    pop := PopupWindow {
+        x: 0px;
+        y: root.height / 2 + Theme.control-h / 2 + 6px;
+        width: 380px;
+        height: Math.min(inner.preferred-height + 28px, PresetsState.max-h);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.popover;
+            border-radius: Theme.r-panel;
+            border-width: 1px;
+            border-color: Theme.line-2;
+            fl := Flickable {
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                content-height: inner.preferred-height + 28px;
+                inner := VerticalLayout {
+                    x: 14px;
+                    y: 14px;
+                    width: parent.width - 28px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Head { text: "Built in"; }
+                    PresetList {
+                        names: PresetsState.builtin-names; details: PresetsState.builtin-details; current: PresetsState.builtin-current;
+                        pick(n) => { PresetsState.load(n, false); pop.close(); }
+                    }
+                    Head { text: "Yours"; }
+                    if PresetsState.yours-names.length == 0: Text {
+                        text: "Nothing saved yet. Tune a curve, then name it below.";
+                        font-size: Theme.fs-label;
+                        color: Theme.dim;
+                        wrap: word-wrap;
+                    }
+                    if PresetsState.yours-names.length > 0: PresetList {
+                        names: PresetsState.yours-names; details: PresetsState.yours-details; current: PresetsState.yours-current;
+                        removable: true;
+                        pick(n) => { PresetsState.load(n, true); pop.close(); }
+                        remove(n) => { PresetsState.remove(n); }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        name := FsText {
+                            horizontal-stretch: 1;
+                            placeholder: "Name the current sound";
+                            accepted(t) => { save.clicked(); }
+                        }
+                        save := FsButton {
+                            text: "Save";
+                            enabled: name.text.is-empty ? false : PresetsState.has-text(name.text);
+                            clicked => {
+                                if (PresetsState.has-text(name.text)) { PresetsState.save(name.text); }
+                                name.text = "";
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        FsButton { text: "Import file"; clicked => { PresetsState.import-file(); } }
+                        FsButton {
+                            text: PresetsState.copied ? "Copied" : "Copy as text";
+                            enabled: PresetsState.clip-text != "";
+                            clicked => {
+                                clip.select-all();
+                                clip.copy();
+                                PresetsState.copied = true;
+                            }
+                        }
+                        FsButton { text: "Export file"; clicked => { PresetsState.export-file(); } }
+                    }
+                    if PresetsState.error != "": Notice { text: PresetsState.error; }
+
+                    Head { text: "Compare blind"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Select {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            options: PresetsState.all-names;
+                            current <=> PresetsState.pair-a;
+                        }
+                        Select {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            options: PresetsState.all-names;
+                            current <=> PresetsState.pair-b;
+                        }
+                        FsButton {
+                            text: "Start";
+                            enabled: PresetsState.pair-a != PresetsState.pair-b;
+                            clicked => { PresetsState.start-compare(); }
+                        }
+                    }
+                    Text {
+                        text: "Plays the two as 1 and 2 in a random order, at the same loudness, so the louder one can't win by being louder.";
+                        font-size: Theme.fs-label;
+                        color: Theme.dim;
+                        wrap: word-wrap;
+                    }
+                    Head { text: "On this device"; }
+                    if !PresetsState.has-device: Text {
+                        text: "Start audio to give the device it plays on a preset of its own.";
+                        font-size: Theme.fs-label;
+                        color: Theme.dim;
+                        wrap: word-wrap;
+                    }
+                    if PresetsState.has-device: HorizontalLayout {
+                        spacing: 12px;
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: PresetsState.rule-label;
+                            font-size: Theme.fs-body;
+                            color: PresetsState.rule-enabled ? Theme.ink : Theme.faint;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        FsSwitch {
+                            y: (parent.height - self.height) / 2;
+                            label: PresetsState.rule-label;
+                            checked <=> PresetsState.rule-on;
+                            enabled: PresetsState.rule-enabled;
+                            toggled(on) => { PresetsState.set-rule(on); }
+                        }
+                    }
+                    if PresetsState.has-device: Text {
+                        text: PresetsState.rule-hint;
+                        font-size: Theme.fs-label;
+                        color: Theme.dim;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Files and text in Equalizer APO format, the one Peace and AutoEq use. Your headphones' own correction lives in Devices.";
+                        font-size: Theme.fs-label;
+                        color: Theme.dim;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        FsLink { text: "Open Devices"; clicked => { pop.close(); PresetsState.open-devices(); } }
+                    }
+                }
+            }
+            // Scroll thumb (the popover is taller than the window on small windows)
+            if inner.preferred-height + 28px > fl.height: Rectangle {
+                x: parent.width - 6px;
+                width: 3px;
+                border-radius: 1.5px;
+                background: Theme.line-3;
+                height: Math.max(24px, fl.height * fl.height / (inner.preferred-height + 28px));
+                y: -fl.content-y / (inner.preferred-height + 28px) * fl.height;
+            }
+            // "Copy as text": a clipboard is only reachable through a TextInput's copy(); this one is never seen.
+            clip := TextInput {
+                x: -100px; y: 0px; width: 1px; height: 1px;
+                text: PresetsState.clip-text;
+                read-only: true;
+                opacity: 0;
+            }
+        }
+    }
+
+    // "Copied" goes back after 2 s; the timer only runs while it shows.
+    Timer {
+        running: PresetsState.copied;
+        interval: 2s;
+        triggered => { PresetsState.copied = false; }
+    }
 }
