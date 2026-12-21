@@ -21,6 +21,8 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 # libdbus for the xdg-desktop-portal FileChooser, as in the daemon (no zbus of our own, no GTK).
 dbus = { version = "=0.9.12", default-features = false }
 libc = "0.2"
+# Already in the closure (winit): decodes the PNG app icons.
+png = "0.18"
 
 [build-dependencies]
 slint-build = "=1.19.1"
