@@ -1125,6 +1125,7 @@ version = "0.3.0"
 dependencies = [
  "dbus",
  "libc",
+ "png",
  "serde_json",
  "slint",
  "slint-build",

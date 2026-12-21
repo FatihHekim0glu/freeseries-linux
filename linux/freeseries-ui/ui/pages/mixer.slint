@@ -1,12 +1,592 @@
-// Package page "mixer": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/mixer.rs fills in (app.global::<MixerState>()).
-import { Theme, PageStub } from "../theme.slint";
+// Mixer page (app/src/views.tsx Mixer): a strip per channel (plate, EQ thumbnail, preset button, apps, meter + fader,
+// value + Mute), an optional "add a channel" placeholder, the output strip and the Game/other balance.
+// src/pages/mixer.rs fills MixerState from the daemon and sends the user's intents back; nothing here polls or animates
+// while idle. Apps are moved by dragging a row onto another strip (a TouchArea state machine below) or with the
+// Left/Right arrow keys on a focused row.
+import { Theme, Swatch, Hint, Cap } from "../theme.slint";
+
+export struct MixApp { name: string, letter: string, icon: image, has-icon: bool }
+export struct MixStrip {
+    key: string,
+    label: string,
+    device: string,
+    color: color,
+    preset: string,
+    volume: float,
+    muted: bool,
+    db: string,
+    thumb: image,
+    apps: [MixApp],
+}
 
 export global MixerState {
-    // in property <...> and callback ... for this page
+    in property <[MixStrip]> strips;
+    in property <[float]> levels;         // 0..1 along the meter scale, one per strip
+    in property <float> out-level;
+    in property <bool> out-shown;
+    in property <string> out-title: "Output";
+    in property <string> out-name;
+    in property <string> out-extra;
+    in property <string> out-correction;
+    in property <image> out-thumb;
+    in property <float> balance;
+    in property <string> second-label;
+    in property <color> second-color: Theme.media;
+    in property <bool> has-second;
+    in property <string> next-key;        // "" | media | chat: the missing channel the placeholder offers
+    in property <bool> adding;
+    in property <string> error;
+    // Drag of an app between strips (positions are window coordinates)
+    in-out property <string> drag-name;
+    in-out property <string> drag-from;
+    in-out property <string> drag-over;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+
+    callback set-volume(string, float);
+    callback set-muted(string, bool);
+    callback set-balance(float);
+    callback edit(string);
+    callback pick(string);
+    callback open-output();
+    callback move-app(string /* app */, string /* to strip key */);
+    callback step-app(string /* app */, string /* from strip key */, int /* -1 | +1 */);
+    callback add-channel();
+    callback drag-ended();
+}
+
+// The meter scale (0 .. -48 dB labels) and the 4 px bar whose colours stay fixed to the scale: the bar is revealed
+// from the bottom, so red only shows when the level is really up there.
+component MeterScale inherits Rectangle {
+    in property <float> level;
+    in property <color> channel;
+    width: 36px;
+    for t[i] in ["0", "−12", "−24", "−36", "−48"]: Text {
+        x: 0px;
+        width: 26px;
+        y: i == 0 ? 0px : parent.height * (i * 12 / 60) - self.height / 2;
+        text: t;
+        font-size: Theme.fs-note;
+        color: Theme.faint;
+        horizontal-alignment: right;
+    }
+    Rectangle {
+        x: 32px;
+        width: 4px;
+        border-radius: 2px;
+        background: Theme.well;
+        clip: true;
+        Rectangle {
+            y: parent.height * (1 - Math.clamp(root.level, 0, 1));
+            height: parent.height * Math.clamp(root.level, 0, 1);
+            clip: true;
+            Rectangle {
+                y: -parent.y;
+                width: parent.width;
+                height: root.height;
+                background: @linear-gradient(0deg, root.channel 72%, Theme.amber 88%, Theme.red 100%);
+            }
+        }
+    }
+}
+
+// Vertical fader: 30 px wide, 4 px well, 24x12 ink cap. Up is louder. Arrows 0.01, PageUp/PageDown 0.1, Home/End.
+component Fader inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    callback edited(float);
+    width: 30px;
+    accessible-role: slider;
+    accessible-label: root.label + " volume";
+    accessible-value: root.value;
+    function set(y: length) {
+        let v = Math.clamp(1 - (y - 6px) / Math.max(1px, root.height - 12px), 0, 1);
+        root.edited(Math.round(v * 100) / 100);
+    }
+    Rectangle {
+        x: (parent.width - 4px) / 2;
+        width: 4px;
+        border-radius: 2px;
+        background: Theme.well;
+    }
+    Rectangle {
+        x: (parent.width - 24px) / 2;
+        y: (1 - root.value) * (parent.height - 12px);
+        width: 24px;
+        height: 12px;
+        border-radius: Theme.r-mark;
+        background: Theme.ink;
+        border-width: 1px;
+        border-color: #00000080;
+    }
+    if fs.has-focus: Rectangle {
+        x: (parent.width - 28px) / 2;
+        y: (1 - root.value) * (parent.height - 12px) - 2px;
+        width: 28px;
+        height: 16px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.focus-ring;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow || e.text == Key.RightArrow) { root.edited(Math.min(1, root.value + 0.01)); return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.LeftArrow) { root.edited(Math.max(0, root.value - 0.01)); return accept; }
+            if (e.text == Key.PageUp) { root.edited(Math.min(1, root.value + 0.1)); return accept; }
+            if (e.text == Key.PageDown) { root.edited(Math.max(0, root.value - 0.1)); return accept; }
+            if (e.text == Key.Home) { root.edited(0); return accept; }
+            if (e.text == Key.End) { root.edited(1); return accept; }
+            reject
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { fs.focus(); root.set(self.mouse-y); }
+            }
+            moved => { if (self.pressed) { root.set(self.mouse-y); } }
+            double-clicked => { root.edited(1); }
+        }
+    }
+}
+
+// Horizontal balance slider (-1 .. 1): 4 px track, round ink knob like FsSlider. Snaps to 0 near the middle.
+component Balance inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    callback edited(float);
+    height: 24px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    property <float> frac: (root.value + 1) / 2;
+    function set(x: length) {
+        let f = Math.clamp((x - 8px) / Math.max(1px, root.width - 16px), 0, 1);
+        let v = Math.round((f * 2 - 1) * 50) / 50;
+        root.edited(Math.abs(v) < 0.06 ? 0 : v);
+    }
+    Rectangle { y: (parent.height - 4px) / 2; height: 4px; border-radius: 2px; background: Theme.line-2; }
+    Rectangle {
+        x: (parent.width - 16px) * root.frac;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.ink;
+        border-width: 1px;
+        border-color: #00000080;
+    }
+    if fs.has-focus: Rectangle {
+        x: (parent.width - 16px) * root.frac - 2px;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.focus-ring;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.edited(Math.min(1, root.value + 0.02)); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.edited(Math.max(-1, root.value - 0.02)); return accept; }
+            if (e.text == Key.Home) { root.edited(-1); return accept; }
+            if (e.text == Key.End) { root.edited(1); return accept; }
+            reject
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { fs.focus(); root.set(self.mouse-x); }
+            }
+            moved => { if (self.pressed) { root.set(self.mouse-x); } }
+            double-clicked => { root.edited(0); }
+        }
+    }
+}
+
+// The 44 px EQ well: an image drawn by Rust (curve, zero line, fill); the border takes the channel colour on hover.
+component EqThumb inherits Rectangle {
+    in property <image> source;
+    in property <color> channel;
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> clickable: true;
+    callback clicked();
+    height: 44px;
+    border-radius: Theme.r-control;
+    border-width: 1px;
+    border-color: ta.has-hover && root.clickable ? root.channel : Theme.line;
+    background: Theme.well;
+    accessible-role: button;
+    accessible-label: root.label;
+    Image { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; source: root.source; image-fit: fill; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component AppRowItem inherits Rectangle {
+    in property <MixApp> app;
+    in property <string> strip-key;
+    in property <string> strip-label;
+    property <bool> mine: MixerState.drag-name == root.app.name;
+    property <bool> armed;
+    property <bool> cancelled;
+    property <length> down-x;
+    property <length> down-y;
+    height: 32px;
+    border-radius: Theme.r-control;
+    background: ta.has-hover || fs.has-focus ? Theme.raise-hover : Theme.raise;
+    border-width: fs.has-focus ? 1px : 0px;
+    border-color: Theme.focus-ring;
+    opacity: root.mine ? 0.35 : 1;
+    accessible-role: list-item;
+    accessible-label: root.app.name + ", in " + root.strip-label + ". Arrow keys move it to another channel.";
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { MixerState.step-app(root.app.name, root.strip-key, 1); return accept; }
+            if (e.text == Key.LeftArrow) { MixerState.step-app(root.app.name, root.strip-key, -1); return accept; }
+            if (e.text == Key.Escape && MixerState.drag-name != "") { root.cancelled = true; MixerState.drag-name = ""; MixerState.drag-over = ""; return accept; }
+            reject
+        }
+        ta := TouchArea {
+            mouse-cursor: MixerState.drag-name == root.app.name ? MouseCursor.grabbing : MouseCursor.grab;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left) {
+                    if (e.kind == PointerEventKind.down) {
+                        fs.focus();
+                        root.armed = true;
+                        root.cancelled = false;
+                        root.down-x = self.mouse-x;
+                        root.down-y = self.mouse-y;
+                    } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                        root.armed = false;
+                        if (MixerState.drag-name == root.app.name) {
+                            let over = MixerState.drag-over;
+                            let name = root.app.name;
+                            MixerState.drag-name = "";
+                            MixerState.drag-over = "";
+                            if (e.kind == PointerEventKind.up && over != "" && over != root.strip-key) { MixerState.move-app(name, over); }
+                        }
+                    }
+                }
+            }
+            moved => {
+                if (self.pressed && root.armed && !root.cancelled) {
+                    if (MixerState.drag-name == "") {
+                        let dx = self.mouse-x - root.down-x;
+                        let dy = self.mouse-y - root.down-y;
+                        if ((dx / 1px) * (dx / 1px) + (dy / 1px) * (dy / 1px) > 25) {
+                            MixerState.drag-name = root.app.name;
+                            MixerState.drag-from = root.strip-key;
+                        }
+                    }
+                    MixerState.drag-x = self.absolute-position.x + self.mouse-x;
+                    MixerState.drag-y = self.absolute-position.y + self.mouse-y;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        if root.app.has-icon: Image {
+            source: root.app.icon;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+        }
+        if !root.app.has-icon: Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: Theme.line-2;
+            Text { text: root.app.letter; font-size: Theme.fs-note; font-weight: 600; color: Theme.ink; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Text { text: root.app.name; font-size: Theme.fs-body; color: Theme.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    }
+    // Pointer events go to the TouchArea inside the FocusScope, which sits first; the row content is only drawn.
+}
+
+component StripPlate inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    in property <string> sub2;
+    in property <color> swatch: transparent;
+    in property <bool> empty-swatch: false;
+    spacing: 2px;
+    HorizontalLayout {
+        spacing: 10px;
+        if root.swatch != transparent: Swatch { channel: root.swatch; empty: root.empty-swatch; y: (parent.height - self.height) / 2; }
+        Text { text: root.title; font-size: Theme.fs-title; font-weight: 600; color: Theme.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    }
+    Text { text: root.sub; font-size: Theme.fs-label; color: Theme.dim; overflow: elide; }
+    if root.sub2 != "": Text { text: root.sub2; font-size: Theme.fs-label; color: Theme.dim; overflow: elide; }
+}
+
+component StripPanel inherits Rectangle {
+    in property <color> hue: Theme.ink;
+    in property <bool> over: false;
+    in property <bool> dashed: false;
+    border-radius: Theme.r-panel;
+    border-width: 1px;
+    border-color: root.over ? root.hue : root.dashed ? Theme.line-2 : Theme.line;
+    background: root.dashed ? transparent : Theme.surface;
+    animate border-color { duration: Theme.t-fast; }
+    if root.over: Rectangle { border-radius: Theme.r-panel; background: root.hue.with-alpha(0.06); }
+}
+
+component Strip inherits StripPanel {
+    in property <MixStrip> s;
+    in property <float> level;
+    in property <int> n-strips;
+    property <bool> hit: MixerState.drag-name != "" && MixerState.drag-x >= self.absolute-position.x && MixerState.drag-x < self.absolute-position.x + self.width && MixerState.drag-y >= self.absolute-position.y && MixerState.drag-y < self.absolute-position.y + self.height;
+    changed hit => {
+        if (self.hit) { MixerState.drag-over = root.s.key; } else if (MixerState.drag-over == root.s.key) { MixerState.drag-over = ""; }
+    }
+    hue: root.s.color;
+    over: root.hit && MixerState.drag-from != root.s.key;
+    min-width: 170px;
+    max-width: 250px;
+    horizontal-stretch: 1;
+    accessible-role: groupbox;
+    accessible-label: root.s.label + " channel";
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        StripPlate { title: root.s.label; sub: root.s.device; swatch: root.s.color; }
+        VerticalLayout {
+            spacing: 8px;
+            opacity: root.s.muted ? 0.4 : 1;
+            EqThumb { source: root.s.thumb; channel: root.s.color; label: "Edit the " + root.s.label + " EQ"; clicked => { MixerState.edit(root.s.key); } }
+            Rectangle {
+                height: Theme.control-h;
+                border-radius: Theme.r-control;
+                border-width: 1px;
+                border-color: pt.has-hover ? Theme.line-3 : Theme.line-2;
+                background: pt.has-hover ? Theme.raise-hover : Theme.raise;
+                accessible-role: button;
+                accessible-label: "Preset for " + root.s.label + ": " + root.s.preset;
+                Text { x: 10px; width: parent.width - 36px; height: parent.height; text: root.s.preset; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; vertical-alignment: center; overflow: elide; }
+                Path {
+                    x: parent.width - 22px;
+                    y: (parent.height - 12px) / 2;
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 12;
+                    viewbox-height: 12;
+                    commands: "M2.5 4.5 L6 8 L9.5 4.5";
+                    stroke: Theme.dim;
+                    stroke-width: 1.4px;
+                }
+                pt := TouchArea { mouse-cursor: pointer; clicked => { MixerState.pick(root.s.key); } }
+            }
+        }
+        // apps
+        Flickable {
+            vertical-stretch: 1.0;
+            min-height: 60px;
+            interactive: false;
+            content-height: apps.preferred-height;
+            opacity: root.s.muted ? 0.4 : 1;
+            apps := VerticalLayout {
+                spacing: 2px;
+                alignment: start;
+                for a in root.s.apps: AppRowItem { app: a; strip-key: root.s.key; strip-label: root.s.label; }
+                if root.s.apps.length == 0: Rectangle {
+                    height: 56px;
+                    border-radius: Theme.r-control;
+                    border-width: 1px;
+                    border-color: root.over ? root.s.color : Theme.line-2;
+                    // Slint has no dashed borders: a dashed look is drawn with a plain 1 px border in line-2.
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: root.n-strips > 1 ? "Drop apps here" : "Apps playing sound show up here";
+                        font-size: Theme.fs-label;
+                        color: root.over ? Theme.ink : Theme.faint;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        // meter + fader
+        HorizontalLayout {
+            vertical-stretch: 1.4;
+            opacity: root.s.muted ? 0.4 : 1;
+            min-height: 150px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 20px;
+            alignment: center;
+            MeterScale { level: root.level; channel: root.s.color; }
+            Fader {
+                value: root.s.volume;
+                label: root.s.label;
+                edited(v) => { MixerState.set-volume(root.s.key, v); }
+            }
+        }
+        // foot
+        Rectangle {
+            height: 57px;
+            Rectangle { y: 0px; height: 1px; background: Theme.line; }
+            HorizontalLayout {
+                padding-top: 12px;
+                spacing: 8px;
+                Text { text: root.s.muted ? "Muted" : root.s.db; font-size: !root.s.muted && root.s.db.character-count > 6 ? 18px : Theme.fs-display; color: Theme.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                Rectangle {
+                    width: mt.preferred-width + 20px;
+                    height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.r-control;
+                    border-width: 1px;
+                    border-color: root.s.muted ? Theme.amber : mb.has-hover ? Theme.line-3 : Theme.line-2;
+                    background: root.s.muted ? Theme.amber : Theme.raise;
+                    accessible-role: button;
+                    accessible-label: "Mute " + root.s.label;
+                    accessible-checkable: true;
+                    accessible-checked: root.s.muted;
+                    mt := Text { text: "Mute"; font-size: Theme.fs-label; font-weight: 500; color: root.s.muted ? Theme.ground : mb.has-hover ? Theme.ink : Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                    mb := TouchArea { mouse-cursor: pointer; clicked => { MixerState.set-muted(root.s.key, !root.s.muted); } }
+                }
+            }
+        }
+    }
 }
 
 export component MixerPage inherits Rectangle {
-    PageStub { title: "Mixer"; }
-}
+    property <string> dn: MixerState.drag-name;
+    changed dn => { if (self.dn == "") { MixerState.drag-ended(); } }
+    if MixerState.strips.length == 0: VerticalLayout {
+        padding: 24px;
+        padding-left: 28px;
+        alignment: start;
+        Hint { text: "The mixer shows up once the FreeSeries audio device is installed."; }
+    }
+    if MixerState.strips.length > 0: VerticalLayout {
+        padding: 20px;
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 16px;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            for s[i] in MixerState.strips: Strip { s: s; level: MixerState.levels[i]; n-strips: MixerState.strips.length; }
+            if MixerState.next-key != "": StripPanel {
+                dashed: true;
+                min-width: 170px;
+                max-width: 250px;
+                horizontal-stretch: 1;
+                accessible-role: groupbox;
+                accessible-label: "Add a " + MixerState.next-key + " channel";
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 14px;
+                    alignment: start;
+                    StripPlate {
+                        title: MixerState.next-key == "media" ? "Media" : "Chat";
+                        sub: "Not set up";
+                        swatch: Theme.channel-color(MixerState.next-key);
+                        empty-swatch: true;
+                    }
+                    Hint {
+                        text: MixerState.next-key == "media" ? "Its own volume and EQ for music and video, and a Game and media balance." : "A third device for voice chat, so Discord gets its own fader.";
+                    }
+                    Rectangle {
+                        height: Theme.control-h;
+                        border-radius: Theme.r-control;
+                        border-width: 1px;
+                        border-color: ab.has-hover && !MixerState.adding ? Theme.line-3 : Theme.line-2;
+                        background: ab.has-hover && !MixerState.adding ? Theme.raise-hover : Theme.raise;
+                        opacity: MixerState.adding ? 0.4 : 1;
+                        accessible-role: button;
+                        accessible-label: "Add " + (MixerState.next-key == "media" ? "Media" : "Chat") + " channel";
+                        accessible-enabled: !MixerState.adding;
+                        Text {
+                            text: MixerState.adding ? "Adding…" : "Add " + (MixerState.next-key == "media" ? "Media" : "Chat") + " channel";
+                            font-size: Theme.fs-body;
+                            font-weight: 500;
+                            color: Theme.ink;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        ab := TouchArea { enabled: !MixerState.adding; mouse-cursor: pointer; clicked => { MixerState.add-channel(); } }
+                    }
+                }
+            }
+            if MixerState.out-shown: StripPanel {
+                width: 200px;
+                accessible-role: groupbox;
+                accessible-label: "Output";
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    StripPlate { title: MixerState.out-title; sub: MixerState.out-name; sub2: MixerState.out-extra; }
+                    VerticalLayout {
+                        spacing: 8px;
+                        EqThumb {
+                            source: MixerState.out-thumb;
+                            channel: Theme.ink;
+                            label: "Headphone correction";
+                            clicked => { MixerState.open-output(); }
+                        }
+                        Text { height: 32px; text: MixerState.out-correction; font-size: Theme.fs-label; color: Theme.dim; vertical-alignment: center; overflow: elide; }
+                    }
+                    Rectangle { vertical-stretch: 1; min-height: 60px; }
+                    HorizontalLayout {
+                        vertical-stretch: 1.4;
+                        min-height: 150px;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        alignment: center;
+                        MeterScale { level: MixerState.out-level; channel: Theme.ink; }
+                    }
+                    Rectangle {
+                        height: 57px;
+                        Rectangle { y: 0px; height: 1px; background: Theme.line; }
+                        Cap { y: 12px; height: 28px; text: "Mix level"; horizontal-alignment: left; }
+                    }
+                }
+            }
+        }
+        if MixerState.has-second: Rectangle {
+            height: 42px;
+            width: Math.min(460px, parent.width);
+            border-radius: Theme.r-panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.surface;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 16px;
+                Text { text: "Game"; font-size: Theme.fs-label; font-weight: 600; color: Theme.game; vertical-alignment: center; }
+                Balance {
+                    horizontal-stretch: 1;
+                    y: (parent.height - self.height) / 2;
+                    value: MixerState.balance;
+                    label: "Game and " + MixerState.second-label + " balance";
+                    edited(v) => { MixerState.set-balance(v); }
+                }
+                Text { text: MixerState.second-label; font-size: Theme.fs-label; font-weight: 600; color: MixerState.second-color; vertical-alignment: center; }
+            }
+        }
+        if MixerState.error != "": Text { text: MixerState.error; font-size: Theme.fs-body; color: Theme.amber-text; wrap: word-wrap; }
+    }
 
+    // The dragged app follows the pointer.
+    if MixerState.drag-name != "": Rectangle {
+        x: MixerState.drag-x - root.absolute-position.x - 20px;
+        y: MixerState.drag-y - root.absolute-position.y - 16px;
+        width: 160px;
+        height: 32px;
+        border-radius: Theme.r-control;
+        background: Theme.raise-hover;
+        border-width: 1px;
+        border-color: Theme.line-3;
+        opacity: 0.9;
+        Text { x: 10px; width: parent.width - 20px; height: parent.height; text: MixerState.drag-name; font-size: Theme.fs-body; color: Theme.ink; vertical-alignment: center; overflow: elide; }
+    }
+}
