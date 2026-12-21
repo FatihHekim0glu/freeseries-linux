@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, Timer, TimerMode, VecModel};
 
 use crate::client::Client;
 use crate::draw::{Canvas, rgba};
@@ -53,8 +53,20 @@ struct St {
     mics: Vec<Device>,
     snap: Snap,
     peak: f64,
-    spec: Option<Vec<f32>>,
     held: Vec<f32>,
+    // The analyser layer: two canvases used in turn (the one the page shows is shared, the other one is ours to
+    // clear and draw into), and the point lists, so a frame allocates nothing.
+    cvs: [Option<Canvas>; 2],
+    cv_i: usize,
+    tops: [u32; 2],
+    grad: Vec<Rgba8Pixel>,
+    last_y: Vec<f32>,
+    seen: bool,
+    pts: Vec<(f32, f32)>,
+    dense: Vec<(f32, f32)>,
+    quiet: u32,
+    on: bool,
+    last_level: (bool, i32),
     visible: bool,
     analysing: bool,
     spec_drawn: bool,
@@ -66,18 +78,21 @@ struct St {
     tick: u32,
     interval: u64,
     busy_level: bool,
-    busy_spec: bool,
     busy_snap: bool,
     bands_model: Rc<VecModel<MicBand>>,
 }
 
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St {
-        app: None, outs: vec![], mics: vec![], snap: Snap::default(), peak: 0.0, spec: None, held: vec![], visible: false,
+        app: None, outs: vec![], mics: vec![], snap: Snap::default(), peak: 0.0, held: vec![], visible: false,
+        cvs: [None, None], cv_i: 0, tops: [0, 0], grad: vec![], last_y: vec![], seen: true, pts: vec![], dense: vec![], quiet: 0, on: false, last_level: (false, i32::MIN),
         analysing: false, spec_drawn: false, drag: None, selected: None, creating: false, gw: 0.0, gh: 260.0, tick: 0, interval: 0,
-        busy_level: false, busy_spec: false, busy_snap: false, bands_model: Rc::new(VecModel::default()),
+        busy_level: false, busy_snap: false, bands_model: Rc::new(VecModel::default()),
     });
     static TIMER: Timer = Timer::default();
+    // The meter is drawn 20 ms after the analyser of the same poll: two dirty regions that far apart (the meter at the top of
+    // the page, the plot below) are repainted as one bounding box when they change in the same frame.
+    static METER: Timer = Timer::default();
 }
 
 fn st<R>(f: impl FnOnce(&mut St) -> R) -> R {
@@ -291,6 +306,7 @@ fn render_controls() {
     };
     let broadcast = m.device.as_ref().and_then(|id| listed.iter().find(|d| &d.id == id)).is_some_and(|d| d.name.contains("NVIDIA Broadcast"));
     let running = m.on && snap.running && snap.error.is_none();
+    st(|s| s.on = m.on);
     let db = FLOOR_DB.max(20.0 * peak.max(1e-6).log10());
     let live = running;
     let ms = app.global::<MicState>();
@@ -315,6 +331,7 @@ fn render_controls() {
     ms.set_running(running);
     ms.set_level_text(if running { if db <= FLOOR_DB { "Silent".to_string() } else { format!("{} dBFS", db.round() as i32) } } else { "Off".to_string() }.into());
     ms.set_level_frac(if running { (1.0 + db / 60.0).clamp(0.0, 1.0) as f32 } else { 0.0 });
+    st(|s| s.last_level = (running, if running { db.round() as i32 } else { 0 }));
     ms.set_hint(
         if running {
             "In Discord and your games, pick \"FreeSeries Mic\" as the microphone. Never pick \"FreeSeries Mic Feed\"."
@@ -331,15 +348,20 @@ fn render_controls() {
     ms.set_header_label(if live { "Live in FreeSeries Mic" } else if m.on && snap.error.is_some() { "Mic failed" } else { "Mic off" }.into());
 }
 
-/// The meter alone: the only thing that changes 20 times a second.
+/// The meter alone: the only thing that changes 20 times a second. It touches the window only when the shown
+/// figure changes, and reads the cached `on` (no settings clone).
 fn render_level() {
     if !shown() {
         return;
     }
     let Some(app) = window() else { return };
-    let (on, snap, peak) = (load().on, st(|s| s.snap.clone()), st(|s| s.peak));
-    let running = on && snap.running && snap.error.is_none();
+    let (running, peak, last) = st(|s| (s.on && s.snap.running && s.snap.error.is_none(), s.peak, s.last_level));
     let db = FLOOR_DB.max(20.0 * peak.max(1e-6).log10());
+    let key = (running, if running { db.round() as i32 } else { 0 });
+    if key == last {
+        return;
+    }
+    st(|s| s.last_level = key);
     let ms = app.global::<MicState>();
     ms.set_level_text(if running { if db <= FLOOR_DB { "Silent".to_string() } else { format!("{} dBFS", db.round() as i32) } } else { "Off".to_string() }.into());
     ms.set_level_frac(if running { (1.0 + db / 60.0).clamp(0.0, 1.0) as f32 } else { 0.0 });
@@ -498,16 +520,20 @@ fn render_graph(app: &AppWindow, m: &Mic) {
     app.global::<MicState>().set_graph(c.image());
 }
 
-/// The analyser layer alone (one image per 50 ms tick, and only while there is something to show).
+/// The analyser layer alone: the plot area only (a transparent image placed over it), one frame per poll, only
+/// while something moves and while the graph is on screen. Two canvases in turn and reused point lists: a frame
+/// allocates nothing; only the rows the contour reaches are cleared and filled.
+/// The fill is a gradient (React: 0.10 at the top of the plot to 0.01 at the bottom), the line is a smooth curve
+/// through the midpoints of the bands (quadratic segments) at 0.35.
 fn render_spec(app: &AppWindow) {
     if !shown() {
         return;
     }
-    let (w, h, spec) = st(|s| (s.gw, s.gh, s.held.clone()));
+    let (w, seen) = st(|s| (s.gw, s.seen));
     if w < 10.0 {
         return;
     }
-    let live = spec.len() > 1 && spec.iter().any(|&d| d > -84.0 + 0.5);
+    let live = seen && st(|s| s.held.len() > 1 && s.held.iter().any(|&d| d > -84.0 + 0.5));
     if !live && !st(|s| s.spec_drawn) {
         return; // silent before, silent now: nothing changed
     }
@@ -515,24 +541,114 @@ fn render_spec(app: &AppWindow) {
     let ms = app.global::<MicState>();
     if !live {
         ms.set_spec_graph(slint::Image::default());
+        st(|s| s.last_y.clear());
         return;
     }
     let scale = app.window().scale_factor().max(1.0);
-    let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-    let sc = |v: f32| v * scale;
-    let (top, bottom) = (PAD.2, h - PAD.3);
-    let pts: Vec<(f32, f32)> = spec
-        .iter()
-        .enumerate()
-        .map(|(i, &db)| {
-            let hz = F_MIN * (F_MAX / F_MIN).powf((i as f64 + 0.5) / spec.len() as f64);
-            let shown = (db as f64 + 4.5 * (hz / 1000.0).log2()).clamp(-84.0, -12.0);
-            (sc(gx(hz)), sc(bottom - ((shown + 84.0) / 72.0) as f32 * (bottom - top)))
-        })
-        .collect();
-    c.fill_below(&pts, sc(bottom), rgba(0xededee14));
-    c.polyline(&pts, rgba(0xededee59));
+    let (pw, ph) = (plot_w(), plot_h());
+    let (cw, ch) = ((pw * scale).round() as u32, (ph * scale).round() as u32);
+    let (mut cv, mut pts, mut dense, held, i, mut grad, mut last_y) = st(|s| {
+        let i = s.cv_i ^ 1;
+        (
+            s.cvs[i].take(),
+            std::mem::take(&mut s.pts),
+            std::mem::take(&mut s.dense),
+            std::mem::take(&mut s.held),
+            i,
+            std::mem::take(&mut s.grad),
+            std::mem::take(&mut s.last_y),
+        )
+    });
+    // band points in canvas pixels (x from the plot's left edge, y down from its top)
+    pts.clear();
+    let n = held.len();
+    for (k, &db) in held.iter().enumerate() {
+        let hz = F_MIN * (F_MAX / F_MIN).powf((k as f64 + 0.5) / n as f64);
+        let shown = (db as f64 + 4.5 * (hz / 1000.0).log2()).clamp(-84.0, -12.0);
+        pts.push(((gx(hz) - PAD.0) * scale, (1.0 - ((shown + 84.0) / 72.0) as f32) * ph * scale));
+    }
+    // Nothing moved by half a pixel since the last frame drawn: leave the image (and the screen) alone.
+    let same = last_y.len() == pts.len() && last_y.iter().zip(&pts).all(|(a, p)| (a - p.1).abs() < 0.5);
+    if same && cv.as_ref().is_some_and(|c| c.w == cw && c.h == ch) {
+        st(|s| {
+            s.cvs[i] = cv;
+            s.pts = pts;
+            s.dense = dense;
+            s.held = held;
+            s.grad = grad;
+            s.last_y = last_y;
+        });
+        return;
+    }
+    last_y.clear();
+    last_y.extend(pts.iter().map(|p| p.1));
+    let mut c = match cv.take() {
+        Some(c) if c.w == cw && c.h == ch => c,
+        _ => {
+            st(|s| s.tops[i] = 0);
+            Canvas::new(cw, ch)
+        }
+    };
+    // the vertical gradient, one pixel per row (rebuilt only when the plot's height changes)
+    if grad.len() != ch as usize {
+        grad.clear();
+        grad.extend((0..ch).map(|y| {
+            let alpha = 0.10 + (0.01 - 0.10) * (y as f32 / ch as f32);
+            Rgba8Pixel { r: 237, g: 237, b: 238, a: (alpha * 255.0).round() as u8 }
+        }));
+    }
+    // clear only what this canvas had drawn two frames ago: rows from its old top down
+    let old_top = st(|s| s.tops[i]).min(ch) as usize;
+    c.buf.make_mut_slice()[old_top * cw as usize..].fill(Rgba8Pixel { r: 0, g: 0, b: 0, a: 0 });
+    let last_pt_y = pts.last().map_or(0.0, |p| p.1);
+    // the contour: from the left edge to the middle of the first pair, then quadratic segments to each midpoint
+    dense.clear();
+    let mut cur = (0.0f32, pts[0].1);
+    dense.push(cur);
+    for k in 0..pts.len() - 1 {
+        let (p, q) = (pts[k], pts[k + 1]);
+        let end = ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0);
+        let steps = ((end.0 - cur.0) / 4.0).ceil().clamp(2.0, 12.0) as i32;
+        for t in 1..=steps {
+            let t = t as f32 / steps as f32;
+            let u = 1.0 - t;
+            dense.push((u * u * cur.0 + 2.0 * u * t * p.0 + t * t * end.0, u * u * cur.1 + 2.0 * u * t * p.1 + t * t * end.1));
+        }
+        cur = end;
+    }
+    dense.push((cw as f32, last_pt_y));
+    // gradient body: each column from the contour down to the bottom of the plot
+    let mut top = ch;
+    {
+        let hpx = ch as f32;
+        let buf = c.buf.make_mut_slice();
+        for seg in dense.windows(2) {
+            let (a, b) = (seg[0], seg[1]);
+            let (xa, xb) = (a.0.ceil().max(0.0) as i32, (b.0.ceil() as i32).min(cw as i32));
+            for x in xa..xb {
+                let t = ((x as f32 - a.0) / (b.0 - a.0).max(1e-6)).clamp(0.0, 1.0);
+                let y0 = ((a.1 + (b.1 - a.1) * t).clamp(0.0, hpx).round() as u32).min(ch);
+                top = top.min(y0);
+                for yy in y0..ch {
+                    buf[(yy * cw) as usize + x as usize] = grad[yy as usize];
+                }
+            }
+        }
+    }
+    c.polyline(&dense, rgba(0xededee59));
+    // the line reaches a pixel or two above the fill
+    let top = top.saturating_sub(3);
     ms.set_spec_graph(c.image());
+    st(|s| {
+        s.tops[i] = top;
+        s.cv_i = i;
+        s.cvs[i] = Some(c);
+        s.pts = pts;
+        s.dense = dense;
+        s.held = held;
+        s.grad = grad;
+        s.last_y = last_y;
+    });
 }
 
 // ---- data ----
@@ -573,16 +689,20 @@ fn retime() {
     let (vis, snap) = st(|s| (s.visible, s.snap.clone()));
     let m = load();
     let running = m.on && snap.running && snap.error.is_none();
-    let want: u64 = if vis && has_cable() && m.on { if running { 50 } else { 1000 } } else { 0 };
+    st(|s| s.on = m.on);
+    // 50 ms while the voice moves; 200 ms once the analyser has been silent for a second (20 polls); 1 s while on but not running.
+    let quiet = st(|s| s.quiet) >= 20;
+    let want: u64 = if vis && has_cable() && m.on { if running { if quiet { 200 } else { 50 } } else { 1000 } } else { 0 };
     let cur = st(|s| std::mem::replace(&mut s.interval, want));
     if want == cur {
         return;
     }
     if want == 0 {
         TIMER.with(|t| t.stop());
+        METER.with(|t| t.stop());
         st(|s| {
             s.peak = 0.0;
-            s.spec = None;
+            s.quiet = 0;
             s.held.clear();
         });
         if let Some(app) = window() {
@@ -593,43 +713,69 @@ fn retime() {
     }
 }
 
+/// Test rigs only: microseconds spent in the frame handler, printed every 100 frames when FREESERIES_UI_PROF is set.
+#[cfg(feature = "shot")]
+fn prof(what: &str, t: std::time::Instant) {
+    thread_local! { static ACC: RefCell<std::collections::HashMap<String, (u128, u32)>> = RefCell::new(Default::default()); }
+    if std::env::var_os("FREESERIES_UI_PROF").is_none() {
+        return;
+    }
+    ACC.with(|a| {
+        let mut a = a.borrow_mut();
+        let e = a.entry(what.to_string()).or_default();
+        e.0 += t.elapsed().as_micros();
+        e.1 += 1;
+        if e.1 == 100 {
+            eprintln!("prof {what}: {} us/frame", e.0 / 100);
+            *e = (0, 0);
+        }
+    });
+}
+#[cfg(not(feature = "shot"))]
+fn prof(_: &str, _: std::time::Instant) {}
+
 fn tick() {
     let n = st(|s| {
         s.tick = s.tick.wrapping_add(1);
         s.tick
     });
     let running = st(|s| s.snap.running && s.snap.error.is_none());
-    let c = Client::get();
-    if running {
-        if !st(|s| std::mem::replace(&mut s.busy_level, true)) {
-            c.call("mic_level", Value::Null, |r| {
-                st(|s| s.busy_level = false);
-                if let Ok(v) = r {
-                    let v = v.as_f64().unwrap_or(0.0);
-                    st(|s| s.peak = v.max(s.peak * 0.8));
-                    render_level();
+    if running && !st(|s| std::mem::replace(&mut s.busy_level, true)) {
+        // One request for the meter and the analyser (ui_mic_frame); its answer is read in place.
+        Client::get().call("ui_mic_frame", json!({ "bands": 96 }), |r| {
+            let t0 = std::time::Instant::now();
+            let was_quiet = st(|s| s.quiet >= 20);
+            let level = r.as_ref().ok().and_then(|v| v.get("level")).and_then(Value::as_f64).unwrap_or(0.0);
+            st(|s| {
+                s.busy_level = false;
+                s.peak = level.max(s.peak * 0.8);
+                // quiet = at or below -60 dBFS (the page says "Silent") for 20 polls in a row
+                s.quiet = if level > 0.001 { 0 } else { (s.quiet + 1).min(20) };
+                match r.as_ref().ok().and_then(|v| v.get("spec")).and_then(Value::as_array) {
+                    Some(a) => {
+                        s.held.resize(a.len(), -84.0);
+                        for (h, x) in s.held.iter_mut().zip(a) {
+                            *h = (x.as_f64().unwrap_or(-120.0) as f32).max(*h - 1.35);
+                        }
+                    }
+                    None => s.held.clear(),
                 }
             });
-        }
-        if !st(|s| std::mem::replace(&mut s.busy_spec, true)) {
-            c.call("mic_spectrum", json!({ "bands": 96 }), |r| {
-                st(|s| s.busy_spec = false);
-                let levels = r.ok().and_then(|v| v.as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(-120.0) as f32).collect::<Vec<f32>>()));
-                st(|s| match levels {
-                    Some(l) => {
-                        s.held = l.iter().enumerate().map(|(i, &db)| db.max(s.held.get(i).copied().unwrap_or(-84.0) - 1.35)).collect();
-                        s.spec = Some(l);
-                    }
-                    None => {
-                        s.held.clear();
-                        s.spec = None;
-                    }
-                });
-                if let Some(app) = window() {
-                    render_spec(&app);
-                }
-            });
-        }
+            METER.with(|t| t.start(TimerMode::SingleShot, Duration::from_millis(20), || {
+                let t1 = std::time::Instant::now();
+                render_level();
+                prof("render_level", t1);
+            }));
+            let t2 = std::time::Instant::now();
+            if let Some(app) = window() {
+                render_spec(&app);
+            }
+            prof("render_spec", t2);
+            prof("frame total", t0);
+            if was_quiet != st(|s| s.quiet >= 20) {
+                retime();
+            }
+        });
     }
     if !running || n % 20 == 0 {
         snapshot();
@@ -682,15 +828,22 @@ fn page_changed(vis: bool) {
         refresh_lists();
         snapshot();
     } else if let Some(app) = window() {
+        METER.with(|t| t.stop());
         // A hidden page holds no images.
         let ms = app.global::<MicState>();
         ms.set_graph(slint::Image::default());
         ms.set_spec_graph(slint::Image::default());
         st(|s| {
             s.spec_drawn = false;
-            s.spec = None;
             s.held.clear();
+            s.quiet = 0;
             s.peak = 0.0;
+            s.cvs = [None, None];
+            s.tops = [0, 0];
+            s.last_y = vec![];
+            s.grad = vec![];
+            s.pts = vec![];
+            s.dense = vec![];
         });
     }
     sync_streams();
@@ -759,18 +912,32 @@ pub fn init(app: &AppWindow, client: &Client) {
     ms.on_pick_device(|i| {
         let mics: Vec<Device> = st(|s| s.mics.iter().filter(|d| !model::is_role(d, &["mic", "micFeed"])).cloned().collect());
         let i = i as usize;
-        if i == 0 {
-            update(|m| m.device = None);
-        } else if i <= mics.len() {
-            let d = mics[i - 1].clone();
-            update(|m| {
-                m.device = Some(d.id.clone());
-                // NVIDIA Broadcast has removed the noise already: RNNoise on top only adds artefacts.
-                if d.name.contains("NVIDIA Broadcast") {
-                    m.strength = 0.0;
-                }
-            });
+        // The daemon writes the device and applies its rule (NVIDIA Broadcast has removed the noise already, so the
+        // strength goes to 0: ui_mic_device); its answer is the new `mic` object, taken into the settings cache.
+        if std::env::var_os("FREESERIES_UI_TRACE").is_some() {
+            eprintln!("trace: mic pick {i} of {} mics", mics.len());
         }
+        let id = if i == 0 {
+            Value::Null
+        } else if i <= mics.len() {
+            Value::from(mics[i - 1].id.clone())
+        } else {
+            return; // "Not plugged in": the saved id stays
+        };
+        Client::get().call("ui_mic_device", json!({ "device": id }), |r| {
+            if std::env::var_os("FREESERIES_UI_TRACE").is_some() {
+                eprintln!("trace: ui_mic_device -> {}", r.as_ref().map(|v| v.to_string()).unwrap_or_else(|e| format!("error {e}")));
+            }
+            match r {
+            Ok(mic @ Value::Object(_)) => Client::get().patch(json!({ "mic": mic })),
+            Ok(_) => {}
+            Err(e) => {
+                if e != "disconnected" && e != "reconnecting" {
+                    shell::toast(&format!("Could not choose the microphone: {e}"));
+                }
+            }
+            }
+        });
     });
     ms.on_set_strength(|v| update(|m| m.strength = ((v as f64) * 20.0).round() / 20.0));
     ms.on_reset_strength(|| update(|m| m.strength = 1.0));
@@ -862,6 +1029,64 @@ pub fn init(app: &AppWindow, client: &Client) {
             true
         } else {
             false
+        }
+    });
+    ms.on_graph_seen(|seen| {
+        let was = st(|s| std::mem::replace(&mut s.seen, seen));
+        if seen != was {
+            if let Some(app) = window() {
+                // Scrolled out: the image goes; scrolled back: the next frame draws it again.
+                if !seen {
+                    st(|s| s.cvs = [None, None]);
+                }
+                render_spec(&app);
+            }
+        }
+    });
+    ms.on_graph_focused(|| {
+        // Tab arrived: the first band is the one to move (a click selects what it hits instead).
+        let n = load().bands.len();
+        if n > 0 && st(|s| s.selected.is_none()) {
+            st(|s| s.selected = Some(0));
+            render_eq();
+        }
+    });
+    ms.on_graph_key(|code, shift| {
+        let n = load().bands.len();
+        let Some(i) = st(|s| s.selected).filter(|&i| i < n) else { return false };
+        let step = if shift { 5.0 } else { 1.0 };
+        match code {
+            0..=3 => {
+                update(|m| {
+                    let b = &mut m.bands[i];
+                    *b = match code {
+                        0 => rounded(Band { fc: (b.fc / 1.02f64.powf(step)).clamp(F_MIN, F_MAX), ..*b }),
+                        1 => rounded(Band { fc: (b.fc * 1.02f64.powf(step)).clamp(F_MIN, F_MAX), ..*b }),
+                        2 => rounded(Band { gain: (b.gain + 0.5 * step).clamp(-DB_RANGE, DB_RANGE), ..*b }),
+                        _ => rounded(Band { gain: (b.gain - 0.5 * step).clamp(-DB_RANGE, DB_RANGE), ..*b }),
+                    };
+                });
+                true
+            }
+            4 => {
+                st(|s| s.selected = None);
+                update(|m| {
+                    m.bands.remove(i);
+                });
+                true
+            }
+            // Tab and Shift+Tab walk the bands, then leave the graph.
+            5 if i + 1 < n => {
+                st(|s| s.selected = Some(i + 1));
+                render_eq();
+                true
+            }
+            6 if i > 0 => {
+                st(|s| s.selected = Some(i - 1));
+                render_eq();
+                true
+            }
+            _ => false,
         }
     });
     ms.on_select_band(|i| {
