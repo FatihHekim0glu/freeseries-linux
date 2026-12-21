@@ -213,8 +213,8 @@ fn ear_test_walk() {
     drop(u);
     let mut u2 = Ui::start("walk-ear2", Some("ear"));
     u2.wait_for(&format!("text:Last run, {}", local_date()));
-    // EA-10 with a stored run: Start, then Stop returns to "Last run, <date>"
-    u2.click("button:Start the test");
+    // EA-10 with a stored run: Run again, then Stop returns to "Last run, <date>"
+    u2.click("button:Run again");
     u2.wait_for("has:Band 1 of 8");
     u2.click("button:Stop");
     u2.wait_for(&format!("text:Last run, {}", local_date()));
