@@ -1435,6 +1435,10 @@ screenshot or a test above covers them. NOT RUN / known gaps a user can meet (al
 - Still open: morph animation, handle hover/cursor, per-handle Tab focus and slider role, tooltips, remove "x" only on hover, `eq_apply` daemon rpc (edits still go as `settings_patch`), Mic EQ graph reuse, the 1 s hidden look (no signal for "covered" on Wayland), true drag CPU with a real pointer (no input injection into the compositor).
 
 
+### Slint window: W1 (Devices + Setup parity walk), 2026-12-21
+
+- Added tests/walk_devices.rs (uitest feature only; add the same `#![cfg(feature = "uitest")]` to every walk_*.rs, else plain `cargo test` runs them outside the sandbox and panics in guard()). Rows DV-01..03 were seen once in a label dump, not asserted. Mic page not walked. Docs: docs/linux-slint-parity.md.
+
 ## Slint window: SW gate (2026-12-21)
 
 Merged as "Merge wp/SW". Gate (target slint-gate-target): freeseries-ui clippy -D warnings clean, 24 unit tests pass, dist build ok, `slint-sandbox.sh smoke` 6/6 PASS and nothing left behind; freeseriesd clippy -D warnings clean and tests pass. Windows guard: no app/ or Windows file changed (not run). Not run here: slint-uitest.sh (10/10 on the branch before the rebase), PARITY.md row-by-row walk, faders/drag-drop/preset picker/import-export/surround/mic/headset/compare input. Known gaps: no morph animation, no tooltips, EQ/mic handles not Tab-focusable, Escape does not close the preset picker, `--page compare` does not select the channel.
