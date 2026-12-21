@@ -1312,3 +1312,10 @@ Open: `tools/linux/ui-budget.sh` fails on this host with the prebuilt UI (the wi
 - **`pending_raise`** is cleared by `launch()`, so a click kept for a unit that then died cannot move the next window off its page (unit test `a_launch_drops_a_kept_click`).
 - **sandbox_mcp "headers too long"** now sends exactly 16 KiB + 1 bytes with no terminator (clean FIN). Coverage lost: a request running well past the limit with unread bytes (RST after the status line) is no longer compared byte for byte against agent.rs.
 - **Frozen stereo EQ vectors** use a different pitch and level on the right channel, so a left/right state mix-up fails.
+
+### S2 (2026-12-21): presets popover
+Merged wp/S2 (rebased onto a9a9199; new daemon file `rpc/ui_presets.rs`, one registration line in `rpc/mod.rs`).
+- Works: presets popover (list, select, save, delete, APO import/export, copy as text, compare, device rule switch). Window-started preset changes count as the UI import. Click, typing, Enter and the nested Select were driven with real pointer/key events in the sandbox.
+- Missing: Escape to close, focus handling, trigger toggle, aria/dialog role; the Devices link only navigates (no correction picker); compare Start, Import/Export through the portal and the clipboard not exercised (no wl-paste); compare pair resolves built-ins first by name; device name from the saved outputs only; device-rule switch with live audio not tested; Loud/Headroom belongs to the EQ package.
+- Gate: freeseries-ui dist clippy -D warnings clean, 20 tests pass; freeseriesd tests all pass (4 ui_presets), clippy --no-deps clean (pre-existing collapsible_if in the root crate src/engine.rs and chunks_exact in src/mic.rs fail a full -D warnings run, not S2); Windows guard (`cargo check --release --locked --lib --target x86_64-pc-windows-gnu`) rc 0; smoke all PASS. The S0 memory budget gate (budget-assert.sh) was NOT RUN.
+- Numbers (slint-budget 15 s, mixer page, dist, machine heavily loaded): startup 389 ms to first frame, binary 15.8 MB, 6 threads, RSS 25.3 MB, PSS 20.4 MB, Private_Dirty 9.2 MB, CPU idle 0.000 %, 0 context switches in 15 s. Popover page not measured separately.
