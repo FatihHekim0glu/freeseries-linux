@@ -48,6 +48,8 @@ struct St {
     bal_sent: Option<f64>,
     moved: HashMap<String, (String, Instant)>,
     error: String,
+    /// The saved output the output strip edits (React `editing?.id`): the correction picker opens for it.
+    out_id: Option<String>,
 }
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
@@ -95,7 +97,10 @@ pub fn init(app: &AppWindow, client: &Client) {
     });
     st.on_edit(|key| shell::navigate("channel", key.as_str()));
     st.on_pick(|key| shell::navigate("channel", key.as_str()));
-    st.on_open_output(|| shell::navigate("devices", ""));
+    st.on_open_output(|| match ST.with(|s| s.borrow().out_id.clone()) {
+        Some(id) => crate::pages::devices::open_correction(&id),
+        None => shell::navigate("devices", ""),
+    });
     st.on_move_app(|name, to| {
         move_app(name.as_str(), to.as_str());
     });
@@ -705,6 +710,8 @@ fn render() {
                 (!parts.is_empty()).then(|| parts.join(", "))
             })();
             let corr = o.get("correction").filter(|c| !c.is_null());
+            let saved = o.get("id").and_then(Value::as_str).map(str::to_string);
+            ST.with(|s| s.borrow_mut().out_id = saved);
             m.set_out_shown(true);
             m.set_out_title(if active.is_some() { "Output" } else { "Stopped" }.into());
             m.set_out_name(name.into());
@@ -712,7 +719,10 @@ fn render() {
             m.set_out_correction(corr.and_then(|c| c.get("name")).and_then(Value::as_str).unwrap_or("No correction").into());
             m.set_out_thumb(thumb(corr.and_then(|c| c.get("preset")), 0xededee));
         }
-        _ => m.set_out_shown(false),
+        _ => {
+            ST.with(|s| s.borrow_mut().out_id = None);
+            m.set_out_shown(false);
+        }
     }
 }
 
