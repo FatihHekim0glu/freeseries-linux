@@ -63,7 +63,11 @@ impl Pacer {
     }
 
     pub fn wait(step: &Step) -> Duration {
-        if *step == Step::Frame { FRAME } else { SILENT_LOOK }
+        if *step == Step::Frame {
+            FRAME
+        } else {
+            SILENT_LOOK
+        }
     }
 }
 
@@ -72,7 +76,12 @@ pub fn is_silent(bands: &[f32]) -> bool {
 }
 
 fn frame_json(bands: &[f32]) -> Value {
-    Value::Array(bands.iter().map(|b| json!((f64::from(*b) * 10.0).round() / 10.0)).collect())
+    Value::Array(
+        bands
+            .iter()
+            .map(|b| json!((f64::from(*b) * 10.0).round() / 10.0))
+            .collect(),
+    )
 }
 
 struct Watch {
@@ -100,7 +109,11 @@ fn watch(call: &Call) -> Result<Value, String> {
     if !(8..=256).contains(&bands) {
         return Err("eq_spectrum: bands must be 8..256".into());
     }
-    if on { subscribe(&cx(), call.client, bands) } else { unsubscribe(&cx(), Some(call.client)) }
+    if on {
+        subscribe(&cx(), call.client, bands)
+    } else {
+        unsubscribe(&cx(), Some(call.client))
+    }
     Ok(Value::Null)
 }
 
@@ -126,7 +139,13 @@ fn subscribe(cx: &Daemon, client: ClientId, bands: usize) {
         }
     };
     WATCH.with(|w| {
-        *w.borrow_mut() = Some(Watch { client, bands, pacer: Pacer::new(), next: Instant::now(), hook });
+        *w.borrow_mut() = Some(Watch {
+            client,
+            bands,
+            pacer: Pacer::new(),
+            next: Instant::now(),
+            hook,
+        });
     });
 }
 
@@ -154,10 +173,19 @@ fn tick() -> Option<Instant> {
     }
     let c = cx();
     let (client, n) = WATCH.with(|w| w.borrow().as_ref().map(|w| (w.client, w.bands)))?;
-    let frame = c.engine().and_then(|e| e.dsp().spectrum(n)).unwrap_or_default();
-    let step = WATCH.with(|w| w.borrow_mut().as_mut().map(|w| w.pacer.step(is_silent(&frame))))?;
+    let frame = c
+        .engine()
+        .and_then(|e| e.dsp().spectrum(n))
+        .unwrap_or_default();
+    let step = WATCH.with(|w| {
+        w.borrow_mut()
+            .as_mut()
+            .map(|w| w.pacer.step(is_silent(&frame)))
+    })?;
     match step {
-        Step::Frame if !frame.is_empty() => ipc::send_event(client, "spectrum", &frame_json(&frame)),
+        Step::Frame if !frame.is_empty() => {
+            ipc::send_event(client, "spectrum", &frame_json(&frame))
+        }
         Step::Frame | Step::End => ipc::send_event(client, "spectrum", &Value::Null),
         Step::Quiet => {}
     }
@@ -217,7 +245,10 @@ mod tests {
 
     #[test]
     fn frames_are_rounded_to_a_tenth() {
-        assert_eq!(frame_json(&[-12.34, 0.0, -119.96]), json!([-12.3, 0.0, -120.0]));
+        assert_eq!(
+            frame_json(&[-12.34, 0.0, -119.96]),
+            json!([-12.3, 0.0, -120.0])
+        );
     }
 
     #[test]

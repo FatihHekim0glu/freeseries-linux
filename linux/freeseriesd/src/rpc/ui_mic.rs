@@ -55,7 +55,9 @@ fn device(call: &Call) -> Result<Value, String> {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
         Some(Value::String(_)) => None,
-        Some(_) => return Err("bad args for ui_mic_device: device must be a string or null".into()),
+        Some(_) => {
+            return Err("bad args for ui_mic_device: device must be a string or null".into());
+        }
     };
     // The name comes from the mic list. Without a running mic path the rule has nothing to look at.
     let name = id.as_deref().and_then(|id| {
@@ -70,7 +72,8 @@ fn device(call: &Call) -> Result<Value, String> {
         .and_then(|v| v.get("mic").cloned())
         .unwrap_or(Value::Null);
     let mic = device_patch(current, id.as_deref(), name.as_deref());
-    let patch = Json::parse(&json!({ "mic": mic }).to_string()).ok_or("could not build the patch")?;
+    let patch =
+        Json::parse(&json!({ "mic": mic }).to_string()).ok_or("could not build the patch")?;
     let from_ui = matches!(call.peer(), Some((Peer::Ui, _)));
     if from_ui {
         settings::patch_from_ui(&patch)?;
@@ -86,8 +89,13 @@ mod tests {
 
     #[test]
     fn nvidia_broadcast_turns_the_strength_off() {
-        let mic = json!({ "device": "pw:old", "on": true, "strength": 0.7, "volumeDb": 3, "extra": [1] });
-        let out = device_patch(mic.clone(), Some("pw:b"), Some("Microphone (NVIDIA Broadcast)"));
+        let mic =
+            json!({ "device": "pw:old", "on": true, "strength": 0.7, "volumeDb": 3, "extra": [1] });
+        let out = device_patch(
+            mic.clone(),
+            Some("pw:b"),
+            Some("Microphone (NVIDIA Broadcast)"),
+        );
         assert_eq!(out["device"], "pw:b");
         assert_eq!(out["strength"], 0);
         assert_eq!(out["volumeDb"], 3);
@@ -102,9 +110,18 @@ mod tests {
         assert_eq!(out["device"], "pw:usb");
         assert_eq!(out["strength"], 0.7);
         // an unknown name (no mic path) applies no rule; clearing sets null
-        assert_eq!(device_patch(json!({ "strength": 0.3 }), Some("x"), None)["strength"], 0.3);
-        assert_eq!(device_patch(json!({ "device": "a" }), None, None)["device"], Value::Null);
-        assert_eq!(device_patch(Value::Null, Some("a"), None), json!({ "device": "a" }));
+        assert_eq!(
+            device_patch(json!({ "strength": 0.3 }), Some("x"), None)["strength"],
+            0.3
+        );
+        assert_eq!(
+            device_patch(json!({ "device": "a" }), None, None)["device"],
+            Value::Null
+        );
+        assert_eq!(
+            device_patch(Value::Null, Some("a"), None),
+            json!({ "device": "a" })
+        );
     }
 
     #[test]
@@ -128,6 +145,9 @@ mod tests {
             Handled::Now(Err(e)) if e.contains("not running")
         ));
         let none = Value::Null;
-        assert!(matches!(handle(&Call::new("set_bypass", &none, 1 as ClientId, &id)), Handled::NotMine));
+        assert!(matches!(
+            handle(&Call::new("set_bypass", &none, 1 as ClientId, &id)),
+            Handled::NotMine
+        ));
     }
 }
