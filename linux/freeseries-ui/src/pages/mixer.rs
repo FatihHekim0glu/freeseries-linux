@@ -257,6 +257,9 @@ fn refresh_apps() {
             });
             if shown() {
                 render();
+                if ST.with(|s| !s.borrow().apps.is_empty()) {
+                    sync_levels();
+                }
             }
         }
         Err(e) => set_error(&e),
@@ -818,6 +821,16 @@ fn tick() {
             s.levels_fast = fast;
             changed.then_some(fast)
         });
+        // Nothing plays and no app has a stream: no sound can appear without an `apps` event, so stop the timer
+        // altogether (zero wakeups); `refresh_apps` starts it again when a stream shows up.
+        let nothing = ST.with(|s| {
+            let s = s.borrow();
+            s.calm >= 20 && s.apps.is_empty()
+        });
+        if nothing {
+            LEVELS.with(|t| t.stop());
+            return;
+        }
         if let Some(f) = fast {
             set_interval(if f { 50 } else { 500 });
         }
