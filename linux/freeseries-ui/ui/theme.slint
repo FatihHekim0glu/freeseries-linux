@@ -673,7 +673,10 @@ export component PageScroll inherits Rectangle {
     // .page > * { max-width: 720px } (1040 px for wide pages: set 1040px)
     in property <length> max-content-width: 720px;
     in-out property <length> content-y <=> fl.content-y;
+    // false: dragging with the pointer does not scroll (wheel and scrollbar still do), for pages with their own drag
+    in property <bool> drag-scroll: true;
     fl := Flickable {
+        interactive: root.drag-scroll;
         content-height: col.preferred-height + root.pad-top + root.pad-bottom;
         col := VerticalLayout {
             x: root.pad-x;

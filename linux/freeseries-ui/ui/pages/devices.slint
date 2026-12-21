@@ -1,12 +1,12 @@
 // The Devices page (views.tsx `Devices`, `CorrectionPicker`, `VirtualSurround`): the system output, the outputs you listen
 // on (order, play here, remove), virtual surround, auto switching, available devices, the headphone correction (AutoEq) and
 // Start/Stop. All state is built by src/pages/devices.rs; nothing here keeps a timer or an animation running.
-import { Theme, Hint, FsButton, FsLink, IconButton, FsSwitch, FsText, Group, Row, Rule, PageScroll, StatusDot, PageStub } from "../theme.slint";
+import { Theme, Hint, FsButton, FsLink, IconButton, FsSwitch, FsText, Group, Row, Rule, PageScroll, StatusDot } from "../theme.slint";
 
 export struct DevOut { id: string, name: string, order: int, state: string, pinned: bool, can-play: bool, unused: bool, tip: string }
 export struct DevAvail { id: string, name: string }
 export struct DevSource { id: string, name: string, checked: bool, disabled: bool }
-export struct DevHit { name: string, source: string, current: bool, loading: bool }
+export struct DevHit { name: string, source: string, path: string, current: bool, loading: bool }
 export struct DevSur { label: string, on: bool }
 
 export global DevicesState {
@@ -67,6 +67,17 @@ export global DevicesState {
     callback start-ear();
     callback surround-toggle(int, bool);
     callback hrir-submit(string);
+
+    // the first-run Setup page
+    in property <bool> setup-installed;
+    in property <string> setup-name;
+    in property <bool> setup-default;
+    in property <bool> setup-installing;
+    in property <string> setup-error;
+    in property <bool> setup-has-outputs;
+    callback setup-install();
+    callback setup-make-default();
+    callback setup-open-devices();
 }
 
 component H2 inherits Text {
@@ -127,6 +138,23 @@ component OutRowItem inherits Rectangle {
     if root.index > 0: Rule { y: 0px; }
     if root.over && root.drag-from > root.index: Rectangle { y: 0px; height: 2px; background: Theme.ink; }
     if root.over && root.drag-from < root.index: Rectangle { y: parent.height - 2px; height: 2px; background: Theme.ink; }
+    // the whole row drags (DV-05): after 4 px of movement, so a click on the row does nothing
+    drag := TouchArea {
+        property <bool> active;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                if (self.active) { root.drag-ended(); }
+                self.active = false;
+            }
+        }
+        moved => {
+            if (!self.active && Math.abs(self.mouse-y - self.pressed-y) > 4px) {
+                self.active = true;
+                root.drag-started();
+            }
+            if (self.active) { root.drag-moved(self.mouse-y - self.pressed-y); }
+        }
+    }
     HorizontalLayout {
         spacing: 10px;
         padding-top: 8px;
@@ -140,13 +168,6 @@ component OutRowItem inherits Rectangle {
                 x: 6px; y: (parent.height - 16px) / 2 + 2px + gy * 5px; width: 2px; height: 2px; border-radius: 1px; background: Theme.faint;
             }
             Text { x: 18px; width: 16px; text: root.o.order; color: Theme.faint; font-size: Theme.fs-body; horizontal-alignment: center; vertical-alignment: center; }
-            drag := TouchArea {
-                mouse-cursor: grab;
-                changed pressed => {
-                    if (self.pressed) { root.drag-started(); } else { root.drag-ended(); }
-                }
-                moved => { root.drag-moved(self.mouse-y - self.pressed-y); }
-            }
         }
         Rectangle {
             width: 8px;
@@ -193,10 +214,67 @@ component OutRowItem inherits Rectangle {
     }
 }
 
+// A search result: a 12 px tick column (the one in use), the model, its source, "In use" or Use
+component HitRow inherits Rectangle {
+    in property <DevHit> h;
+    in property <bool> first;
+    callback use();
+    min-height: 50px;
+    if !root.first: Rule { y: 0px; }
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: Theme.sp-lg;
+        Rectangle {
+            width: 8px;
+            if root.h.current: Path {
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                commands: "M2.5 6.5 L5 9 L9.5 3.5";
+                stroke: Theme.ink;
+                stroke-width: 1.5px;
+                stroke-line-cap: round;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.h.name;
+            font-size: Theme.fs-body;
+            font-weight: root.h.current ? 600 : 400;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Dim { text: root.h.source; }
+        if root.h.current && !root.h.loading: Text { text: "In use"; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; vertical-alignment: center; }
+        if !root.h.current || root.h.loading: FsLink {
+            text: root.h.loading ? "Loading…" : "Use";
+            enabled: !root.h.loading;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.use(); }
+        }
+    }
+}
+
 export component DevicesPage inherits Rectangle {
     property <int> drag-from: -1;
     property <int> drag-to: -1;
+    // Escape cancels a drag in progress (DV-10)
+    esc := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape && root.drag-from >= 0) {
+                root.drag-from = -1;
+                root.drag-to = -1;
+                return accept;
+            }
+            return reject;
+        }
+    }
     PageScroll {
+      drag-scroll: false;
       content-y <=> DevicesState.scroll-y;
       VerticalLayout {
         max-width: 720px;
@@ -247,7 +325,7 @@ export component DevicesPage inherits Rectangle {
                 count: DevicesState.outputs.length;
                 drag-from: root.drag-from;
                 drag-to: root.drag-to;
-                drag-started => { root.drag-from = i; root.drag-to = i; }
+                drag-started => { root.drag-from = i; root.drag-to = i; esc.focus(); }
                 drag-moved(dy) => {
                     if (root.drag-from >= 0) {
                         root.drag-to = Math.max(0, Math.min(DevicesState.outputs.length - 1, root.drag-from + Math.round(dy / 51px)));
@@ -352,18 +430,10 @@ export component DevicesPage inherits Rectangle {
         if DevicesState.show-correction && DevicesState.picking && DevicesState.picker-error != "": Note { text: DevicesState.picker-error; }
         if DevicesState.show-correction && DevicesState.picking && DevicesState.picker-msg != "": Hint { text: DevicesState.picker-msg; }
         if DevicesState.show-correction && DevicesState.picking && DevicesState.hits.length > 0: Group {
-            for h[i] in DevicesState.hits: Row {
+            for h[i] in DevicesState.hits: HitRow {
+                h: h;
                 first: i == 0;
-                title: h.name;
-                current: h.current;
-                Dim { text: h.source; }
-                if h.current && !h.loading: Text { text: "In use"; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; vertical-alignment: center; }
-                if !h.current || h.loading: FsLink {
-                    text: h.loading ? "Loading…" : "Use";
-                    enabled: !h.loading;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { DevicesState.use-hit(i); }
-                }
+                use => { DevicesState.use-hit(i); }
             }
         }
 
@@ -387,7 +457,127 @@ export component DevicesPage inherits Rectangle {
     }
 }
 
-// The first-run page (App.tsx Setup, view "setup") lives here too.
+// One step of the Setup panel (.step): a 24 px mark (number, or a green tick when done), a title and the body
+component Step inherits Rectangle {
+    in property <int> n;
+    in property <bool> done;
+    in property <string> title;
+    in property <bool> first;
+    min-height: lay.preferred-height;
+    if !root.first: Rule { y: 0px; }
+    lay := HorizontalLayout {
+        padding-top: 18px;
+        padding-bottom: 18px;
+        spacing: 16px;
+        VerticalLayout {
+            width: 24px;
+            alignment: start;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.done ? Theme.go : Theme.line-2;
+                accessible-role: image;
+                accessible-label: root.done ? "done" : "";
+                if !root.done: Text { text: root.n; font-size: Theme.fs-label; color: Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                if root.done: Path {
+                    width: 12px;
+                    height: 12px;
+                    x: 6px;
+                    y: 6px;
+                    viewbox-width: 12;
+                    viewbox-height: 12;
+                    commands: "M2.5 6.5 L5 9 L9.5 3.5";
+                    stroke: #0b2614;
+                    stroke-width: 2px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 12px;
+            alignment: start;
+            Rectangle {
+                height: 16px;
+                Text { y: 2px; width: parent.width; horizontal-alignment: left; text: root.title; font-size: Theme.fs-title; font-weight: 600; color: Theme.ink; }
+            }
+            @children
+        }
+    }
+}
+
+// The first-run page (App.tsx Setup, view "setup"): create the devices, make them the default, choose outputs.
 export component SetupPage inherits Rectangle {
-    PageStub { title: "Set up FreeSeries"; }
+    PageScroll {
+        drag-scroll: false;
+        VerticalLayout {
+            max-width: 720px;
+            spacing: Theme.sp-md;
+            alignment: start;
+            Hint { text: "FreeSeries sits between your apps and your headphones. Three steps get it there."; }
+            Rectangle {
+                min-height: panel.preferred-height + 2px;
+                border-radius: Theme.r-panel;
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.surface;
+                panel := VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    Step {
+                        n: 1;
+                        first: true;
+                        done: DevicesState.setup-installed;
+                        title: "Create the FreeSeries audio devices";
+                        Hint { text: "Your apps play into this device, and FreeSeries passes the sound on to your headphones with your EQ applied. It needs no extra software and no permission."; }
+                        if DevicesState.setup-installed: Text { text: "Installed as " + DevicesState.setup-name; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; wrap: word-wrap; }
+                        if !DevicesState.setup-installed: HorizontalLayout {
+                            alignment: start;
+                            FsButton {
+                                text: DevicesState.setup-installing ? "Setting up…" : "Create";
+                                kind: "primary";
+                                enabled: !DevicesState.setup-installing;
+                                clicked => { DevicesState.setup-install(); }
+                            }
+                        }
+                        if DevicesState.setup-error != "": Note { text: DevicesState.setup-error; }
+                    }
+                    Step {
+                        n: 2;
+                        done: DevicesState.setup-installed && DevicesState.setup-default;
+                        title: "Make it your default output";
+                        Hint { text: "Make the FreeSeries device the default output, so your apps play into it. This page notices when it is."; }
+                        if DevicesState.setup-installed && DevicesState.setup-default: Text { text: "Your apps are playing into FreeSeries"; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; wrap: word-wrap; }
+                        if !(DevicesState.setup-installed && DevicesState.setup-default): HorizontalLayout {
+                            alignment: start;
+                            spacing: 14px;
+                            FsButton {
+                                text: "Make it the default";
+                                enabled: DevicesState.setup-installed;
+                                clicked => { DevicesState.setup-make-default(); }
+                            }
+                            FsLink { text: "Open Sound settings"; y: (parent.height - self.height) / 2; clicked => { DevicesState.open-sound(); } }
+                        }
+                    }
+                    Step {
+                        n: 3;
+                        done: DevicesState.setup-has-outputs;
+                        title: "Choose what you listen on";
+                        Hint { text: "Pick your headphones and anything else you listen on. If a spatial sound filter is in use, FreeSeries applies the EQ after it."; }
+                        HorizontalLayout {
+                            alignment: start;
+                            FsButton {
+                                text: "Open Devices";
+                                kind: DevicesState.setup-installed && DevicesState.setup-default && !DevicesState.setup-has-outputs ? "primary" : "normal";
+                                enabled: DevicesState.setup-installed;
+                                clicked => { DevicesState.setup-open-devices(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -3,7 +3,9 @@
 //! `spatial_state`; every edit is a `settings_patch` (the daemon owns the plan and applies it). The AutoEq lookups are
 //! daemon rpc (`ui_autoeq_search`, `ui_autoeq_fetch`): the window has no network code and keeps no index.
 //! Nothing runs while the page is not shown; while it is, a 3 s `default_output` poll (the daemon sends no event when
-//! the default sink changes) and a short retry while the AutoEq index downloads.
+//! the default sink changes) and a short retry while the AutoEq index downloads. The first-run Setup page
+//! (views.tsx `Setup`, view "setup") lives here too: it uses the same global (`setup-*` properties) and, only while
+//! it is shown, a 1.5 s `default_output` poll (step 2 happens in the system's sound settings).
 use std::cell::RefCell;
 use std::time::Duration;
 
@@ -30,7 +32,14 @@ struct St {
     /// The output whose correction picker is open.
     picking: Option<String>,
     query: String,
-    hits: Vec<(String, String)>,
+    /// (name, source, path) of the search hits.
+    hits: Vec<(String, String, String)>,
+    /// The correction just applied here: (output id, name, path), to tell same-named hits apart.
+    used: Option<(String, String, String)>,
+    /// The Setup page is shown.
+    setup: bool,
+    installing: bool,
+    setup_error: String,
     index_state: String, // "" | "loading" | "failed" | "ready"
     picker_error: String,
     loading: Option<String>,
@@ -41,6 +50,7 @@ thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
     static POLL: Timer = Timer::default();
     static RETRY: Timer = Timer::default();
+    static SETUP_POLL: Timer = Timer::default();
 }
 
 fn c() -> Client {
@@ -96,6 +106,30 @@ fn model_of<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 }
 
 fn render() {
+    render_devices();
+    render_setup();
+}
+
+fn render_setup() {
+    ST.with(|st| {
+        let st = st.borrow();
+        let Some(app) = st.app.as_ref().and_then(|a| a.upgrade()) else { return };
+        if !st.setup {
+            return;
+        }
+        let g = app.global::<DevicesState>();
+        let detected = model::find_virtual(&st.devices);
+        let installed = detected.is_some();
+        g.set_setup_installed(installed);
+        g.set_setup_name(detected.map(|d| d.name.clone()).unwrap_or_default().into());
+        g.set_setup_default(matches!((&st.default_id, detected), (Some(Some(id)), Some(d)) if *id == d.id));
+        g.set_setup_installing(st.installing);
+        g.set_setup_error(st.setup_error.clone().into());
+        g.set_setup_has_outputs(!outputs().is_empty());
+    });
+}
+
+fn render_devices() {
     ST.with(|st| {
         let st = st.borrow();
         let Some(app) = st.app.as_ref().and_then(|a| a.upgrade()) else { return };
@@ -232,10 +266,24 @@ fn render() {
             g.set_ear_detail(ear.map(|e| format!("Last run {}", s_str(e, "date"))).unwrap_or_else(|| "Not run yet".into()).into());
             g.set_ear_can(Some(s_str(o, "id")) == active);
             g.set_ear_label(if ear.is_some() { "Open" } else { "Start" }.into());
+            // Same name from several sources: only the one just applied (or, after a restart, the first) is "in use".
+            let oid = s_str(o, "id");
+            let first_named = cname.as_deref().and_then(|c| st.hits.iter().position(|h| h.0 == c));
+            let used = st.used.as_ref().filter(|u| u.0 == oid && Some(u.1.as_str()) == cname.as_deref());
             g.set_hits(model_of(
                 st.hits
                     .iter()
-                    .map(|(n, s)| DevHit { name: n.clone().into(), source: s.clone().into(), current: cname.as_deref() == Some(n.as_str()), loading: st.loading.as_deref() == Some(n.as_str()) })
+                    .enumerate()
+                    .map(|(i, (n, s, p))| DevHit {
+                        name: n.clone().into(),
+                        source: s.clone().into(),
+                        path: p.clone().into(),
+                        current: cname.as_deref() == Some(n.as_str()) && match used {
+                            Some(u) => u.2 == *p,
+                            None => first_named == Some(i),
+                        },
+                        loading: st.loading.as_deref() == Some(p.as_str()),
+                    })
                     .collect(),
             ));
         }
@@ -284,11 +332,19 @@ fn refresh_default() {
                 let n = Some(id);
                 let ch = s.default_id != n;
                 s.default_id = n;
-                ch && s.visible
+                ch && (s.visible || s.setup)
             });
             if changed {
                 render();
             }
+        }
+    });
+}
+fn refresh_snapshot() {
+    c().call("snapshot", Value::Null, |r| {
+        if let Ok(v) = r {
+            ST.with(|s| s.borrow_mut().status = v.get("status").cloned().unwrap_or(Value::Null));
+            render();
         }
     });
 }
@@ -330,6 +386,30 @@ fn patch_outputs(v: Vec<Value>) {
     patch(json!({ "outputs": v }));
 }
 
+/// Stores the correction on the output (the daemon's plan area follows the setting) and, when that output is the one
+/// playing, applies it live with `set_preset` (App.tsx applyCorrection).
+fn set_correction(id: &str, corr: Option<Value>) {
+    let next: Vec<Value> = outputs()
+        .into_iter()
+        .map(|mut o| {
+            if s_str(&o, "id") == id {
+                if let Some(m) = o.as_object_mut() {
+                    match &corr {
+                        Some(c) => m.insert("correction".into(), c.clone()),
+                        None => m.remove("correction"),
+                    };
+                }
+            }
+            o
+        })
+        .collect();
+    patch_outputs(next);
+    if ST.with(|s| active_id(&s.borrow())).as_deref() == Some(id) {
+        let preset = corr.and_then(|c| c.get("preset").cloned()).unwrap_or_else(|| json!({ "preampDb": 0, "bands": [] }));
+        c().fire("set_preset", json!({ "preset": preset }));
+    }
+}
+
 fn run_search() {
     let (q, token) = ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -360,7 +440,7 @@ fn run_search() {
                     s.hits = v
                         .get("results")
                         .and_then(Value::as_array)
-                        .map(|a| a.iter().map(|e| (s_str(e, "name"), s_str(e, "source"))).collect())
+                        .map(|a| a.iter().map(|e| (s_str(e, "name"), s_str(e, "source"), s_str(e, "path"))).collect())
                         .unwrap_or_default();
                     s.index_state = state.clone();
                 });
@@ -470,18 +550,8 @@ pub fn init(app: &AppWindow, client: &Client) {
     g.on_remove_correction(|| {
         let outs = outputs();
         let Some(id) = ST.with(|s| corrected(&s.borrow(), &outs)).map(|o| s_str(&o, "id")) else { return };
-        let next: Vec<Value> = outs
-            .into_iter()
-            .map(|mut o| {
-                if s_str(&o, "id") == id {
-                    if let Some(m) = o.as_object_mut() {
-                        m.remove("correction");
-                    }
-                }
-                o
-            })
-            .collect();
-        patch_outputs(next);
+        ST.with(|s| s.borrow_mut().used = None);
+        set_correction(&id, None);
     });
     g.on_query_edited(|q| {
         ST.with(|s| {
@@ -496,30 +566,22 @@ pub fn init(app: &AppWindow, client: &Client) {
         let outs = outputs();
         let Some(out) = ST.with(|s| corrected(&s.borrow(), &outs)) else { return };
         let id = s_str(&out, "id");
-        let Some(name) = ST.with(|s| s.borrow().hits.get(i as usize).map(|h| h.0.clone())) else { return };
+        let Some((name, path)) = ST.with(|s| s.borrow().hits.get(i as usize).map(|h| (h.0.clone(), h.2.clone()))) else { return };
         ST.with(|s| {
             let mut s = s.borrow_mut();
-            s.loading = Some(name.clone());
+            s.loading = Some(path.clone());
             s.picker_error.clear();
         });
         render();
-        c().call("ui_autoeq_fetch", json!({ "name": name }), move |r| {
+        c().call("ui_autoeq_fetch", json!({ "name": name, "path": path }), move |r| {
             ST.with(|s| s.borrow_mut().loading = None);
             match r {
                 Ok(v) => {
-                    let corr = json!({ "name": name, "preset": v.get("preset").cloned().unwrap_or(Value::Null) });
-                    let next: Vec<Value> = outputs()
-                        .into_iter()
-                        .map(|mut o| {
-                            if s_str(&o, "id") == id {
-                                if let Some(m) = o.as_object_mut() {
-                                    m.insert("correction".into(), corr.clone());
-                                }
-                            }
-                            o
-                        })
-                        .collect();
-                    patch_outputs(next);
+                    let preset = v.get("preset").cloned().unwrap_or(Value::Null);
+                    let corr = json!({ "name": name, "preset": preset });
+                    set_correction(&id, Some(corr));
+                    ST.with(|s| s.borrow_mut().used = Some((id.clone(), name.clone(), path.clone())));
+                    render();
                 }
                 Err(e) => {
                     ST.with(|s| s.borrow_mut().picker_error = format!("Couldn't download that correction ({e}). Check your connection and try again."));
@@ -573,15 +635,53 @@ pub fn init(app: &AppWindow, client: &Client) {
             }
         });
     }
+    g.on_setup_install(|| {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.installing = true;
+            s.setup_error.clear();
+        });
+        render();
+        c().call("install_device", Value::Null, |r| {
+            ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.installing = false;
+                s.setup_error = r.err().unwrap_or_default();
+            });
+            shell::refresh_devices();
+            refresh_setup();
+            render();
+        });
+    });
+    g.on_setup_make_default(|| {
+        c().call("make_default", Value::Null, |r| {
+            ST.with(|s| s.borrow_mut().setup_error = r.err().unwrap_or_default());
+            refresh_default();
+            render();
+        });
+    });
+    g.on_setup_open_devices(|| shell::navigate("devices", ""));
+
     client.on_event("devices", |_| {
         if ST.with(|s| s.borrow().visible) {
             refresh_all();
+        } else if ST.with(|s| s.borrow().setup) {
+            refresh_setup();
+        }
+    });
+    // The engine started, stopped or moved to another output (one event from the daemon, no polling).
+    client.on_event("status", |_| {
+        shell::refresh_status();
+        if ST.with(|s| s.borrow().visible) {
+            refresh_snapshot();
         }
     });
     client.on_settings(|_| render());
     client.on_conn(|up| {
         if up && ST.with(|s| s.borrow().visible) {
             refresh_all();
+        } else if up && ST.with(|s| s.borrow().setup) {
+            refresh_setup();
         }
     });
     shell::on_page(|view, _| {
@@ -600,5 +700,34 @@ pub fn init(app: &AppWindow, client: &Client) {
                 s.hits.shrink_to_fit();
             });
         }
+        let setup = view == "setup";
+        let was = ST.with(|s| std::mem::replace(&mut s.borrow_mut().setup, setup));
+        if setup && !was {
+            ST.with(|s| s.borrow_mut().setup_error.clear());
+            refresh_setup();
+            render();
+            SETUP_POLL.with(|t| t.start(TimerMode::Repeated, Duration::from_millis(1500), refresh_default));
+        } else if !setup && was {
+            SETUP_POLL.with(|t| t.stop());
+        }
     });
+}
+
+/// What the Setup page needs: the devices (is ours there?) and the system default.
+fn refresh_setup() {
+    c().call("list_outputs", Value::Null, |r| {
+        if let Ok(v) = r {
+            ST.with(|s| s.borrow_mut().devices = model::parse_devices(&v));
+            render();
+        }
+    });
+    refresh_default();
+}
+
+/// Opens the Devices page with the correction picker for `output_id` (the Mixer's correction thumb and the presets
+/// footer link: React `openCorrection`).
+pub fn open_correction(output_id: &str) {
+    ST.with(|s| s.borrow_mut().picking = Some(output_id.to_string()));
+    shell::navigate("devices", "");
+    render();
 }

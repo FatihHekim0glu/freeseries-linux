@@ -588,7 +588,7 @@ pub fn index_at(path: &Path, base: &str, now: Instant, watch: impl FnOnce()) -> 
     }
 }
 
-fn open_index(cx: &Rc<Daemon>) -> Result<io::BufReader<std::fs::File>, String> {
+pub(crate) fn open_index(cx: &Rc<Daemon>) -> Result<io::BufReader<std::fs::File>, String> {
     match index(cx) {
         Index::Ready => {
             let f = std::fs::File::open(cx.paths.autoeq_index()).map_err(|e| e.to_string())?;

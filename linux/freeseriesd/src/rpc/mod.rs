@@ -272,7 +272,7 @@ pub fn dispatch_line(client: ClientId, line: &[u8]) -> Option<(Value, Result<Val
 /// Asks the core, then every handler file in turn.
 pub fn dispatch(call: &Call) -> Handled {
     type Handler = fn(&Call) -> Handled;
-    const HANDLERS: [Handler; 15] = [
+    const HANDLERS: &[Handler] = &[
         core,
         engine::handle,
         compare::handle,
