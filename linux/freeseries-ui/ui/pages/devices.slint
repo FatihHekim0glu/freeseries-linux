@@ -1,15 +1,583 @@
-// Package page "devices": owned by the package that builds it, nobody else edits this file.
-// Its state and callbacks live in the global below, which src/pages/devices.rs fills in (app.global::<DevicesState>()).
-import { Theme, PageStub } from "../theme.slint";
+// The Devices page (views.tsx `Devices`, `CorrectionPicker`, `VirtualSurround`): the system output, the outputs you listen
+// on (order, play here, remove), virtual surround, auto switching, available devices, the headphone correction (AutoEq) and
+// Start/Stop. All state is built by src/pages/devices.rs; nothing here keeps a timer or an animation running.
+import { Theme, Hint, FsButton, FsLink, IconButton, FsSwitch, FsText, Group, Row, Rule, PageScroll, StatusDot } from "../theme.slint";
+
+export struct DevOut { id: string, name: string, order: int, state: string, pinned: bool, can-play: bool, unused: bool, tip: string }
+export struct DevAvail { id: string, name: string }
+export struct DevSource { id: string, name: string, checked: bool, disabled: bool }
+export struct DevHit { name: string, source: string, path: string, current: bool, loading: bool }
+export struct DevSur { label: string, on: bool }
 
 export global DevicesState {
-    // in property <...> and callback ... for this page
+    // the system output block
+    in property <bool> has-device;
+    in property <string> device-name;
+    in property <string> default-state; // "default" | "takes" | "not" | ""
+    in property <string> note;
+    in property <[DevSource]> sources;
+    in property <string> not-installed;
+    in property <string> own-cable;
+    // the outputs
+    in property <[DevOut]> outputs;
+    in property <string> order-hint;
+    in property <string> doubled;
+    in property <bool> surround;
+    in property <[DevSur]> channels;
+    in property <bool> has-hrir;
+    in property <string> surround-hint;
+    in property <string> surround-error;
+    in property <bool> show-auto;
+    in property <bool> auto-switch;
+    in property <[DevAvail]> available;
+    // correction
+    in property <bool> show-correction;
+    in property <string> corr-title;
+    in property <string> corr-detail;
+    in property <bool> corr-set;
+    in property <bool> picking;
+    in property <string> ear-detail;
+    in property <bool> ear-can;
+    in property <string> ear-label;
+    in property <[DevHit]> hits;
+    in property <string> picker-msg;
+    in property <string> picker-error;
+    in-out property <string> query;
+    // bottom
+    in property <bool> running;
+    in property <bool> can-start;
+    in property <string> engine-error;
+    in-out property <length> scroll-y; // test rig only
+
+    callback move(int, int);
+    callback remove(int);
+    callback play-here(int);
+    callback unpin();
+    callback add(string);
+    callback toggle-auto(bool);
+    callback choose-source(string);
+    callback start-stop();
+    callback refresh();
+    callback set-up();
+    callback open-sound();
+    callback toggle-picking();
+    callback remove-correction();
+    callback query-edited(string);
+    callback use-hit(int);
+    callback start-ear();
+    callback surround-toggle(int, bool);
+    callback hrir-submit(string);
+
+    // the first-run Setup page
+    in property <bool> setup-installed;
+    in property <string> setup-name;
+    in property <bool> setup-default;
+    in property <bool> setup-installing;
+    in property <string> setup-error;
+    in property <bool> setup-has-outputs;
+    callback setup-install();
+    callback setup-make-default();
+    callback setup-open-devices();
+}
+
+component H2 inherits Text {
+    font-size: Theme.fs-body;
+    font-weight: 600;
+    color: Theme.ink;
+    height: 16px;
+    vertical-alignment: center;
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    background: Theme.line-2;
+    border-radius: Theme.r-tag;
+    height: 20px;
+    width: t.preferred-width + 16px;
+    t := Text { text: root.text; font-size: Theme.fs-label; font-weight: 500; color: Theme.ink; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component Dim inherits Text {
+    color: Theme.dim;
+    font-size: Theme.fs-body;
+    vertical-alignment: center;
+}
+
+// .notice with an optional link at its end
+component Note inherits Rectangle {
+    in property <string> text;
+    in property <string> link;
+    callback clicked();
+    min-height: lay.preferred-height + 20px;
+    border-radius: Theme.r-well;
+    border-width: 1px;
+    border-color: Theme.amber-line;
+    background: Theme.amber-wash;
+    lay := HorizontalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        Text { text: root.text; color: Theme.amber-text; font-size: Theme.fs-body; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+        if root.link != "": FsLink { text: root.link; y: 0px; clicked => { root.clicked(); } }
+    }
+}
+
+component OutRowItem inherits Rectangle {
+    in property <DevOut> o;
+    in property <int> index;
+    in property <int> count;
+    in property <int> drag-from;
+    in property <int> drag-to;
+    callback drag-started();
+    callback drag-moved(length);
+    callback drag-ended();
+    height: 50px;
+    property <bool> over: root.drag-from >= 0 && root.drag-from != root.drag-to && root.drag-to == root.index;
+    opacity: root.drag-from == root.index ? 0.35 : 1;
+    if root.index > 0: Rule { y: 0px; }
+    if root.over && root.drag-from > root.index: Rectangle { y: 0px; height: 2px; background: Theme.ink; }
+    if root.over && root.drag-from < root.index: Rectangle { y: parent.height - 2px; height: 2px; background: Theme.ink; }
+    // the whole row drags (DV-05): after 4 px of movement, so a click on the row does nothing
+    drag := TouchArea {
+        property <bool> active;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                if (self.active) { root.drag-ended(); }
+                self.active = false;
+            }
+        }
+        moved => {
+            if (!self.active && Math.abs(self.mouse-y - self.pressed-y) > 4px) {
+                self.active = true;
+                root.drag-started();
+            }
+            if (self.active) { root.drag-moved(self.mouse-y - self.pressed-y); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Rectangle {
+            width: 34px;
+            for gy in [0, 1, 2]: Rectangle {
+                x: 2px; y: (parent.height - 16px) / 2 + 2px + gy * 5px; width: 2px; height: 2px; border-radius: 1px; background: Theme.faint;
+            }
+            for gy in [0, 1, 2]: Rectangle {
+                x: 6px; y: (parent.height - 16px) / 2 + 2px + gy * 5px; width: 2px; height: 2px; border-radius: 1px; background: Theme.faint;
+            }
+            Text { x: 18px; width: 16px; text: root.o.order; color: Theme.faint; font-size: Theme.fs-body; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Rectangle {
+            width: 8px;
+            StatusDot {
+                y: (parent.height - self.height) / 2;
+                state: root.o.state == "playing" ? "running" : root.o.state;
+                accessible-role: image;
+                accessible-label: root.o.state;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.o.name;
+            font-size: Theme.fs-body;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+            opacity: root.o.unused ? 0.4 : 1;
+        }
+        if root.o.state == "playing": Badge { text: "Playing"; y: (parent.height - self.height) / 2; opacity: root.o.unused ? 0.4 : 1; }
+        if root.o.pinned: FsLink { text: "Unpin"; y: (parent.height - self.height) / 2; clicked => { DevicesState.unpin(); } }
+        if !root.o.pinned && root.o.can-play: FsLink { text: "Play here"; y: (parent.height - self.height) / 2; clicked => { DevicesState.play-here(root.index); } }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            glyph: "M2.5 7.5 L6 4 L9.5 7.5";
+            label: "Move " + root.o.name + " up";
+            enabled: root.index > 0;
+            clicked => { DevicesState.move(root.index, root.index - 1); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            glyph: "M2.5 4.5 L6 8 L9.5 4.5";
+            label: "Move " + root.o.name + " down";
+            enabled: root.index < root.count - 1;
+            clicked => { DevicesState.move(root.index, root.index + 1); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            glyph: "M3 3 L9 9 M9 3 L3 9";
+            label: "Remove " + root.o.name;
+            danger: true;
+            clicked => { DevicesState.remove(root.index); }
+        }
+    }
+}
+
+// A search result: a 12 px tick column (the one in use), the model, its source, "In use" or Use
+component HitRow inherits Rectangle {
+    in property <DevHit> h;
+    in property <bool> first;
+    callback use();
+    min-height: 50px;
+    if !root.first: Rule { y: 0px; }
+    HorizontalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: Theme.sp-lg;
+        Rectangle {
+            width: 8px;
+            if root.h.current: Path {
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                commands: "M2.5 6.5 L5 9 L9.5 3.5";
+                stroke: Theme.ink;
+                stroke-width: 1.5px;
+                stroke-line-cap: round;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.h.name;
+            font-size: Theme.fs-body;
+            font-weight: root.h.current ? 600 : 400;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Dim { text: root.h.source; }
+        if root.h.current && !root.h.loading: Text { text: "In use"; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; vertical-alignment: center; }
+        if !root.h.current || root.h.loading: FsLink {
+            text: root.h.loading ? "Loading…" : "Use";
+            enabled: !root.h.loading;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.use(); }
+        }
+    }
 }
 
 export component DevicesPage inherits Rectangle {
-    PageStub { title: "Devices"; }
+    property <int> drag-from: -1;
+    property <int> drag-to: -1;
+    // Escape cancels a drag in progress (DV-10)
+    esc := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape && root.drag-from >= 0) {
+                root.drag-from = -1;
+                root.drag-to = -1;
+                return accept;
+            }
+            return reject;
+        }
+    }
+    PageScroll {
+      drag-scroll: false;
+      content-y <=> DevicesState.scroll-y;
+      VerticalLayout {
+        max-width: 720px;
+        spacing: Theme.sp-md;
+        alignment: start;
+        H2 { text: "Your system output"; }
+        if DevicesState.has-device: Group {
+            Row {
+                first: true;
+                title: DevicesState.device-name;
+                if DevicesState.default-state == "default": Badge { text: "Default"; y: (parent.height - self.height) / 2; }
+                if DevicesState.default-state == "takes": Dim { text: "Takes over when audio starts"; }
+                if DevicesState.default-state == "not": Dim { text: "Not your default yet"; }
+                if DevicesState.default-state == "not": FsLink { text: "Open Sound settings"; y: (parent.height - self.height) / 2; clicked => { DevicesState.open-sound(); } }
+            }
+        }
+        if DevicesState.has-device: Hint { text: DevicesState.note; }
+        if !DevicesState.has-device: Note { text: DevicesState.not-installed; link: "Set it up"; clicked => { DevicesState.set-up(); } }
+        if !DevicesState.has-device: Hint { text: DevicesState.own-cable; }
+        if !DevicesState.has-device: Group {
+            for s[i] in DevicesState.sources: Row {
+                first: i == 0;
+                title: s.name;
+                clickable: !s.disabled;
+                opacity: s.disabled ? 0.35 : 1;
+                clicked => { DevicesState.choose-source(s.id); }
+                Rectangle {
+                    width: 16px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 8px;
+                        border-width: 1.5px;
+                        border-color: s.checked ? Theme.ink : Theme.line-3;
+                        if s.checked: Rectangle { x: 4px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.ink; }
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 16px; }
+        H2 { text: "You listen on"; }
+        if DevicesState.outputs.length > 0: Group {
+            for o[i] in DevicesState.outputs: OutRowItem {
+                o: o;
+                index: i;
+                count: DevicesState.outputs.length;
+                drag-from: root.drag-from;
+                drag-to: root.drag-to;
+                drag-started => { root.drag-from = i; root.drag-to = i; esc.focus(); }
+                drag-moved(dy) => {
+                    if (root.drag-from >= 0) {
+                        root.drag-to = Math.max(0, Math.min(DevicesState.outputs.length - 1, root.drag-from + Math.round(dy / 51px)));
+                    }
+                }
+                drag-ended => {
+                    if (root.drag-from >= 0 && root.drag-to >= 0 && root.drag-from != root.drag-to) { DevicesState.move(root.drag-from, root.drag-to); }
+                    root.drag-from = -1;
+                    root.drag-to = -1;
+                }
+            }
+        }
+        Hint { text: DevicesState.order-hint; }
+        if DevicesState.doubled != "": Note { text: DevicesState.doubled; }
+        if DevicesState.surround: Group {
+            for c[i] in DevicesState.channels: Row {
+                first: i == 0;
+                title: "Virtual surround on " + c.label;
+                FsSwitch {
+                    y: (parent.height - self.height) / 2;
+                    checked: c.on;
+                    enabled: DevicesState.has-hrir;
+                    label: "Virtual surround on " + c.label;
+                    toggled(on) => { DevicesState.surround-toggle(i, on); }
+                }
+            }
+            Rectangle {
+                height: 50px;
+                Rule { y: 0px; }
+                HorizontalLayout {
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    spacing: 8px;
+                    hrir := FsText {
+                        placeholder: "Full path of an HRIR file (.wav in the HeSuVi layout, or .sofa)";
+                        accepted(t) => { DevicesState.hrir-submit(t); hrir.text = ""; }
+                    }
+                    FsButton {
+                        text: DevicesState.has-hrir ? "Change" : "Use";
+                        enabled: hrir.text != "";
+                        clicked => { DevicesState.hrir-submit(hrir.text); hrir.text = ""; }
+                    }
+                }
+            }
+        }
+        if DevicesState.surround: Hint { text: DevicesState.surround-hint; }
+        if DevicesState.surround && DevicesState.surround-error != "": Note { text: DevicesState.surround-error; }
+        if DevicesState.show-auto: Group {
+            Row {
+                first: true;
+                title: "Switch outputs automatically";
+                FsSwitch {
+                    y: (parent.height - self.height) / 2;
+                    checked: DevicesState.auto-switch;
+                    label: "Switch outputs automatically";
+                    toggled(on) => { DevicesState.toggle-auto(on); }
+                }
+            }
+        }
+        if DevicesState.available.length > 0: Group {
+            for d[i] in DevicesState.available: Row {
+                first: i == 0;
+                title: d.name;
+                FsLink { text: "Add"; y: (parent.height - self.height) / 2; clicked => { DevicesState.add(d.id); } }
+            }
+        }
+
+        if DevicesState.show-correction: Rectangle { height: 16px; }
+        if DevicesState.show-correction: H2 { text: "Headphone correction"; }
+        if DevicesState.show-correction: Group {
+            Row {
+                first: true;
+                title: DevicesState.corr-title;
+                Dim { text: DevicesState.corr-detail; }
+                if DevicesState.corr-set: FsLink { text: "Remove"; danger: true; y: (parent.height - self.height) / 2; clicked => { DevicesState.remove-correction(); } }
+                FsLink {
+                    text: DevicesState.picking ? "Done" : DevicesState.corr-set ? "Change" : "Find yours";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { DevicesState.toggle-picking(); }
+                }
+            }
+            Row {
+                title: "Ear test";
+                Dim { text: DevicesState.ear-detail; }
+                if DevicesState.ear-can: FsLink { text: DevicesState.ear-label; y: (parent.height - self.height) / 2; clicked => { DevicesState.start-ear(); } }
+                if !DevicesState.ear-can: Dim { text: "Start audio to run it"; }
+            }
+        }
+        if DevicesState.show-correction && !DevicesState.picking: Hint {
+            text: "Every headphone model has its own bumps. A correction, measured by the AutoEq project, cancels them so games sound the way they were mixed. Your sound presets sit on top.";
+        }
+        if DevicesState.show-correction && DevicesState.picking: FsText {
+            search: true;
+            placeholder: "Search by model, e.g. AirPods Pro";
+            text: DevicesState.query;
+            edited(t) => { DevicesState.query-edited(t); }
+            init => { self.focus-input(); }
+        }
+        if DevicesState.show-correction && DevicesState.picking: Hint {
+            text: "Pick the model you wear, not one you like the sound of. If the headset has its own EQ, switch it off or the two stack.";
+        }
+        if DevicesState.show-correction && DevicesState.picking && DevicesState.picker-error != "": Note { text: DevicesState.picker-error; }
+        if DevicesState.show-correction && DevicesState.picking && DevicesState.picker-msg != "": Hint { text: DevicesState.picker-msg; }
+        if DevicesState.show-correction && DevicesState.picking && DevicesState.hits.length > 0: Group {
+            for h[i] in DevicesState.hits: HitRow {
+                h: h;
+                first: i == 0;
+                use => { DevicesState.use-hit(i); }
+            }
+        }
+
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                padding-top: 24px;
+                spacing: 8px;
+                alignment: start;
+                FsButton {
+                    text: DevicesState.running ? "Stop" : "Start";
+                    kind: DevicesState.running ? "normal" : "primary";
+                    enabled: DevicesState.running || DevicesState.can-start;
+                    clicked => { DevicesState.start-stop(); }
+                }
+                FsButton { text: "Refresh devices"; kind: "quiet"; clicked => { DevicesState.refresh(); } }
+                if DevicesState.engine-error != "": Dim { text: DevicesState.engine-error; font-size: Theme.fs-body; }
+            }
+        }
+      }
+    }
 }
-// The first-run page (App.tsx Setup, view "setup") lives here too.
+
+// One step of the Setup panel (.step): a 24 px mark (number, or a green tick when done), a title and the body
+component Step inherits Rectangle {
+    in property <int> n;
+    in property <bool> done;
+    in property <string> title;
+    in property <bool> first;
+    min-height: lay.preferred-height;
+    if !root.first: Rule { y: 0px; }
+    lay := HorizontalLayout {
+        padding-top: 18px;
+        padding-bottom: 18px;
+        spacing: 16px;
+        VerticalLayout {
+            width: 24px;
+            alignment: start;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.done ? Theme.go : Theme.line-2;
+                accessible-role: image;
+                accessible-label: root.done ? "done" : "";
+                if !root.done: Text { text: root.n; font-size: Theme.fs-label; color: Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                if root.done: Path {
+                    width: 12px;
+                    height: 12px;
+                    x: 6px;
+                    y: 6px;
+                    viewbox-width: 12;
+                    viewbox-height: 12;
+                    commands: "M2.5 6.5 L5 9 L9.5 3.5";
+                    stroke: #0b2614;
+                    stroke-width: 2px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 12px;
+            alignment: start;
+            Rectangle {
+                height: 16px;
+                Text { y: 2px; width: parent.width; horizontal-alignment: left; text: root.title; font-size: Theme.fs-title; font-weight: 600; color: Theme.ink; }
+            }
+            @children
+        }
+    }
+}
+
+// The first-run page (App.tsx Setup, view "setup"): create the devices, make them the default, choose outputs.
 export component SetupPage inherits Rectangle {
-    PageStub { title: "Set up FreeSeries"; }
+    PageScroll {
+        drag-scroll: false;
+        VerticalLayout {
+            max-width: 720px;
+            spacing: Theme.sp-md;
+            alignment: start;
+            Hint { text: "FreeSeries sits between your apps and your headphones. Three steps get it there."; }
+            Rectangle {
+                min-height: panel.preferred-height + 2px;
+                border-radius: Theme.r-panel;
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.surface;
+                panel := VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    Step {
+                        n: 1;
+                        first: true;
+                        done: DevicesState.setup-installed;
+                        title: "Create the FreeSeries audio devices";
+                        Hint { text: "Your apps play into this device, and FreeSeries passes the sound on to your headphones with your EQ applied. It needs no extra software and no permission."; }
+                        if DevicesState.setup-installed: Text { text: "Installed as " + DevicesState.setup-name; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; wrap: word-wrap; }
+                        if !DevicesState.setup-installed: HorizontalLayout {
+                            alignment: start;
+                            FsButton {
+                                text: DevicesState.setup-installing ? "Setting up…" : "Create";
+                                kind: "primary";
+                                enabled: !DevicesState.setup-installing;
+                                clicked => { DevicesState.setup-install(); }
+                            }
+                        }
+                        if DevicesState.setup-error != "": Note { text: DevicesState.setup-error; }
+                    }
+                    Step {
+                        n: 2;
+                        done: DevicesState.setup-installed && DevicesState.setup-default;
+                        title: "Make it your default output";
+                        Hint { text: "Make the FreeSeries device the default output, so your apps play into it. This page notices when it is."; }
+                        if DevicesState.setup-installed && DevicesState.setup-default: Text { text: "Your apps are playing into FreeSeries"; font-size: Theme.fs-body; font-weight: 500; color: Theme.ink; wrap: word-wrap; }
+                        if !(DevicesState.setup-installed && DevicesState.setup-default): HorizontalLayout {
+                            alignment: start;
+                            spacing: 14px;
+                            FsButton {
+                                text: "Make it the default";
+                                enabled: DevicesState.setup-installed;
+                                clicked => { DevicesState.setup-make-default(); }
+                            }
+                            FsLink { text: "Open Sound settings"; y: (parent.height - self.height) / 2; clicked => { DevicesState.open-sound(); } }
+                        }
+                    }
+                    Step {
+                        n: 3;
+                        done: DevicesState.setup-has-outputs;
+                        title: "Choose what you listen on";
+                        Hint { text: "Pick your headphones and anything else you listen on. If a spatial sound filter is in use, FreeSeries applies the EQ after it."; }
+                        HorizontalLayout {
+                            alignment: start;
+                            FsButton {
+                                text: "Open Devices";
+                                kind: DevicesState.setup-installed && DevicesState.setup-default && !DevicesState.setup-has-outputs ? "primary" : "normal";
+                                enabled: DevicesState.setup-installed;
+                                clicked => { DevicesState.setup-open-devices(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
