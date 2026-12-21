@@ -41,7 +41,14 @@ fn shell() -> Result<Value, String> {
     let status = cx.engine().map_or(Status::Stopped, |e| e.status());
     let headset = crate::headset_host::state_json().unwrap_or(Value::Null);
     let mic_error = crate::pw::mic::get().and_then(|m| m.snapshot().1);
-    let mut v = model(&devices, &saved, &status, &headset, mic_error.as_deref(), plan::comparison().as_ref());
+    let mut v = model(
+        &devices,
+        &saved,
+        &status,
+        &headset,
+        mic_error.as_deref(),
+        plan::comparison().as_ref(),
+    );
     v["hasPlugins"] = json!(has_plugins(&headset));
     v["instance"] = json!(cx.instance.as_str());
     Ok(v)
@@ -50,38 +57,72 @@ fn shell() -> Result<Value, String> {
 /// Whether the Plugins page shows: the headset has features, or the daemon may not drive it (access states the page explains).
 fn has_plugins(headset: &Value) -> bool {
     let access = crate::headset_host::access_json(crate::headset_host::access());
-    if matches!(access["access"].as_str(), Some("noPermission" | "readOnly" | "monitor")) {
+    if matches!(
+        access["access"].as_str(),
+        Some("noPermission" | "readOnly" | "monitor")
+    ) {
         return true;
     }
-    headset.get("model").is_some_and(|m| !m.is_null()) && crate::headset_host::handle().is_some_and(|h| h.features().is_some())
+    headset.get("model").is_some_and(|m| !m.is_null())
+        && crate::headset_host::handle().is_some_and(|h| h.features().is_some())
 }
 
 /// The view model for the given state (pure, so the rules are tested without a daemon).
-pub fn model(devices: &[DeviceInfo], saved: &Saved, status: &Status, headset: &Value, mic_error: Option<&str>, comparison: Option<&Comparison>) -> Value {
+pub fn model(
+    devices: &[DeviceInfo],
+    saved: &Saved,
+    status: &Status,
+    headset: &Value,
+    mic_error: Option<&str>,
+    comparison: Option<&Comparison>,
+) -> Value {
     let source = saved.source.as_deref().filter(|s| !s.is_empty());
     let channels = plan::channels(devices, source);
     let items: Vec<Value> = channels
         .iter()
         .map(|c| {
-            let name = saved.channels.get(&c.key).map_or("Flat", |s| s.preset_name.as_str());
-            let detail = name.strip_suffix(" (edited)").map_or_else(|| name.to_string(), |p| format!("{p}*"));
+            let name = saved
+                .channels
+                .get(&c.key)
+                .map_or("Flat", |s| s.preset_name.as_str());
+            let detail = name
+                .strip_suffix(" (edited)")
+                .map_or_else(|| name.to_string(), |p| format!("{p}*"));
             json!({"key": c.key, "label": c.label, "detail": detail, "deviceId": c.device.id})
         })
         .collect();
-    let names: serde_json::Map<String, Value> = devices.iter().map(|d| (d.id.clone(), json!(plan::short_name(&d.name)))).collect();
+    let names: serde_json::Map<String, Value> = devices
+        .iter()
+        .map(|d| (d.id.clone(), json!(plan::short_name(&d.name))))
+        .collect();
     let name_of = |id: &str| -> String {
         let n = devices
             .iter()
             .find(|d| d.id == id)
             .map(|d| d.name.as_str())
-            .or_else(|| saved.outputs.iter().find(|o| o.id == id).map(|o| o.name.as_str()))
+            .or_else(|| {
+                saved
+                    .outputs
+                    .iter()
+                    .find(|o| o.id == id)
+                    .map(|o| o.name.as_str())
+            })
             .unwrap_or("Unknown device");
         plan::short_name(n).to_string()
     };
     let (state, head, line) = match status {
         Status::Running { output } => ("running", "Playing on", name_of(output)),
         Status::Reconnecting { error } => ("reconnecting", "Reconnecting", error.clone()),
-        Status::Stopped => ("stopped", "Stopped", if saved.outputs.is_empty() { "Pick your outputs to start" } else { "Press Start in Devices" }.to_string()),
+        Status::Stopped => (
+            "stopped",
+            "Stopped",
+            if saved.outputs.is_empty() {
+                "Pick your outputs to start"
+            } else {
+                "Press Start in Devices"
+            }
+            .to_string(),
+        ),
     };
     // The battery shows only while the headset is online and is the device we play on.
     let battery = (|| {
@@ -90,7 +131,8 @@ pub fn model(devices: &[DeviceInfo], saved: &Saved, status: &Status, headset: &V
         }
         let b = headset.get("battery").and_then(Value::as_f64)?;
         let model = headset.get("model").and_then(Value::as_str)?;
-        line.contains(model.trim_end_matches(" Wireless")).then(|| format!("Battery {} %", (b * 100.0).round() as i64))
+        line.contains(model.trim_end_matches(" Wireless"))
+            .then(|| format!("Battery {} %", (b * 100.0).round() as i64))
     })();
     let has_virtual = plan::find_virtual_device(devices).is_some();
     let first_page = if !has_virtual && source.is_none() {
@@ -125,7 +167,14 @@ mod tests {
     use crate::policy::settings::{SavedChannel, SavedOutput};
 
     fn dev(id: &str, name: &str, role: Option<DeviceRole>) -> DeviceInfo {
-        DeviceInfo { id: id.into(), name: name.into(), channels: 2, sample_rate: 48000, role, ..DeviceInfo::default() }
+        DeviceInfo {
+            id: id.into(),
+            name: name.into(),
+            channels: 2,
+            sample_rate: 48000,
+            role,
+            ..DeviceInfo::default()
+        }
     }
     fn out(id: &str, name: &str) -> SavedOutput {
         serde_json::from_value(json!({"id": id, "name": name})).unwrap()
@@ -148,41 +197,95 @@ mod tests {
         assert_eq!(v["firstPage"], "devices");
         assert_eq!(v["status"]["line"], "Pick your outputs to start");
         assert_eq!(v["micDetail"], "off");
-        s.outputs.push(out("h", "Headphones (8- Arctis Nova Pro Wireless)"));
-        s.channels.insert("main".into(), SavedChannel { preset_name: "Bass boost (edited)".into(), ..SavedChannel::default() });
+        s.outputs
+            .push(out("h", "Headphones (8- Arctis Nova Pro Wireless)"));
+        s.channels.insert(
+            "main".into(),
+            SavedChannel {
+                preset_name: "Bass boost (edited)".into(),
+                ..SavedChannel::default()
+            },
+        );
         let v = model(&d, &s, &Status::Stopped, &Value::Null, None, None);
         assert_eq!(v["firstPage"], "mixer");
         assert_eq!(v["channels"][0]["detail"], "Bass boost*");
         assert_eq!(v["status"]["line"], "Press Start in Devices");
         // no virtual device and no source: set up
-        let v = model(&d[2..3], &Saved::default(), &Status::Stopped, &Value::Null, None, None);
+        let v = model(
+            &d[2..3],
+            &Saved::default(),
+            &Status::Stopped,
+            &Value::Null,
+            None,
+            None,
+        );
         assert_eq!(v["firstPage"], "setup");
         assert_eq!(v["micDetail"], "");
     }
 
     #[test]
     fn battery_only_for_the_playing_headset() {
-        let d = [dev("a", "FreeSeries", Some(DeviceRole::Main)), dev("h", "Headphones (8- Arctis Nova Pro Wireless)", None), dev("s", "Speakers (Realtek)", None)];
+        let d = [
+            dev("a", "FreeSeries", Some(DeviceRole::Main)),
+            dev("h", "Headphones (8- Arctis Nova Pro Wireless)", None),
+            dev("s", "Speakers (Realtek)", None),
+        ];
         let s = Saved::default();
         let hs = json!({"model": "Arctis Nova Pro Wireless", "online": true, "battery": 0.72});
-        let on = |id: &str| model(&d, &s, &Status::Running { output: id.into() }, &hs, None, None);
+        let on = |id: &str| {
+            model(
+                &d,
+                &s,
+                &Status::Running { output: id.into() },
+                &hs,
+                None,
+                None,
+            )
+        };
         assert_eq!(on("h")["status"]["head"], "Playing on");
         assert_eq!(on("h")["status"]["battery"], "Battery 72 %");
         assert_eq!(on("s")["status"]["battery"], Value::Null);
         let off = json!({"model": "Arctis Nova Pro Wireless", "online": false, "battery": 0.72});
-        let v = model(&d, &s, &Status::Running { output: "h".into() }, &off, None, None);
+        let v = model(
+            &d,
+            &s,
+            &Status::Running { output: "h".into() },
+            &off,
+            None,
+            None,
+        );
         assert_eq!(v["status"]["battery"], Value::Null);
     }
 
     #[test]
     fn mic_alert_and_compare_channel() {
-        let d = [dev("a", "FreeSeries", Some(DeviceRole::Main)), dev("m", "mic-in", Some(DeviceRole::MicFeed))];
+        let d = [
+            dev("a", "FreeSeries", Some(DeviceRole::Main)),
+            dev("m", "mic-in", Some(DeviceRole::MicFeed)),
+        ];
         let mut s = Saved::default();
         s.mic.on = true;
-        let v = model(&d, &s, &Status::Stopped, &Value::Null, Some("source gone"), None);
-        assert_eq!((v["micDetail"].as_str(), v["micAlert"].as_str()), (Some("error"), Some("source gone")));
+        let v = model(
+            &d,
+            &s,
+            &Status::Stopped,
+            &Value::Null,
+            Some("source gone"),
+            None,
+        );
+        assert_eq!(
+            (v["micDetail"].as_str(), v["micAlert"].as_str()),
+            (Some("error"), Some("source gone"))
+        );
         s.mic.on = false;
-        let v = model(&d, &s, &Status::Stopped, &Value::Null, Some("source gone"), None);
+        let v = model(
+            &d,
+            &s,
+            &Status::Stopped,
+            &Value::Null,
+            Some("source gone"),
+            None,
+        );
         assert_eq!(v["micAlert"], "");
         assert_eq!(v["compareChannel"], Value::Null);
     }
