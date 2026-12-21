@@ -1423,3 +1423,9 @@ screenshot or a test above covers them. NOT RUN / known gaps a user can meet (al
 - Compare/ear: BL-12 (blind test surviving a window kill) not checked; the probe tone was not listened to; the 'Audio isn't playing' notice not seen.
 - Headset: no real headset, hover/keyboard not exercised.
 - Not run: `tools/ci-linux.sh slint pkg` in CI or a container, the full `pkg` stage after the makedepends fix, startup-to-first-frame (host load 10-30).
+
+## Slint window: SW gate (2026-12-21)
+
+Merged as "Merge wp/SW". Gate (target slint-gate-target): freeseries-ui clippy -D warnings clean, 24 unit tests pass, dist build ok, `slint-sandbox.sh smoke` 6/6 PASS and nothing left behind; freeseriesd clippy -D warnings clean and tests pass. Windows guard: no app/ or Windows file changed (not run). Not run here: slint-uitest.sh (10/10 on the branch before the rebase), PARITY.md row-by-row walk, faders/drag-drop/preset picker/import-export/surround/mic/headset/compare input. Known gaps: no morph animation, no tooltips, EQ/mic handles not Tab-focusable, Escape does not close the preset picker, `--page compare` does not select the channel.
+
+Open window, 20 s idle, populated sandbox (dist, loaded host): mixer RSS 25.4 MB, PSS 20.2 MB, Private_Dirty 9.3 MB, CPU 0 %, 6 threads; EQ page RSS 30.7 MB, PSS 25.6 MB, Private_Dirty 14.9 MB, CPU 0.25 %, 18 wakeups/s (4 Hz analyser poll; over the 30 MB target). Binary 16.1 MB. Startup not measured.
