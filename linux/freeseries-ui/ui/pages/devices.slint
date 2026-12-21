@@ -145,7 +145,7 @@ component Tipped inherits Rectangle {
         }
     }
     Timer {
-        running: ta.has-hover && !ta.pressed && root.tip != "";
+        running: ta.has-hover && !ta.pressed && root.tip != "" && DevicesState.tip-text != root.tip;
         interval: 500ms;
         triggered => {
             DevicesState.tip-x = root.absolute-position.x;
