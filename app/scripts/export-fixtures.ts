@@ -2205,7 +2205,8 @@ async function ownsChecks() {
     const lateQuiet = await run("linux", true, () => new Promise((resolve) => (quietGate.release = () => resolve({ protocol: 1, owns: [] }))), quietGate, true);
     for (const c of all) assert(lateQuiet.calls.includes(c), `a late hello with nothing else to change: App calls ${c}`);
     const failed = await run("linux", true, async () => Promise.reject(new Error("daemon away")));
-    assert(failed.owns === P.NO_AREAS && same(guarded(failed.calls), guarded(windows.calls)) && same(failed.plan, windows.plan), "a failed hello leaves every area to the UI");
+    assert(failed.owns === null && guarded(failed.calls).length === 0, "a failed hello leaves no area running (the page waits and reloads on the connection)");
+    for (const [what, done] of Object.entries(failed.plan)) assert(!done, `a failed hello: the plan area does not run (${what})`);
     const stage2 = await run("linux", true, async () => ({ owns: P.POLICY_AREAS }));
     assert(same(stage2.owns, P.POLICY_AREAS), "Stage 2 owns every area");
     for (const c of all) assert(!stage2.calls.includes(c), `Stage 2: App leaves ${c} to the daemon`);

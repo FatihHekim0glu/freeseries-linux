@@ -108,7 +108,15 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
     );
 
     // A click on one of the UI's items goes to the window; "Open" with a window open raises it.
-    let (_, layout) = host.menu_layout();
+    let (rev0, layout) = host.menu_layout();
+    // A patch that changes nothing makes the daemon's tray model say nothing (a LayoutUpdated on every
+    // settings change would wake the shell for no reason).
+    let _ = host.signals(Duration::from_millis(100));
+    ctl("settings_patch", json!({ "patch": { "bypass": false } })).unwrap();
+    assert!(
+        host.signals(Duration::from_millis(300)).is_empty(),
+        "an unchanged setting is no menu signal"
+    );
     // Stage 2: a click on a daemon item is the daemon's action; the window is told the setting, not the click.
     host.menu_click(layout.find("EQ on").unwrap().id);
     let ev = window.wait(
@@ -116,6 +124,14 @@ fn the_tray_registers_mirrors_the_menu_and_launches_or_raises_the_ui() {
         SHORT,
     );
     assert_eq!(ev["data"]["bypass"], json!(true));
+    // A flipped check mark updates that one property: same layout revision, no LayoutUpdated.
+    assert_eq!(
+        host.signals(Duration::from_millis(300)),
+        ["ItemsPropertiesUpdated"]
+    );
+    let (rev1, flipped) = host.menu_layout();
+    assert_eq!(rev1, rev0, "a check mark does not change the layout");
+    assert!(flipped.outline().contains(&"EQ on [ ]".to_string()));
     host.item_call("ProvideXdgActivationToken", |m| m.append1("tok-raise"));
     host.item_call("Activate", |m| m.append2(0i32, 0i32));
     assert_eq!(

@@ -58,6 +58,10 @@ pub fn autostart_refused(debug_build: bool, dev_instance: bool, allowed: bool) -
 }
 
 fn set_tray_menu(call: &Call) -> Result<Value, String> {
+    // The daemon builds its own menu (Stage 2); a window's would replace it.
+    if matches!(call.peer(), Some((crate::ipc::Peer::Ui, _))) {
+        return Err("the daemon owns the tray menu".into());
+    }
     let items: Vec<TrayItem> = call.get("items")?;
     sni::set_menu(&items);
     Ok(Value::Null)

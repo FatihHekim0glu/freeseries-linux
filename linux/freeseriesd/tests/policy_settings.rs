@@ -253,7 +253,11 @@ fn a_kill_during_a_write_leaves_valid_json() {
     let exe = std::env::current_exe().unwrap();
     let mut seed = 12345u64;
     let mut max_n = 0;
+    let mut kills_after_progress = 0;
     for _ in 0..40 {
+        // Each writer starts from n = 0 and is killed once it has written at least once: what is measured
+        // is atomicity, not how many fsync'd writes this disk finishes in a fixed time.
+        write_atomic(&f, br#"{"n":0}"#).unwrap();
         let mut child = std::process::Command::new(&exe)
             .args(["--exact", "writer_child", "--nocapture", "--test-threads=1"])
             .env("FSD_WRITE_LOOP", &f)
@@ -264,7 +268,18 @@ fn a_kill_during_a_write_leaves_valid_json() {
         seed = seed
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        std::thread::sleep(Duration::from_millis(30 + (seed >> 33) % 25));
+        let begun = Instant::now();
+        while begun.elapsed() < Duration::from_secs(10)
+            && std::fs::read_to_string(&f)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|v| v["n"].as_u64())
+                .unwrap_or(0)
+                == 0
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        std::thread::sleep(Duration::from_millis((seed >> 33) % 25));
         child.kill().unwrap();
         child.wait().unwrap();
         let text = std::fs::read_to_string(&f).unwrap();
@@ -277,8 +292,13 @@ fn a_kill_during_a_write_leaves_valid_json() {
             "torn pad at n={n}"
         );
         max_n = max_n.max(n);
+        kills_after_progress += usize::from(n >= 1);
     }
-    assert!(max_n >= 40, "the writer only completed {max_n} writes");
+    assert!(
+        kills_after_progress >= 38 && max_n >= 1,
+        "the writer made no progress in {} of 40 runs",
+        40 - kills_after_progress
+    );
     // The loader sweeps what the killed writers left.
     let leftovers = |d: &Path| {
         std::fs::read_dir(d)

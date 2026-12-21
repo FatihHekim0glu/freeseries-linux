@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::{Call, Handled};
 use crate::daemon::cx;
 use crate::pw::{backend, loopguard, registry::lock};
-use crate::{EngineHandle, engine_host, rt, state};
+use crate::{EngineHandle, engine_host, rt};
 
 /// A band count the analyser accepts, as the Windows shell clamps it.
 fn bands(call: &Call) -> Result<usize, String> {
@@ -67,12 +67,15 @@ fn with_engine(call: &Call, engine: &dyn EngineHandle) -> Result<Value, String> 
             })
         }
         "set_plan" => {
+            // The daemon derives the plan from settings.json (plan area, Stage 2). A window that sent its
+            // own would fight it, and the old Stage 1 write to state.json is gone: refuse the window.
+            if matches!(call.peer(), Some((crate::ipc::Peer::Ui, _))) {
+                return Err("the daemon owns the plan; change settings instead".into());
+            }
             let mut plan: Option<Plan> = call.get("plan")?;
             if let Some(p) = plan.as_mut() {
                 engine_host::cap_plan(p, "set_plan");
             }
-            // Stage 1: the UI's plan is what the next start restores (`state.json`).
-            state::set_plan(json_of(&plan)?);
             engine.set_plan(plan);
             Ok(Value::Null)
         }

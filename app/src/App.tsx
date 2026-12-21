@@ -10,7 +10,7 @@ import type { AgentHost } from "./agent";
 import { DEFAULT_CHANNEL, FLAT } from "./store";
 import type { DaemonSettingsStore, NamedPreset, SavedMic, SavedOutput, SettingsStore } from "./store";
 import { platform } from "./platform";
-import { NO_AREAS, activeOutput, adoptOutputs, assignApp, channelsOf, chooseSetting, comparisonResult, dialBalance, editingChannelOf, editingOutput, findSound, followActive, followMic, followsNow, headsetReport, idleCorrections, isSearching, listeningOutput, matchDbOf, matchHeadphones, mergeBackups, micRoute, monitorOutput, orderedOutputs, ownedAreas, ownsAtStart, placeRound, planOf, planShape, plannedChannels as planChannels, plannedOutputs, replaceSound as replaced, resendSettings, saveCurve, savePreset, soundOf, startedComparison, stepSound, stillComparing, trayState, uiRuns, virtualId, withAdopted, withCorrection, withPreset, withRule, withSound } from "./policy";
+import { activeOutput, adoptOutputs, assignApp, channelsOf, chooseSetting, comparisonResult, dialBalance, editingChannelOf, editingOutput, findSound, followActive, followMic, followsNow, headsetReport, idleCorrections, isSearching, listeningOutput, matchDbOf, matchHeadphones, mergeBackups, micRoute, monitorOutput, orderedOutputs, ownedAreas, ownsAtStart, placeRound, planOf, planShape, plannedChannels as planChannels, plannedOutputs, replaceSound as replaced, resendSettings, saveCurve, savePreset, soundOf, startedComparison, stepSound, stillComparing, trayState, uiRuns, virtualId, withAdopted, withCorrection, withPreset, withRule, withSound } from "./policy";
 import type { Comparison, PolicyArea } from "./policy";
 import { BlindTest, Devices, EarTest, Equalizer, Log, Mic, Mixer, Plugins, PresetPicker, Settings, Setup, channelColor } from "./views";
 
@@ -93,14 +93,15 @@ export default function App(p: {
   const [entries, setEntries] = useState<(LogEntry & { time: string })[]>([]);
   // The policy areas the daemon runs itself (Linux, plan §15): each effect of an area below starts with
   // `runs(area)`. Windows owns none, so everything runs as it always has. Linux: unknown (null) until
-  // the daemon's hello answers, and a hello that fails leaves every area to the UI.
+  // the daemon's hello answers, and stays unknown when it fails (main.tsx reloads on the connection).
   const [owns, setOwns] = useState<readonly PolicyArea[] | null>(() => ownsAtStart(platform, "__TAURI_INTERNALS__" in globalThis));
   const runs = (area: PolicyArea) => uiRuns(owns, area);
   useEffect(() => {
     if (owns) return;
     transport()
       .then((invoke) => invoke("hello", { client: "ui" }))
-      .then((reply) => setOwns(ownedAreas(reply)), () => setOwns(NO_AREAS));
+      // A failed hello leaves `owns` unknown: no area runs here until the page is reloaded on a connection.
+      .then((reply) => setOwns(ownedAreas(reply)), () => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const daemon = (area: PolicyArea) => owns?.includes(area) ?? false;
 

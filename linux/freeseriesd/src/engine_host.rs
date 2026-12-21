@@ -1,8 +1,7 @@
 //! owned by WP09: `Engine::start` with the PipeWire backend and the last plan; Linux `Timing` (retry 500 ms, watch 30 s); pokes on graph changes. Stores the engine with `Daemon::set_engine`.
 //!
 //! Start-up (plan §4 step 6): the audio thread's waker, the engine on its own thread (`engine`, named so the
-//! per-thread wakeup budget can find it), the plan the last run left in `state.json` (Stage 1: the UI sends
-//! the same plan again when it connects), and one registry observer that
+//! per-thread wakeup budget can find it) and one registry observer that
 //! - moves the open session on and notices its target, sources or filter vanishing (`backend::on_event`),
 //! - pokes the engine when the usable outputs may have changed, so a headset coming back is noticed within
 //!   a moment instead of at the next 30 s watch.
@@ -80,28 +79,6 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         }
     });
 
-    // Stage 2: the plan area alone sets the plan (from settings.json), so a plan left in `state.json` by a
-    // Stage 1 run is not restored (WP21 item d).
-    let restore = if crate::policy::plan::enabled() {
-        Ok(None)
-    } else {
-        serde_json::from_value::<Option<Plan>>(crate::state::plan())
-    };
-    match restore {
-        Ok(Some(mut plan)) => {
-            cap_plan(&mut plan, "the plan in state.json");
-            log::info!(
-                "engine: restoring the last plan ({} channels, {} outputs)",
-                plan.channels.len(),
-                plan.outputs.len()
-            );
-            engine.set_plan(Some(plan));
-        }
-        Ok(None) => {}
-        Err(e) => log::warn!(
-            "engine: the last plan in state.json is unusable ({e}); waiting for the UI's"
-        ),
-    }
     Ok(())
 }
 
