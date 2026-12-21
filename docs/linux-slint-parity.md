@@ -7,7 +7,7 @@ Walk W1, partial (deadline hit; machine load made each build 10-17 min). Tests: 
 | Rows | Result |
 |---|---|
 | SU-01, SU-02, SU-04 (steps shown, Create installs "Installed as FreeSeries", Open Devices navigates) | PASS (su_setup_steps) |
-| DV-01, DV-02 ("Takes over when audio starts"), DV-03, DV-13 (empty hint), labels seen in a dump | PASS (text seen) |
+| DV-01, DV-02 ("Takes over when audio starts"), DV-03, DV-13 (empty hint), labels seen in a dump | seen once in a label dump, not asserted by the test (DV-13 is asserted) |
 | DV-16 (Add -> output_add), DV-11 (Down reorders), DV-08 (Play here / Unpin -> chosen), DV-15 (auto switch), DV-12 (Remove) | PASS (dv_outputs_add_order_play_remove) |
 | SU-03 (default output, make_default) | NOT WALKED |
 | DV-04..07, DV-09, DV-10 (drag), DV-14, DV-17..19, DV-21..23, AE-01..05, VS-01..05 | NOT WALKED |

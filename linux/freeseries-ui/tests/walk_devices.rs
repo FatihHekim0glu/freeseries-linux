@@ -1,7 +1,7 @@
+#![cfg(feature = "uitest")]
 //! Parity walk of Devices + Setup (docs/linux-slint-parity.md). Run: UITEST_TEST=walk_devices tools/linux/slint-uitest.sh
 mod common;
 use common::*;
-use serde_json::json;
 use std::time::Duration;
 fn pause(ms: u64) { std::thread::sleep(Duration::from_millis(ms)); }
 
@@ -54,5 +54,4 @@ fn dv_outputs_add_order_play_remove() {
     u.click(&format!("button:Remove {n}"));
     wait_setting("outputs", 5000, |v| v.as_array().is_some_and(|a| a.len() == 1));
     u.shot("devices-final");
-    let _ = json!(null);
 }
