@@ -401,8 +401,6 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         main.post(move || {
             with_follow(|f| {
                 *f.status.borrow_mut() = status;
-                // The window re-reads `snapshot` on this (no polling); a no-op without a window.
-                crate::ipc::emit("status", &serde_json::Value::Null);
                 f.evaluate(Instant::now());
             });
         });

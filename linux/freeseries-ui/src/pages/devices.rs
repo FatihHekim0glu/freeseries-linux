@@ -340,14 +340,6 @@ fn refresh_default() {
         }
     });
 }
-fn refresh_snapshot() {
-    c().call("snapshot", Value::Null, |r| {
-        if let Ok(v) = r {
-            ST.with(|s| s.borrow_mut().status = v.get("status").cloned().unwrap_or(Value::Null));
-            render();
-        }
-    });
-}
 fn refresh_spatial() {
     c().call("spatial_state", Value::Null, |r| {
         ST.with(|s| s.borrow_mut().spatial = r.ok());
@@ -669,12 +661,10 @@ pub fn init(app: &AppWindow, client: &Client) {
             refresh_setup();
         }
     });
-    // The engine started, stopped or moved to another output (one event from the daemon, no polling).
-    client.on_event("status", |_| {
-        shell::refresh_status();
-        if ST.with(|s| s.borrow().visible) {
-            refresh_snapshot();
-        }
+    // The engine started, stopped or moved to another output: the daemon pushes its status (no polling).
+    client.on_event("status", |d| {
+        ST.with(|s| s.borrow_mut().status = d.clone());
+        render();
     });
     client.on_settings(|_| render());
     client.on_conn(|up| {

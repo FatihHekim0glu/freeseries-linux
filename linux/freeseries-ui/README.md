@@ -29,8 +29,8 @@ only while it is shown, so a hidden page costs nothing.
 * Never block the UI thread, never add a polling timer that runs while the page is idle; use daemon events.
 
 * Devices page entry points: `pages::devices::open_correction(output_id)` opens Devices with the AutoEq picker for that output (the
-  Mixer output strip's correction thumb, the presets footer link). The daemon emits `status` (engine started/stopped/moved output,
-  one emit, no timer); the Devices page and the shell re-read `snapshot` on it.
+  Mixer output strip's correction thumb, the presets footer link). The daemon pushes `status` (engine started/stopped/moved output; S0's ui_s0,
+  no timer) and the Devices page uses its payload.
 
 ## Tools (tools/linux/)
 `slint-sandbox.sh build | shot <page> <png> | smoke | budget | run <cmd>`: daemon + window under a private `kwin_wayland --virtual` inside
