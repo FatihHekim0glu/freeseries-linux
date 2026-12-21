@@ -456,10 +456,10 @@ component BandTable inherits Rectangle {
             Rectangle { horizontal-stretch: 1; min-width: 8px; }
             // add band
             VerticalLayout {
-                width: 106px;
+                width: addb.preferred-width + 20px;
                 Rectangle {
                     height: 38px;
-                    FsButton { x: 10px; y: (parent.height - self.height) / 2; text: "Add band"; clicked => { MicState.add-band(); } }
+                    addb := FsButton { x: 10px; y: (parent.height - self.height) / 2; text: "Add band"; clicked => { MicState.add-band(); } }
                 }
             }
             // preamp: its own column behind a rule

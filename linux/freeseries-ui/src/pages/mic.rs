@@ -744,7 +744,8 @@ fn tick() {
             let level = r.as_ref().ok().and_then(|v| v.get("level")).and_then(Value::as_f64).unwrap_or(0.0);
             st(|s| {
                 s.busy_level = false;
-                s.peak = level.max(s.peak * 0.8);
+                let ms = if s.interval == 0 { 66.0 } else { s.interval as f64 };
+                s.peak = level.max(s.peak * 0.8f64.powf(ms / 50.0));
                 // quiet = at or below -60 dBFS (the page says "Silent") for 20 polls in a row
                 s.quiet = if level > 0.001 { 0 } else { (s.quiet + 1).min(20) };
                 match r.as_ref().ok().and_then(|v| v.get("spec")).and_then(Value::as_array) {

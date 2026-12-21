@@ -117,7 +117,7 @@ if [ "$CPU_ONLY" != 1 ]; then
   args=(); for _ in $(seq 25); do args+=("a 30" "w 30"); done
   inp "m 580 400" "${args[@]}" "m 780 300" "w 100" "c" "w 300" "m 440 416" "w 200" "m 443 417" "w 500"
   shot mic-band-table 0 330 1040 370
-  inp "m 485 416" "w 200" "m 489 417" "w 500"
+  inp "m 510 416" "w 200" "m 513 417" "w 500"
   shot mic-x-tooltip 0 330 1040 370
   # NVIDIA Broadcast: the daemon sets the strength to 0 when it is picked (needs a source named like that in the graph)
   args=(); for _ in $(seq 30); do args+=("a -30" "w 30"); done

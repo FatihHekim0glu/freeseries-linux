@@ -19,6 +19,8 @@ static int kc(char ch, int *shift) {
   return 0;
 }
 int main(void) {
+  const char *xr = getenv("XDG_RUNTIME_DIR");
+  if (xr && strncmp(xr, "/run/user/", 10) == 0) { fprintf(stderr, "refusing: user session\n"); return 2; }
   struct wl_display *dpy = wl_display_connect(NULL);
   if (!dpy) { fprintf(stderr, "no display\n"); return 1; }
   struct wl_registry *r = wl_display_get_registry(dpy);
