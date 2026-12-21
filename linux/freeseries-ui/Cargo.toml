@@ -67,6 +67,16 @@ name = "ui"
 path = "tests/ui.rs"
 required-features = ["uitest"]
 
+[[test]]
+name = "walk_headset"
+path = "tests/walk_headset.rs"
+required-features = ["uitest"]
+
+[[test]]
+name = "walk_compare_ear"
+path = "tests/walk_compare_ear.rs"
+required-features = ["uitest"]
+
 [profile.dev]
 opt-level = 1
 
