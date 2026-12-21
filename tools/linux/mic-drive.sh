@@ -95,7 +95,7 @@ micset pw:test.mic true 1
 tone_on
 
 FREESERIES_UI_TRACE=1 "$UI" --page mic >"$W/ui.log" 2>&1 & ui=$!; pids+=("$ui")
-sleep 5; pin; sleep 1
+sleep 4; micset pw:test.mic true 1; sleep 2; pin; sleep 1
 ok() { echo "ok   $*"; }; bad() { echo "FAIL $*"; fail=1; }
 
 if [ "$CPU_ONLY" != 1 ]; then

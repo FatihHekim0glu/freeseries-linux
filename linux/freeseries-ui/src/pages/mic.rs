@@ -90,9 +90,6 @@ thread_local! {
         busy_level: false, busy_snap: false, bands_model: Rc::new(VecModel::default()),
     });
     static TIMER: Timer = Timer::default();
-    // The meter is drawn 20 ms after the analyser of the same poll: two dirty regions that far apart (the meter at the top of
-    // the page, the plot below) are repainted as one bounding box when they change in the same frame.
-    static METER: Timer = Timer::default();
 }
 
 fn st<R>(f: impl FnOnce(&mut St) -> R) -> R {
@@ -692,14 +689,13 @@ fn retime() {
     st(|s| s.on = m.on);
     // 50 ms while the voice moves; 200 ms once the analyser has been silent for a second (20 polls); 1 s while on but not running.
     let quiet = st(|s| s.quiet) >= 20;
-    let want: u64 = if vis && has_cable() && m.on { if running { if quiet { 200 } else { 50 } } else { 1000 } } else { 0 };
+    let want: u64 = if vis && has_cable() && m.on { if running { if quiet { 200 } else { 66 } } else { 1000 } } else { 0 };
     let cur = st(|s| std::mem::replace(&mut s.interval, want));
     if want == cur {
         return;
     }
     if want == 0 {
         TIMER.with(|t| t.stop());
-        METER.with(|t| t.stop());
         st(|s| {
             s.peak = 0.0;
             s.quiet = 0;
@@ -755,17 +751,15 @@ fn tick() {
                     Some(a) => {
                         s.held.resize(a.len(), -84.0);
                         for (h, x) in s.held.iter_mut().zip(a) {
-                            *h = (x.as_f64().unwrap_or(-120.0) as f32).max(*h - 1.35);
+                            *h = (x.as_f64().unwrap_or(-120.0) as f32).max(*h - 1.8);
                         }
                     }
                     None => s.held.clear(),
                 }
             });
-            METER.with(|t| t.start(TimerMode::SingleShot, Duration::from_millis(20), || {
-                let t1 = std::time::Instant::now();
-                render_level();
-                prof("render_level", t1);
-            }));
+            let t1 = std::time::Instant::now();
+            render_level();
+            prof("render_level", t1);
             let t2 = std::time::Instant::now();
             if let Some(app) = window() {
                 render_spec(&app);
@@ -828,7 +822,6 @@ fn page_changed(vis: bool) {
         refresh_lists();
         snapshot();
     } else if let Some(app) = window() {
-        METER.with(|t| t.stop());
         // A hidden page holds no images.
         let ms = app.global::<MicState>();
         ms.set_graph(slint::Image::default());

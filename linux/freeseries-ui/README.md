@@ -44,7 +44,7 @@ only while it is shown, so a hidden page costs nothing.
 ## Tools (tools/linux/)
 `slint-sandbox.sh build | shot <page> <png> | smoke | budget | run <cmd>`: daemon + window under a private `kwin_wayland --virtual` inside
 `tools/pw-sandbox/run.sh` (private runtime dir, D-Bus, PipeWire; nothing reaches the user's screen). `shot` needs the `shot` feature binary
-(built by `build`; test rigs only). `slint-budget.sh [secs] [page]` prints RSS, PSS, Private_Dirty, threads, CPU, wakeups, startup and binary size.
+(built by `build`; test rigs only). `slint-budget.sh [secs] [page]` prints RSS, PSS, Private_Dirty, threads, CPU, wakeups, startup and binary size. `mic-drive.sh` drives the Mic page with real KWin fake-input (tools/linux/fsinput) and measures CPU.
 `tests/smoke.sh` is the headless smoke test.
 
 ## Notes

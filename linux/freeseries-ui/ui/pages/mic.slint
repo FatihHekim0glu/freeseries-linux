@@ -569,8 +569,10 @@ component Graph inherits Rectangle {
 }
 
 export component MicPage inherits Rectangle {
-    changed height => { MicState.viewport-h = self.height; MicState.page-top = self.absolute-position.y; }
-    init => { MicState.viewport-h = self.height; MicState.page-top = self.absolute-position.y; }
+    property <length> page-y: self.absolute-position.y;
+    changed height => { MicState.viewport-h = self.height; }
+    changed page-y => { MicState.page-top = self.page-y; }
+    init => { MicState.viewport-h = self.height; MicState.page-top = self.page-y; }
     PageScroll {
         max-content-width: 1040px;
         content-y <=> MicState.scroll-y;
