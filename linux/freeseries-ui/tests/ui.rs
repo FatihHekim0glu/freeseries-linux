@@ -191,9 +191,10 @@ fn raise_with_a_token_opens_the_page_the_second_launch_names() {
     };
     second("mic");
     u.wait_page("mic");
-    // `compare`: the channel page (of the channel the comparison runs on; none runs here, so the editing channel)
+    // `compare` with no comparison running changes nothing (React's go("compare") does nothing without compare_state)
     second("compare");
-    u.wait_page("channel");
+    pause(800);
+    assert_eq!(u.page()["page"], "mic");
     // the window is still alive and answers after the activation request
     assert!(u.exists("button:Close"));
 }
