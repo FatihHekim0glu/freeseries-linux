@@ -388,7 +388,7 @@ fn mixer_meters_cost_nothing_when_silent_or_hidden() {
     let mut u = Ui::start("mixer-cost", None);
     start_audio(&mut u);
     let pid = u.pid();
-    let mut measure = |label: &str| -> (u64, u64) {
+    let measure = |label: &str| -> (u64, u64) {
         pause(1500);
         let a = proc_cost(pid);
         pause(6000);
@@ -449,4 +449,18 @@ fn mixer_mute_volume_and_the_output_correction_link() {
     // the output strip's correction thumb opens Devices
     u.click("button:Headphone correction");
     u.wait_page("devices");
+}
+
+#[test]
+fn mixer_preset_button_opens_the_picker_on_the_channel_page() {
+    let _g = serial();
+    let mut u = Ui::start("mixer-picker", None);
+    start_audio(&mut u);
+    u.click("button:Mixer");
+    u.wait_page("mixer");
+    u.wait_for("button:has:Preset for");
+    u.click("button:has:Preset for");
+    u.wait_page("channel");
+    // the popover lists the built-in presets
+    u.wait_for("button:has:Flat");
 }
