@@ -49,9 +49,8 @@ fn trigger_centre(u: &mut Ui) -> (f32, f32) {
 }
 
 fn origin(u: &mut Ui) -> (f32, f32) {
-    let t = u.get("button:has:Preset ").expect("trigger");
-    let f = |k: &str| t[k].as_f64().unwrap() as f32;
-    (f("x"), f("y") + f("h") + 6.0)
+    let _ = u;
+    (0.0, 0.0) // the popover is drawn at window level: its elements report window coordinates
 }
 
 fn pclick(u: &mut Ui, o: (f32, f32), sel: &str) {
@@ -60,24 +59,47 @@ fn pclick(u: &mut Ui, o: (f32, f32), sel: &str) {
     u.click_xy(o.0 + f("x") + f("w") / 2.0, o.1 + f("y") + f("h") / 2.0);
 }
 
-/// PK-01: the trigger toggles; PK-08 area: no "Export file" (React has Copy as text only).
+fn expanded(u: &mut Ui) -> bool {
+    u.get("button:has:Preset ").map(|t| t["expanded"].as_bool().unwrap_or(false)).unwrap_or(false)
+}
+
+/// PK-01/02: the trigger toggles, a press outside closes without activating what is underneath, the expanded state
+/// follows; PK-08 area: no "Export file" (React has Copy as text only) and no path row while a portal may exist.
 #[test]
-fn pk_trigger_toggles_and_has_no_export_button() {
+fn pk_popover_toggles_closes_outside_and_has_import_and_copy_only() {
     let _g = serial();
     let mut u = Ui::start("wp-toggle", None);
     start_audio(&mut u);
     open_channel_page(&mut u);
     u.wait_for("button:has:Preset ");
+    assert!(!expanded(&mut u));
     let c = trigger_centre(&mut u);
     u.click_xy(c.0, c.1);
     u.wait_for("listitem:Footsteps");
+    assert!(expanded(&mut u), "trigger not expanded while open");
     assert!(u.exists("button:Import file") && u.exists("button:Copy as text"), "PK-08/10 buttons");
     assert!(!u.exists("button:Export file"), "no Export file button (not in React or PARITY)");
+    assert!(!u.exists("textinput:has:Full path"), "path row before any portal failure");
     u.shot("pk-open");
-    // PK-01 toggle (click on the trigger while open closes it) is NOT fixed: PopupWindow has no `closed` callback in
-    // Slint 1.19 and a FocusScope's has-focus is false once a child (the name field) is focused; see the parity doc.
+    // the trigger again closes it
+    u.click_xy(c.0, c.1);
+    u.wait_gone("listitem:Footsteps");
+    pause(200);
+    assert!(!expanded(&mut u), "trigger still expanded after the toggle");
+    // a press outside closes it and does not reach the page underneath
+    u.click_xy(c.0, c.1);
+    u.wait_for("listitem:Footsteps");
+    let page = u.page();
+    u.click("button:Mixer");
+    u.wait_gone("listitem:Footsteps");
+    pause(200);
+    assert!(!expanded(&mut u), "trigger still expanded after a press outside");
+    assert_eq!(u.page(), page, "the press outside activated what is underneath");
+    u.click_xy(c.0, c.1);
+    u.wait_for("listitem:Footsteps");
     u.key("Escape");
     u.wait_gone("listitem:Footsteps");
+    assert!(!expanded(&mut u));
 }
 
 /// PK-10: Copy as text puts the daemon's text on the clipboard (pasted back into the name field with Ctrl+V).
@@ -95,9 +117,9 @@ fn pk_copy_as_text_reaches_the_clipboard() {
     u.wait_for("button:Copy as text");
     pclick(&mut u, o, "button:Copy as text");
     u.wait_for("button:Copied");
-    pclick(&mut u, o, "textinput:");
+    pclick(&mut u, o, "textinput:has:Name the current");
     u.key("Ctrl+v");
-    let v = u.get("textinput:").map(|e| e["value"].as_str().unwrap_or("").to_string()).unwrap_or_default();
+    let v = u.get("textinput:has:Name the current").map(|e| e["value"].as_str().unwrap_or("").to_string()).unwrap_or_default();
     println!("pasted: {v:?}");
     u.shot("pk-copied");
     assert!(v.contains("Preamp:") || v.contains("Filter 1: ON"), "clipboard text did not arrive: {v:?}");

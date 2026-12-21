@@ -241,8 +241,18 @@ pub fn init(app: &AppWindow, client: &Client) {
     let weak = app.as_weak();
     st.on_import_file(move || {
         let weak = weak.clone();
-        portal::open_with("Import an Equalizer APO preset", &[portal::PRESET_FILES], move |path| {
-            let Some(path) = path else { return };
+        portal::open_checked("Import an Equalizer APO preset", &[portal::PRESET_FILES], move |o| {
+            let path = match o {
+                portal::Outcome::Picked(Some(p)) => p,
+                portal::Outcome::Picked(None) => return,
+                // No portal here (PK-08): show the typed-path row instead.
+                portal::Outcome::NoPortal => {
+                    if let Some(app) = weak.upgrade() {
+                        app.global::<PresetsState>().set_no_portal(true);
+                    }
+                    return;
+                }
+            };
             import_path(weak.clone(), chan(), path.to_string_lossy().into_owned());
         });
     });

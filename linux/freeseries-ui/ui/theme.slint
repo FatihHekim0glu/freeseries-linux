@@ -476,6 +476,7 @@ export component FsText inherits Rectangle {
         enabled: root.enabled;
         input-type: root.input-type;
         single-line: true;
+        accessible-label: root.placeholder;
         text <=> root.text;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }

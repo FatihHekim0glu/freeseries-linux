@@ -27,10 +27,13 @@ export global PresetsState {
     in property <bool> rule-enabled: false;
     in-out property <string> error;               // the amber notice inside the popover
     in-out property <bool> copied: false;
+    in property <bool> no-portal: false;          // no xdg-desktop-portal FileChooser: offer the typed path (PK-08)
     in-out property <int> open-request: 0;        // +1 opens the popover (when the picker is shown already)
     in-out property <bool> open-pending: false;   // open as soon as the picker exists (after a navigation)
     in property <length> max-h: 600px;            // window height - 80 (PK-02)
-    in-out property <bool> popup-open: false;     // for the trigger's expanded state
+    in-out property <bool> popup-open: false;     // the popover is shown (PresetPopover at window level) and the trigger expanded
+    in-out property <length> anchor-x: 0px;       // where the popover goes: under the trigger, window coordinates
+    in-out property <length> anchor-y: 0px;
     in-out property <int> close-request: 0;       // +1 closes it (Rust: after an import or a compare start)
 
     callback opened();                            // the popover was opened: refresh the device rule and the text
@@ -102,15 +105,15 @@ export component PresetPicker inherits Rectangle {
     init => { if (PresetsState.open-pending) { PresetsState.open-pending = false; root.open(); } }
     changed req => { PresetsState.open-pending = false; if (!Shell.comparing) { root.open(); } }
     changed creq => { root.shut(); }
-    function shut() { PresetsState.popup-open = false; pop.close(); }
+    function shut() { PresetsState.popup-open = false; }
     function open() {
         PresetsState.error = "";
         PresetsState.opened();
+        PresetsState.anchor-x = trigger.absolute-position.x;
+        PresetsState.anchor-y = trigger.absolute-position.y + trigger.height + 6px;
         PresetsState.popup-open = true;
-        pop.show();
     }
 
-    trigger-focus := FocusScope { width: 0px; height: 0px; }
     trigger := Rectangle {
         y: (parent.height - self.height) / 2;
         height: Theme.control-h;
@@ -137,15 +140,25 @@ export component PresetPicker inherits Rectangle {
             }
             Chevron { y: (parent.height - self.height) / 2; }
         }
-        ta := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { if (PresetsState.popup-open) { root.shut(); } else { root.open(); } } }
     }
 
-    pop := PopupWindow {
-        x: 0px;
-        y: root.height / 2 + Theme.control-h / 2 + 6px;
-        width: 380px;
-        height: Math.min(inner.preferred-height + 28px, PresetsState.max-h);
-        close-policy: close-on-click-outside;
+    // "Copied" goes back after 2 s; the timer only runs while it shows.
+    Timer {
+        running: PresetsState.copied;
+        interval: 2s;
+        triggered => { PresetsState.copied = false; }
+    }
+}
+
+// The popover itself, drawn at window level (app.slint) while PresetsState.popup-open: Slint 1.19 swallows every
+// press outside a PopupWindow and has no "closed" callback, so the open state could not follow a click-outside.
+// Here the window's scrim (app.slint) closes it, and everything goes through PresetsState.popup-open.
+export component PresetPopover inherits Rectangle {
+    function shut() { PresetsState.popup-open = false; }
+    width: 380px;
+    height: Math.min(inner.preferred-height + 28px, PresetsState.max-h);
+    forward-focus: esc;
         Rectangle {
             background: Theme.popover;
             border-radius: Theme.r-panel;
@@ -156,7 +169,7 @@ export component PresetPicker inherits Rectangle {
               width: parent.width;
               height: parent.height;
               key-pressed(e) => {
-                if (e.text == Key.Escape) { root.shut(); trigger-focus.focus(); return accept; }
+                if (e.text == Key.Escape) { root.shut(); return accept; }
                 reject
               }
             fl := Flickable {
@@ -219,7 +232,7 @@ export component PresetPicker inherits Rectangle {
                             }
                         }
                     }
-                    HorizontalLayout {
+                    if PresetsState.no-portal: HorizontalLayout {
                         spacing: 8px;
                         ipath := FsText {
                             placeholder: "Full path of a preset file";
@@ -325,12 +338,4 @@ export component PresetPicker inherits Rectangle {
                 opacity: 0;
             }
         }
-    }
-
-    // "Copied" goes back after 2 s; the timer only runs while it shows.
-    Timer {
-        running: PresetsState.copied;
-        interval: 2s;
-        triggered => { PresetsState.copied = false; }
-    }
 }

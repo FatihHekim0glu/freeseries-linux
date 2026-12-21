@@ -146,20 +146,20 @@ all PASS:
 * closing leaves no UI process and the daemon keeps running; the next `open_ui` opens again.
 
 ## Presets, Mixer
-W5 walk (2026-12-21). Evidence = real-input uitests (`tests/ui.rs` `presets_*`, `mixer_*` from P2/P3; `tests/walk_presets.rs`, run with `UITEST_TEST=walk_presets tools/linux/slint-uitest.sh`). `walk_mixer.rs` was NOT written (deadline). Rows not named here were not re-walked by W5.
+W5 walk (2026-12-21). Evidence = real-input uitests (`tests/ui.rs` `presets_*`, `mixer_*` from P2/P3; `tests/walk_presets.rs`, run with `UITEST_TEST=walk_presets tools/linux/slint-uitest.sh`). `walk_mixer.rs` was NOT written (deadline): MXR-01..07, 09..12, 15, 16, 18, 20..24 and OUT-01, 02, 04, 06 are OPEN, OUT-05 (balance) and MXR-22 NOT SEEN; a follow-up package should write it (balance drag/snap/double-click, empty strip placeholder, add-channel card, readout, `move_app` error notice) and `rpc/ui_mixer_levels.rs` for MXR-22. Rows not named here were not re-walked by W5.
 
 | Row | State | Evidence / what is open |
 |---|---|---|
-| PK-01 trigger opens, expanded state | seen | `walk_presets` `pk_trigger_toggles_...`, `presets_pick_save_...` |
-| PK-01 click on trigger while open closes it | OPEN | The press closes the popup (click-outside), the click then reopens it. Slint 1.19 PopupWindow has no `closed` callback (compile error), and a FocusScope's `has-focus` goes false as soon as a child (the name field) is focused, so it cannot stand in. Tried and reverted. Needs a different approach (e.g. `close-policy: no-auto-close` plus own outside handling). |
-| PK-02 Escape closes | seen | `presets_pick_save_...` |
+| PK-01 trigger opens, expanded state | seen | `walk_presets` `pk_popover_toggles_closes_outside_...` reads the trigger's `expanded` (the uitest `describe` now reports it): true while open, false after the toggle, after a press outside and after Escape. The popover is no longer a Slint PopupWindow (1.19 swallows every press outside one and has no `closed` callback, so the state could go stale): it is drawn at window level while `PresetsState.popup-open`, over a scrim that closes it. |
+| PK-01 click on trigger while open closes it | seen | same test: the scrim takes the press, so the trigger click closes and does not reopen. |
+| PK-02 Escape closes, press outside closes without activating what is underneath | seen | same test (a press on the Mixer button while open closes the popover and the page stays). |
 | PK-02 focus on current row / focus back to trigger | OPEN | unchanged |
 | popover x after Save | OPEN | unchanged (popup keeps the x it opened at) |
 | PK-03/04/06 pick, save, built-in refusal, delete | seen | `presets_pick_save_import_and_delete` |
-| PK-08 import by typed path | seen | same test |
+| PK-08 import by typed path | seen | `presets_pick_save_import_and_delete`: the path row is hidden at first and appears after "Import file" finds no portal (portal.rs `Outcome::NoPortal`: ServiceUnknown / NameHasNoOwner / no bus), as in PARITY; a typed path then imports. |
 | PK-08 import through the portal | NOT SEEN | no fake FileChooser portal on the sandbox bus is wired into the uitest; `linux/freeseriesd/tests/portal.rs` exercises the daemon side only. |
 | PK-10 Copy as text reaches the clipboard | seen | `pk_copy_as_text_reaches_the_clipboard`: after the click the text is pasted back with Ctrl+V into the name field inside the window (Wayland selection of the private compositor); no external reader (`wl-paste`) in the sandbox. "Copied" revert after 2 s not timed. |
-| "Export file" button | FIXED | removed (button, `export-file` callback, handler); not in React or PARITY. The daemon's `preset_export_file` rpc remains, unused. |
+| "Export file" button | FIXED | removed (button, `export-file` callback, handler, `portal::save_with`, and the daemon rpc `preset_export_file`); not in React or PARITY. |
 | PK-12 blind compare Start, PK-13 device rule | seen | `presets_device_rule_and_blind_compare_start` |
 | MXR-13/14 drag between strips, arrow keys | seen (P3) | `mixer_drag_an_app_between_channels_pins_and_restores` (real `pw-cat` clients) |
 | MXR-17/19 fader drag, mute | seen (P3) | `mixer_mute_volume_and_the_output_correction_link` |

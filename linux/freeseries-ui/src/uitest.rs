@@ -129,6 +129,7 @@ fn describe(e: &ElementHandle) -> Value {
         "value": e.accessible_value().map(|s| s.to_string()),
         "checked": e.accessible_checked(),
         "description": e.accessible_description().map(|s| s.to_string()),
+        "expanded": e.accessible_expanded(),
         "enabled": e.accessible_enabled(),
         "id": e.id().map(|s| s.to_string()),
         "x": p.x, "y": p.y, "w": s.width, "h": s.height,

@@ -5,7 +5,7 @@
 import { Theme, Swatch, StatusDot, Toast, Cap, Tooltip } from "theme.slint";
 import { Shell, Titles, NavItem } from "shell.slint";
 import { EqPage, EqHeader, EqState } from "pages/eq.slint";
-import { PresetPicker, PresetsState } from "pages/presets.slint";
+import { PresetPicker, PresetPopover, PresetsState } from "pages/presets.slint";
 import { MixerPage, MixerState } from "pages/mixer.slint";
 import { DevicesPage, SetupPage, DevicesState } from "pages/devices.slint";
 import { MicPage, MicHeader, MicState } from "pages/mic.slint";
@@ -143,6 +143,7 @@ export component AppWindow inherits Window {
     min-height: 600px;
     default-font-size: Theme.fs-body;
     // Everything else the shell needs from Rust is in the Shell global (shell.slint).
+    property <string> page-now: Shell.page;
 
     HorizontalLayout {
         // ---- sidebar ----
@@ -301,6 +302,19 @@ export component AppWindow inherits Window {
             }
         }
     }
+
+    // the presets popover: a scrim under it takes the press anywhere else, closes it and swallows the press (PK-02), so
+    // the trigger's expanded state always follows it; leaving the page drops it too
+    if PresetsState.popup-open: TouchArea {
+        width: root.width;
+        height: root.height;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { PresetsState.close-request += 1; } }
+    }
+    if PresetsState.popup-open: PresetPopover {
+        x: Math.max(0px, Math.min(PresetsState.anchor-x, root.width - self.width - 8px));
+        y: PresetsState.anchor-y;
+    }
+    changed page-now => { PresetsState.popup-open = false; }
 
     // the close button's tooltip: the window ends, the daemon keeps the audio running (no hover timer)
     Tooltip {
