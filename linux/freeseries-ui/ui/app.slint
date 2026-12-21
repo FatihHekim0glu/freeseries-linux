@@ -91,6 +91,12 @@ component StatusButton inherits Rectangle {
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// A strip that moves the window (compositor move once the pointer has travelled a few pixels, so a click is still
+// a click) and maximizes or restores it on a double click. Buttons and pickers above it keep their own presses.
+component DragRegion inherits WindowMoveArea {
+    TouchArea { double-clicked => { Shell.win-toggle-maximize(); } }
+}
+
 component WinButton inherits Rectangle {
     in property <string> glyph;
     in property <string> label;
@@ -116,8 +122,10 @@ component WinButton inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "FreeSeries";
+    title: Shell.dev ? "FreeSeries (dev)" : "FreeSeries";
     no-frame: true;
+    // The compositor-driven resize of all 8 edges and corners (winit's drag_resize_window with the matching cursors),
+    // the same strip as the React window's eight handles; the minimum size is the Window's min-width/min-height.
     resize-border-width: 6px;
     background: Theme.ground;
     preferred-width: 1040px;
@@ -138,24 +146,27 @@ export component AppWindow inherits Window {
                 // brand (drag region)
                 Rectangle {
                     height: 42px;
-                    Text {
-                        x: 22px;
-                        y: parent.height - self.height;
-                        text: "FreeSeries";
-                        font-size: 14px;
-                        font-weight: 650;
-                        color: Theme.ink;
+                    HorizontalLayout {
+                        padding-left: 22px;
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: "FreeSeries";
+                            font-size: 14px;
+                            font-weight: 650;
+                            color: Theme.ink;
+                            vertical-alignment: bottom;
+                        }
+                        if Shell.dev: Rectangle {
+                            y: parent.height - self.height - 1px;
+                            width: 30px;
+                            height: 17px;
+                            border-radius: Theme.r-tag;
+                            background: Theme.amber-wash;
+                            Text { text: "dev"; font-size: Theme.fs-note; font-weight: 600; color: Theme.amber; horizontal-alignment: center; vertical-alignment: center; }
+                        }
                     }
-                    if Shell.dev: Rectangle {
-                        x: 22px + 82px;
-                        y: parent.height - 18px;
-                        width: 30px;
-                        height: 17px;
-                        border-radius: Theme.r-tag;
-                        background: Theme.amber-wash;
-                        Text { text: "dev"; font-size: Theme.fs-note; font-weight: 600; color: Theme.amber; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                    TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Shell.win-drag(); } } }
+                    DragRegion { }
                 }
                 // channel colour codes (drag region)
                 Rectangle {
@@ -168,7 +179,7 @@ export component AppWindow inherits Window {
                         if Shell.channels.length == 0: Rectangle { width: 18px; height: 5px; border-radius: 3px; background: Theme.game; }
                         for c in Shell.channels: Rectangle { width: 18px; height: 5px; border-radius: 3px; background: c.color; }
                     }
-                    TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Shell.win-drag(); } } }
+                    DragRegion { }
                 }
                 // primary navigation
                 Flickable {
@@ -234,10 +245,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: Theme.toolbar-h;
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
-                TouchArea {
-                    pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Shell.win-drag(); } }
-                    double-clicked => { Shell.win-toggle-maximize(); }
-                }
+                DragRegion { }
                 HorizontalLayout {
                     padding-left: Theme.sp-xxl;
                     spacing: Theme.sp-md;
@@ -261,7 +269,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         WinButton { glyph: "M1 5 L9 5"; label: "Minimize"; clicked => { Shell.win-minimize(); } }
                         WinButton { glyph: "M1.5 1.5 L8.5 1.5 L8.5 8.5 L1.5 8.5 Z"; label: "Maximize"; clicked => { Shell.win-toggle-maximize(); } }
-                        WinButton { glyph: "M1.5 1.5 L8.5 8.5 M8.5 1.5 L1.5 8.5"; label: "Close"; close: true; clicked => { Shell.win-close(); } }
+                        WinButton { glyph: "M1.5 1.5 L8.5 8.5 M8.5 1.5 L1.5 8.5"; label: "Close. Audio keeps running."; close: true; clicked => { Shell.win-close(); } }
                     }
                 }
             }

@@ -204,7 +204,8 @@ fn deliver_conn(up: bool) {
     REG.with(|r| r.borrow_mut().up = up);
     if up {
         // A fresh connection: what we hold may be stale. Re-read the settings, then tell the pages.
-        Client::get().call("state_get", Value::Null, |res| {
+        // `ui_state_get`, not `state_get`: that one answers `{}` until the first UI patch (the Windows UI's import cue).
+        Client::get().call("ui_state_get", Value::Null, |res| {
             if let Ok(Value::Object(m)) = res {
                 REG.with(|r| {
                     let mut r = r.borrow_mut();

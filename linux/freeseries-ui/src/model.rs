@@ -1,5 +1,6 @@
-//! Device and channel helpers shared by the shell and the pages: the Rust side of app/src/devices.ts and
-//! policy.ts `channelsOf` (Linux only, so everything is decided by the daemon's `role`).
+//! Device helpers shared by the pages (the Rust side of app/src/devices.ts). The channel list, `shortName` of the
+//! sidebar and the first-page rule are the daemon's (`ui_shell`); `short_name` stays for pages that name a device
+//! they already hold (the daemon's `ui_shell.names` carries the same for every listed device).
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,65 +57,14 @@ pub fn find_cable_input(devices: &[Device]) -> Option<&Device> {
     devices.iter().find(|d| is_role(d, &["micFeed"]))
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Channel {
-    /// Stable key settings are stored under: main, media, chat.
-    pub key: String,
-    pub label: String,
-    pub device: Device,
-}
-
-/// One channel per FreeSeries virtual device, the main one first; a manually picked `source` is one channel too.
-pub fn channels_of(devices: &[Device], source: Option<&str>) -> Vec<Channel> {
-    if let Some(main) = find_virtual(devices) {
-        let extras: Vec<Channel> = devices
-            .iter()
-            .filter(|d| d.id != main.id && is_role(d, &["main", "media", "chat"]))
-            .map(|d| {
-                let key = d.role.clone().unwrap_or_else(|| d.id.clone());
-                let label = match d.role.as_deref() {
-                    Some("media") => "Media".to_string(),
-                    Some("chat") => "Chat".to_string(),
-                    _ => short_name(&d.name),
-                };
-                Channel { key, label, device: d.clone() }
-            })
-            .collect();
-        let mut v = vec![Channel { key: "main".into(), label: if extras.is_empty() { "Everything" } else { "Game" }.into(), device: main.clone() }];
-        v.extend(extras);
-        return v;
-    }
-    match source {
-        Some(id) if !id.is_empty() => {
-            let device = devices.iter().find(|d| d.id == id).cloned().unwrap_or(Device { id: id.into(), name: String::new(), channels: 2, sample_rate: 48000, spatial: false, role: None });
-            vec![Channel { key: "main".into(), label: "Everything".into(), device }]
-        }
-        _ => vec![],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn short_name_takes_the_bracketed_part() {
         assert_eq!(short_name("Headphones (8- Arctis Nova Pro Wireless)"), "Arctis Nova Pro Wireless");
         assert_eq!(short_name("Speakers (Realtek)"), "Realtek");
         assert_eq!(short_name("Plain"), "Plain");
-    }
-
-    #[test]
-    fn channels_follow_the_roles() {
-        let d = parse_devices(&json!([
-            {"id": "a", "name": "FreeSeries", "channels": 2, "sampleRate": 48000, "role": "main"},
-            {"id": "b", "name": "FreeSeries Media", "channels": 2, "sampleRate": 48000, "role": "media"},
-            {"id": "c", "name": "Speakers", "channels": 2, "sampleRate": 48000}
-        ]));
-        let c = channels_of(&d, None);
-        assert_eq!(c.iter().map(|c| (c.key.as_str(), c.label.as_str())).collect::<Vec<_>>(), vec![("main", "Game"), ("media", "Media")]);
-        assert!(channels_of(&d[2..], None).is_empty());
-        assert_eq!(channels_of(&d[2..], Some("c"))[0].label, "Everything");
     }
 }

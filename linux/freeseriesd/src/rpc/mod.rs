@@ -26,6 +26,7 @@ pub mod ui_presets;
 pub mod ui_s0;
 pub mod ui_s7;
 pub mod ui_settings;
+pub mod ui_shell;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -267,6 +268,7 @@ pub fn dispatch(call: &Call) -> Handled {
         ui_presets::handle,
         ui_headset::handle,
         ui_settings::handle,
+        ui_shell::handle,
     ];
     for h in HANDLERS {
         match h(call) {

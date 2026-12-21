@@ -32,6 +32,15 @@ only while it is shown, so a hidden page costs nothing.
   Mixer output strip's correction thumb, the presets footer link). The daemon pushes `status` (engine started/stopped/moved output; S0's ui_s0,
   no timer) and the Devices page uses its payload.
 
+* The sidebar is the daemon's: `ui_shell {}` (channels, short names, status line, battery rule, first page, `hasPlugins`, mic detail,
+  `compareChannel`; rpc/ui_shell.rs) is asked again on `devices`/`status`/`headset`/`settings-changed` and on reconnect, one request at a
+  time. `ui_state_get {}` replaces `state_get` (which answers `{}` before the first UI patch). `shell::refresh()` asks again.
+* Shared widgets are controlled: `FsSwitch`, `FsSlider`, `FsFader`, `Select`, `Segmented` never assign their own `checked`/`value`/
+  `current`. They call `toggled(new)` / `changed(v)` / `selected(i)` / `picked(i)` and the page sets the property (a two-way binding is
+  fine, but the page's callback must set it). A slider shows the pointer while it is pressed.
+* `StatusDot` pulses (state "reconnecting") with a 600 ms timer that exists only while a dot pulses.
+* `--selftest`: hello as `ctl` + one `list_outputs`, exit 0/1, no window.
+
 ## Tools (tools/linux/)
 `slint-sandbox.sh build | shot <page> <png> | smoke | budget | run <cmd>`: daemon + window under a private `kwin_wayland --virtual` inside
 `tools/pw-sandbox/run.sh` (private runtime dir, D-Bus, PipeWire; nothing reaches the user's screen). `shot` needs the `shot` feature binary
@@ -41,7 +50,8 @@ only while it is shown, so a hidden page costs nothing.
 ## Notes
 * Font: the system's (fontconfig), as in the React UI (it ships no font file); Slint has no tabular-figure switch.
 * `vendor/blocking` is `blocking` 1.7.0 with the 500 ms idle wakeup removed (zbus pulls it in): 0 wakeups when idle instead of 2 per second.
-* Wayland focus on `raise` is best effort: winit 0.30 cannot apply an XDG activation token to a window that exists already.
+* Wayland focus on `raise`: `src/activation.rs` applies the launcher's XDG activation token to the existing window (xdg_activation_v1 through
+  a foreign-display wayland-client connection); without a token (or on X11) it falls back to `focus_window` and a request for attention.
 
 ## Interaction tests (clicks, drags, wheel, typing, keys)
 The headless compositor cannot inject input, so with `--features uitest` (never in the dist build) the window drives itself:
