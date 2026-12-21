@@ -17,6 +17,9 @@ rust-version = "1.88"
 # (the daemon owns the tray), no accessibility stack, no Qt. System fonts through fontconfig: the React UI
 # ships no font file either.
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "software-renderer-systemfonts", "compat-1-18", "unstable-winit-030"] }
+# The platform wrapper in src/quiet.rs (steady caret, see there): the same crates slint already pulls.
+i-slint-core = "=1.19.1"
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 # libdbus for the xdg-desktop-portal FileChooser, as in the daemon (no zbus of our own, no GTK).
 dbus = { version = "=0.9.12", default-features = false }
