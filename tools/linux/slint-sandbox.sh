@@ -10,6 +10,8 @@
 #   tools/linux/slint-sandbox.sh smoke                       window starts, connects, shows daemon state, closes,
 #                                                            nothing is left (exit 0 = all PASS)
 #   tools/linux/slint-sandbox.sh budget [secs] [page]        RSS/PSS/Private_Dirty/threads/CPU/startup (slint-budget.sh)
+#   tools/linux/slint-sandbox.sh budget-assert [secs] [page]  the same, then FAIL when the open window is over its limits
+#                                                            (RSS_KB, PSS_KB, PD_KB, THREADS, CPU_MILLI [1/1000 %], CSW_PER_S [x100], START_MS)
 #   tools/linux/slint-sandbox.sh run <cmd...>                run <cmd> with the daemon + compositor up (env: UI, UI_SHOT)
 #
 # Env: CARGO_TARGET_DIR (default <repo>/linux/freeseries-ui/target-ui), FREESERIESD (daemon binary),
@@ -123,5 +125,27 @@ budget)
   echo "CPU over ${secs} s idle: $(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%.3f", (b-a)/t/s*100}') %  ($((c1 - c0)) ticks)"
   echo "context switches over ${secs} s idle: $((v1 - v0)) ($(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%.2f", (b-a)/s}')/s)"
   echo "VmRSS after: $(status_kb $ui VmRSS) kB" ;;
+budget-assert)
+  secs=${1:-20}; page=${2:-mixer}; ticks=$(getconf CLK_TCK)
+  # Limits: a little above the measured open window (docs/linux-measurements.md, "Slint window"), dist build, mixer page.
+  lim_rss=${RSS_KB:-__RSS__}; lim_pss=${PSS_KB:-__PSS__}; lim_pd=${PD_KB:-__PD__}; lim_thr=${THREADS:-__THR__}
+  lim_cpu=${CPU_MILLI:-__CPU__}; lim_csw=${CSW_PER_S_X100:-__CSW__}
+  "$UI" --page "$page" >"$W/ui.log" 2>&1 & ui=$!; pids+=("$ui")
+  for _ in $(seq 100); do [ "$(vis)" = N1 ] && break; sleep 0.2; done
+  sleep 4
+  c0=$(awk '{print $14+$15}' /proc/$ui/stat); v0=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
+  sleep "$secs"
+  c1=$(awk '{print $14+$15}' /proc/$ui/stat); v1=$(cat /proc/$ui/task/*/status | awk '/^(non)?voluntary_ctxt_switches/ {s+=$2} END{print s}')
+  rss=$(status_kb $ui VmRSS); pss=$(smaps $ui Pss); pd=$(smaps $ui Private_Dirty); thr=$(ls /proc/$ui/task | wc -l)
+  cpu=$(awk -v a=$c0 -v b=$c1 -v t=$ticks -v s=$secs 'BEGIN{printf "%d", (b-a)/t/s*100000}')
+  csw=$(awk -v a=$v0 -v b=$v1 -v s=$secs 'BEGIN{printf "%d", (b-a)/s*100}')
+  echo "open window ($page, ${secs} s idle): RSS $rss kB, PSS $pss kB, Private_Dirty $pd kB, threads $thr, CPU $cpu/1000 %, context switches $csw/100 per s"
+  le() { if [ "$2" -le "$3" ]; then echo "PASS $1 $2 <= $3"; else echo "FAIL $1 $2 > $3"; fail=1; fi; }
+  le "RSS kB" "$rss" "$lim_rss"; le "PSS kB" "$pss" "$lim_pss"; le "Private_Dirty kB" "$pd" "$lim_pd"
+  le "threads" "$thr" "$lim_thr"; le "CPU (1/1000 %)" "$cpu" "$lim_cpu"; le "context switches (x100 per s)" "$csw" "$lim_csw"
+  kscript 'workspace.windowList().forEach(function(w){ if (w.caption == "FreeSeries") w.closeWindow(); });'
+  for _ in $(seq 30); do [ -d /proc/$ui ] || break; sleep 0.1; done
+  check "closing the window exits the process" "$([ -d /proc/$ui ] && echo alive || echo gone)" gone
+  exit $fail ;;
 *) echo "unknown mode '$mode'" >&2; exit 2 ;;
 esac

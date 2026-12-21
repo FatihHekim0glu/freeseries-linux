@@ -36,10 +36,11 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel git sudo rustup nodejs npm clang pkgconf \
             pipewire libpipewire wireplumber dbus curl jq namcap \
             webkit2gtk-4.1 gtk3 libsoup3 librsvg \
-            pipewire-audio pipewire-pulse llvm kwin
+            pipewire-audio pipewire-pulse llvm kwin fontconfig libxkbcommon wayland
           # pipewire-audio: the builtin and sofa filter-graph plugins (sandbox_spatial fails without them;
           #   it brings libmysofa). pipewire-pulse: pacat for the pulse tests. llvm: llvm-rc for the winapp
-          #   stage. kwin: the private headless KWin of the two idle tests of the desktop stage.
+          #   stage. kwin: the private headless KWin of the two idle tests of the desktop stage and of the slint
+          #   stage (the native window: smoke test and the open-window memory/CPU budget). fontconfig: the window's fonts.
           # If a first run dies on pacman's Landlock sandbox in the container, add --disable-sandbox.
           # kwin_wayland carries file capability cap_sys_nice=ep: the kernel refuses to exec it (EPERM) when the
           #   container's bounding set lacks CAP_SYS_NICE (Docker's default). The container is thrown away.
@@ -72,7 +73,7 @@ jobs:
       - name: Rust toolchain
         run: sudo -u builder -H bash -c 'rustup default stable && rustup component add clippy && rustup target add x86_64-pc-windows-gnu'
 
-      - name: Lint, test, clippy, sandbox, desktop, UI, client, Windows checks, package
+      - name: Lint, test, clippy, sandbox, desktop, UI, Slint window (smoke + budget), client, Windows checks, package
         run: sudo -u builder -H --preserve-env=CARGO_TERM_COLOR,CARGO_INCREMENTAL,CI_REQUIRE_ALL,CARGO_HOME,RUSTUP_HOME,GITHUB_WORKSPACE bash -c 'cd "$GITHUB_WORKSPACE" && tools/ci-linux.sh'
 
       - uses: actions/upload-artifact@v4

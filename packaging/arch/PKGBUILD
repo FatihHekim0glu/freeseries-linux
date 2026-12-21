@@ -8,11 +8,16 @@
 # `BUILDDIR=$PWD/../../target/makepkg PKGDEST=... makepkg` or scripts/upgrade.sh to keep the tree clean.
 #
 # Split package (plan section 16):
-#   freeseries     the headless daemon, user unit, udev rule, desktop file, icons
-#   freeseries-ui  the thin Tauri/WebKitGTK client (/usr/bin/freeseries)
+#   freeseries            the headless daemon, user unit, udev rule, desktop file, icons
+#   freeseries-ui         the native Slint window (/usr/bin/freeseries): software renderer, no GPU, no WebKit, no GTK
+#   freeseries-ui-webkit  OPTIONAL, the thin Tauri/WebKitGTK client (/usr/bin/freeseries-webkit); built only with
+#                         FREESERIES_WEBKIT=1 in the environment (it needs node, npm, webkit2gtk and gtk3 to build).
+#                         To use it instead of the Slint window: Environment=FREESERIES_UI=/usr/bin/freeseries-webkit in
+#                         a drop-in of the user unit (systemctl --user edit freeseriesd) and run the app as freeseries-webkit.
 
 pkgbase=freeseries
 pkgname=(freeseries freeseries-ui)
+[ -z "${FREESERIES_WEBKIT:-}" ] || pkgname+=(freeseries-ui-webkit)
 pkgver=0.3.0
 pkgrel=1
 pkgdesc='Parametric EQ and virtual mixer for PipeWire (SteelSeries Sonar alternative)'
@@ -20,8 +25,9 @@ arch=(x86_64)
 url='https://github.com/noxire-dev/freeseries'
 license=(AGPL-3.0-or-later)
 # Build tools, plus every runtime dependency of the split packages (namcap requires them here).
-makedepends=(rust clang pkgconf nodejs npm
-			 dbus libpipewire pipewire pipewire-audio wireplumber webkit2gtk-4.1 gtk3)
+makedepends=(rust clang pkgconf
+			 dbus libpipewire pipewire pipewire-audio wireplumber)
+[ -z "${FREESERIES_WEBKIT:-}" ] || makedepends+=(nodejs npm webkit2gtk-4.1 gtk3)
 options=(!debug !lto)
 
 # makepkg sources this file with the current directory set to packaging/arch/.
@@ -31,9 +37,12 @@ prepare() {
 	cd "$_root"
 	export RUSTUP_TOOLCHAIN=stable
 	cargo fetch --locked --target $CARCH-unknown-linux-gnu
-	cargo fetch --locked --target $CARCH-unknown-linux-gnu --manifest-path app/src-tauri/Cargo.toml
-	cd app
-	npm ci --no-audit --no-fund
+	cargo fetch --locked --target $CARCH-unknown-linux-gnu --manifest-path linux/freeseries-ui/Cargo.toml
+	if [ -n "${FREESERIES_WEBKIT:-}" ]; then
+		cargo fetch --locked --target $CARCH-unknown-linux-gnu --manifest-path app/src-tauri/Cargo.toml
+		cd app
+		npm ci --no-audit --no-fund
+	fi
 }
 
 build() {
@@ -41,10 +50,14 @@ build() {
 	export RUSTUP_TOOLCHAIN=stable
 	# The daemon: [profile.dist] (fat LTO, codegen-units=1, panic=abort, strip=symbols).
 	CARGO_TARGET_DIR="$srcdir/target" cargo build --profile dist --frozen -p freeseriesd
-	# The client: tauri build runs `npm run build` (beforeBuildCommand), enables the
-	# custom-protocol feature, merges tauri.linux.conf.json. --no-bundle: no deb/rpm/AppImage.
-	cd app
-	CARGO_TARGET_DIR="$srcdir/target-ui" npm run tauri -- build --no-bundle -- --frozen
+	# The window: its own workspace and lock file, [profile.dist] (fat LTO, opt-level s, panic=abort, strip).
+	(cd linux/freeseries-ui && CARGO_TARGET_DIR="$srcdir/target-slint" cargo build --profile dist --frozen)
+	if [ -n "${FREESERIES_WEBKIT:-}" ]; then
+		# The optional WebKit client: tauri build runs `npm run build` (beforeBuildCommand), enables the
+		# custom-protocol feature, merges tauri.linux.conf.json. --no-bundle: no deb/rpm/AppImage.
+		cd app
+		CARGO_TARGET_DIR="$srcdir/target-ui" npm run tauri -- build --no-bundle -- --frozen
+	fi
 }
 
 package_freeseries() {
@@ -53,6 +66,7 @@ package_freeseries() {
 	depends=(pipewire pipewire-audio wireplumber libpipewire curl dbus hicolor-icon-theme 'glibc>=2.36')
 	optdepends=(
 		'freeseries-ui: the settings window'
+		'freeseries-ui-webkit: the older WebKitGTK window, optional'
 		'xdg-desktop-portal: global hotkeys through the GlobalShortcuts portal'
 		'rtkit: realtime scheduling of the audio thread'
 	)
@@ -79,9 +93,20 @@ package_freeseries() {
 }
 
 package_freeseries-ui() {
-	pkgdesc+=' (settings window)'
+	pkgdesc+=' (native window)'
+	# libdbus: the file chooser portal. Everything else (wayland, xkbcommon, fontconfig, X11) is dlopen'ed or
+	# read from files at run time and is only needed when a window opens; the compositor provides them.
+	depends=("freeseries=$pkgver" dbus fontconfig libxkbcommon wayland)
+
+	install -Dm755 "$srcdir/target-slint/dist/freeseries-ui" "$pkgdir/usr/bin/freeseries"
+	install -Dm644 "$_root/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+	install -Dm644 "$_root/THIRD-PARTY.md" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+package_freeseries-ui-webkit() {
+	pkgdesc+=' (optional WebKitGTK window)'
 	depends=("freeseries=$pkgver" webkit2gtk-4.1 gtk3)
 
-	install -Dm755 "$srcdir/target-ui/release/freeseries-app" "$pkgdir/usr/bin/freeseries"
+	install -Dm755 "$srcdir/target-ui/release/freeseries-app" "$pkgdir/usr/bin/freeseries-webkit"
 	install -Dm644 "$_root/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
 }
