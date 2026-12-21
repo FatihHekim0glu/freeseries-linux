@@ -59,16 +59,15 @@ fn main() {
     let first = client::first_contact(&launch);
 
     // The window's app id is the desktop file's name, as the daemon's transient unit uses it. Slint only keeps the id
-    // once a backend exists, so select winit first (the id is Wayland's app_id and X11's WM_CLASS).
+    // once a backend exists, so install the winit platform first (the id is Wayland's app_id and X11's WM_CLASS).
     let id = if client::instance_dir() == "freeseries-dev" { "dev.freeseries.dev" } else { "dev.freeseries.app" };
-    if let Err(e) = slint::BackendSelector::new().backend_name("winit".into()).select() {
+    if let Err(e) = quiet::install() {
         eprintln!("freeseries-ui: no window system: {e}");
         std::process::exit(1);
     }
     if let Err(e) = slint::set_xdg_app_id(id) {
         eprintln!("freeseries-ui: could not set the app id: {e}");
     }
-    quiet::install();
     let app = AppWindow::new().unwrap_or_else(|e| {
         eprintln!("freeseries-ui: cannot create the window: {e}");
         std::process::exit(1)

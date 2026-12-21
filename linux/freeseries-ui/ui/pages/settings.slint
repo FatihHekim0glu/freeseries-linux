@@ -100,16 +100,16 @@ export component SettingsPage inherits Rectangle {
             Row { first: true; title: SettingsState.startup-label;
                 FsSwitch { y: (parent.height - self.height) / 2; label: SettingsState.startup-label; checked <=> SettingsState.starts-on-login; toggled(v) => { SettingsState.starts-on-login = v; SettingsState.set-startup(v); } } }
         }
-        HintP { text: "Starts in the tray and picks up your devices and EQ from last time, so your audio works before you open anything."; }
+        HintP { text: "The FreeSeries service starts when you log in and keeps your audio working; this window opens from the tray icon."; }
         if SettingsState.startup-error != "": NoticeP { text: SettingsState.startup-error; }
 
         H2 { text: "Keyboard shortcuts"; }
         Group {
             Row { first: true; title: "Work in any app, including games";
                 FsSwitch { y: (parent.height - self.height) / 2; label: "Work in any app, including games"; checked <=> SettingsState.hotkeys-on; toggled(v) => { SettingsState.set-hotkeys(v); } } }
-            KeyRow { title: "Next sound preset"; keys: SettingsState.hotkeys-known ? SettingsState.hk-next : "Ctrl+Shift+F10"; used: SettingsState.hotkeys-on; }
-            KeyRow { title: "Previous sound preset"; keys: SettingsState.hotkeys-known ? SettingsState.hk-prev : "Ctrl+Shift+F9"; used: SettingsState.hotkeys-on; }
-            KeyRow { title: "EQ on / bypass"; keys: SettingsState.hotkeys-known ? SettingsState.hk-bypass : "Ctrl+Shift+F11"; used: SettingsState.hotkeys-on; }
+            KeyRow { title: "Next sound preset"; keys: SettingsState.hk-next; used: SettingsState.hotkeys-on; }
+            KeyRow { title: "Previous sound preset"; keys: SettingsState.hk-prev; used: SettingsState.hotkeys-on; }
+            KeyRow { title: "EQ on / bypass"; keys: SettingsState.hk-bypass; used: SettingsState.hotkeys-on; }
         }
         if SettingsState.hotkeys-on && SettingsState.hk-hint != "": HintP { text: SettingsState.hk-hint; }
 
@@ -130,7 +130,7 @@ export component SettingsPage inherits Rectangle {
 
         H2 { text: "Audio device"; }
         Group {
-            Row { first: true; title: "Install or repair the FreeSeries audio device";
+            Row { first: true; title: "Set up or repair the FreeSeries audio devices";
                 FsButton { y: (parent.height - self.height) / 2; text: "Open setup"; clicked => { SettingsState.open-setup(); } } }
         }
 

@@ -121,6 +121,24 @@ impl Ui {
     pub fn click(&mut self, sel: &str) {
         self.ok(format!("click {}", q(sel)));
     }
+    /// Moves the pointer onto the element's centre (hover states, tooltips).
+    pub fn hover(&mut self, sel: &str) {
+        self.ok(format!("hover {}", q(sel)));
+    }
+    /// A control that takes keyboard focus describes itself "focused" (accessible-description) while it has it.
+    pub fn focused(&mut self, sel: &str) -> bool {
+        self.get(sel).is_some_and(|e| e["description"] == "focused")
+    }
+    /// Presses Tab until the control is focused (at most `max` presses); the number of presses.
+    pub fn tab_to(&mut self, sel: &str, max: usize) -> usize {
+        for i in 0..=max {
+            if self.focused(sel) {
+                return i;
+            }
+            self.key("Tab");
+        }
+        panic!("Tab never reached {sel} in {max} presses");
+    }
     pub fn click_xy(&mut self, x: f32, y: f32) {
         self.ok(format!("clickxy {x} {y}"));
     }

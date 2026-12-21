@@ -47,9 +47,9 @@ impl Platform for Quiet {
     }
 }
 
-/// Call before the first window. A failure leaves Slint's own backend selection (blinking caret, still works).
-pub fn install() {
-    if let Ok(b) = Backend::new() {
-        let _ = slint::platform::set_platform(Box::new(Quiet(b)));
-    }
+/// Call first, before any window and before `set_xdg_app_id`: it installs the platform itself (a backend selector
+/// would install one first and make this a no-op).
+pub fn install() -> Result<(), String> {
+    let b = Backend::new().map_err(|e| e.to_string())?;
+    slint::platform::set_platform(Box::new(Quiet(b))).map_err(|e| e.to_string())
 }

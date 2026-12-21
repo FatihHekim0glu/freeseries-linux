@@ -77,3 +77,70 @@ in the popup stores `anc` = 1 and the select shows "Transparent" (asserted, one 
 | EA-10 | PASS / FIXED | Stop discards the partial run, no result shown; the title after a stop is "Last run, <date>" (asserted: Start then Stop on a stored run) |
 
 Not run: nothing outside these three pages; probe tone not listened to.
+
+## W3 walk: Shell, Settings, Log, Switch (intro)
+
+Row-by-row walk of `~/.cache/freeseries-wt/prework/slint/PARITY.md` against the real window. Tests: `linux/freeseries-ui/tests/walk_*.rs`,
+run with `UITEST_TEST=<walk_shell|walk_settings> tools/linux/slint-uitest.sh` (real input through the window's own event queue, daemon state read back
+through `freeseriesd ctl`, private headless compositor). Result words: PASS (test passes), FIXED (was failing, fixed here), FAIL (open), SEEN
+(screenshot only), NOT TESTABLE (reason given), NOT TESTED (not done in the time).
+
+## Shell, Settings, Log, Switch
+
+| Rows | Result | Test / evidence |
+|---|---|---|
+| NAV-01,05,06,07,09,11,12 CH-08 (nav items, views, toolbar titles, no Setup/Log/Ear item) | PASS | walk_shell `nav_items_open_their_views_and_the_toolbar_titles_them`. On a fresh daemon there are no channels, so no channel item (the daemon's `ui_shell` says so; NAV-06 "Everything" is checked in the populated test) |
+| NAV-10 Plugins only when the daemon says | PASS (no headset case) | same test; the three headset payloads are NOT TESTABLE in the sandbox (no headset) |
+| NAV-02,03,04,08 (nav look: hover, current, detail elide, swatch, rule) | SEEN | screenshots only (`w-tb-timeout.png` style): look matches; pixels not asserted |
+| NAV-13..21 (state machine, comparison, picker) | NOT TESTED here | owned by the eq/presets/compare walks; navigation by link covered in `settings_links_navigate` (NAV-17 Settings -> Setup / Log, Log -> Settings: PASS) |
+| NAV-14 Setup redirect once | PASS | walk_shell `launch_pages` (no page = the daemon's `firstPage`, `setup` on a fresh daemon) |
+| NAV-22 / KB-01 Tab order, Enter/Space on buttons | FIXED + PASS | nav buttons, status block and window buttons were not focusable (TouchArea only). Now a FocusScope each, 2 px focus ring on keyboard focus only (the TouchArea above takes the click, so a click never shows the ring). `keyboard_reaches_and_activates_nav_buttons`: Tab reaches "Mixer" first, Enter opens it, Space opens the next |
+| FsSwitch reacts to Space/Enter (README known gap) | PASS | `switch_reacts_to_space_and_enter`: Tab x10 to the hotkeys switch, Space flips `hotkeys` in the daemon, Enter flips it back. Focus ring added to the switch |
+| CH-01,06,07,13 layout, TK-06 sizes | PASS (size) / SEEN | `window_buttons_work`: opens at 1040x700, Maximize grows, second click restores 1040x700 |
+| CH-09,10 window buttons, wording | PASS | Minimize, Maximize, Close present; Close tooltip "Close. Audio keeps running." appears on hover and goes away (`tooltips_show_on_hover`). Minimize itself: NOT TESTABLE headless (no visible effect to read) |
+| CH-11,12 drag and edge resize (compositor move/resize) | NOT TESTABLE | needs compositor pointer grabs; the uitest queue cannot start a compositor move |
+| CH-04 dev tag | NOT TESTED | needs a dev-instance daemon |
+| PX-13 closing ends the process | PASS | tests/ui.rs `zz_close_ends_the_process_and_leaves_nothing` (exit 0, no process left, daemon alive, new window opens) |
+| PX-02,16,25 launch pages | PASS | `launch_pages`: `--page ear` lands on `ear`; no page = the daemon's first page; an unknown page name is ignored |
+| PX-09,15 second launch raises the first | PASS | tests/ui.rs `raise_with_a_token_...`; and `slint-sandbox.sh launch` (below) |
+| PX-19,20 reconnect, "Reconnecting" status, amber notice; PX-14 `quit` | NOT TESTED | needs a daemon restart under the window; the shared sandbox daemon must stay up for the other tests (the code path is `client.on_conn`; unit-level only) |
+| ST-01 status click opens Devices | PASS | `status_block_follows_the_daemon_and_opens_devices` (also from Settings while playing) |
+| ST-02,03,04 head, line, short name | PASS | stopped: "Stopped" / "Pick your outputs to start"; running: "Playing on" + short name without parentheses; the engine stopped and started behind the window's back through the daemon: the sidebar follows via the `status` event |
+| ST-05 battery line, ST-06 dot colours/pulse | NOT TESTABLE / SEEN | no headset in the sandbox; dot colour seen in screenshots (green dot while playing); pulse needs reconnect |
+| ST-07 mic alert | PASS (rule) | `mic_alert_only_when_the_daemon_says_so`: the block exists iff `ui_shell.micAlert` is non-empty; an actual mic error is not producible in the sandbox |
+| TB-01 picker trigger, TB-02 Compare, TB-03 Level | PASS | `toolbar_compare_and_level_segments`: segments write `bypass` / `loud` in the daemon and follow a change made behind the window's back |
+| TB-04 segment look, TB-06 switch look/animation | SEEN | screenshots |
+| TB-05 Mic toolbar switch | PASS (wording only) | the label exists on the Mic page; toggling is the mic walk's |
+| TB-07 failed bypass shown as notice | NOT TESTED | needs a daemon that refuses `settings_set` |
+| TT-01 tooltips | PARTIAL | status/mic tooltip drawn at window level with a 320 px wrap (test asserts 1 element before hover, 2 after, 1 again); mic-alert tooltip not verified in a run. Was: status line and mic alert now show a tooltip (instant on hover, no timer; the React 500 ms delay is not copied because a delay needs a running timer). Close tooltip PASS. The page-level tooltips (Level options, Remove band, Delete, faders...) belong to the page walks |
+| AX-01 labels | PASS | nav, window buttons, status and the three Settings switches are found by accessible label; AT-SPI/Orca NOT TESTED (probe P6) |
+| AX-02 reduced motion | NOT TESTED | `FREESERIES_REDUCE_MOTION` exists in shell.rs |
+| MSG-01 notice look | SEEN | amber notice on Settings (start-on-login error) |
+| MSG-02 no toasts/dialogs | PASS (dialogs) / FAIL (toasts) | no dialog role on any page. A toast still exists in `shell.rs` (shown for "Could not read the daemon: ..." and a failed "Open folder"); PARITY says errors are notices. Open |
+| SE-01 headings, page cap | PASS / SEEN | all headings present (`settings_texts_and_headings`) |
+| SE-02 Start on login | PASS | sandbox has no systemd: the daemon answers an error, the switch stays and the daemon's text is shown verbatim as the notice (`start_on_login_follows_the_daemon`); the success path is NOT TESTABLE here |
+| SE-03 Linux startup hint | FIXED | still had the Windows wording; now "The FreeSeries service starts when you log in and keeps your audio working; this window opens from the tray icon." |
+| SE-04 hotkeys switch and rows | FIXED + PASS | the three key badges showed hard-coded "Ctrl+Shift+F9/F10/F11" before the first answer; now nothing until `hotkeys_state`, then the bound trigger or "No key bound". Sandbox (no portal): three "No key bound". Clicking the switch changes only `hotkeys` in the daemon (PX-21/SET-01: diff of the full state is exactly `hotkeys`); a change from outside (`settings_patch`) flips the switch (tests/ui.rs) |
+| SE-05 hotkey hint | PASS | shown when on and the state carries `hint` |
+| SE-06,07 agent switch, token, Connect row, Copy command | PASS | `agent_switch_connect_row_and_hint`: switch writes through `agent_enable`, the daemon makes the token (`agentToken` set), "Connect Claude Code" + "Copy command" appear, "Copied" shows and returns after 2 s, the "Any other MCP client: url ... Bearer token" line carries the token, off keeps the token. The clipboard content itself: NOT TESTABLE (no clipboard probe in the sandbox) |
+| SE-08,11,13 fixed texts | PASS | exact strings found on the page |
+| SE-09 agent error notice | NOT TESTED | needs a port conflict |
+| SE-10 audio device row | FIXED + PASS | Linux wording "Set up or repair the FreeSeries audio devices"; "Open setup" opens Setup |
+| SE-12 Log row, "Open folder" | PASS (row, View log) / NOT TESTED (Open folder) | count agrees with the Log page; Open folder spawns the desktop's file manager, not clicked in the sandbox |
+| SE-13 About | PASS | version row equals `about` ("version (commit)" + ", development build") |
+| SE-14 absent items | PASS | no update check, theme, language, quit |
+| LG-01 history on first open | PASS | `log_history_is_there_on_first_open` (the subscription lives with the window; the 600-events-to-500-rows cap is NOT TESTED: no way to make 600 events in the sandbox) |
+| LG-02,03,04,05 time, hints, lines, count | PASS (hint + count) / SEEN (look) | Settings row and Log hint agree on the problem count |
+| Idle with a Log line selected = 0 context switches | **FAIL** | Nothing selected: 0 switches in 4 s (BASELINE). After ONE click in a log line (focus, even no selection): 21-28 context switches per 3 s, about 8/s, in the main thread and the smithay-clipboard thread, and it continues after clicking elsewhere (focus stays). Cause (reviewer, from the Slint source): the caret blink. `quiet.rs` was a no-op because `BackendSelector::select()` had already installed the platform; fixed by installing `quiet` first (re-measured below). Earlier suspicion: the Wayland text-input / primary-selection traffic a focused TextInput starts under kwin. Test kept as `#[ignore]`d `log_lines_select_and_idle_is_silent` (`-- --ignored`). Not fixed in the time; Log lines and Settings' selectable text (version, MCP hint) share it |
+| SET-01 only `hotkeys` written by the hotkeys switch | PASS | see SE-04 |
+| PX-24 no polling while idle | PASS (nothing selected) | BASELINE 0 over 4 s on the Log page |
+
+### Switch (the daemon opens the native window)
+
+`tools/linux/slint-sandbox.sh launch` (private compositor, runtime dir, D-Bus, PipeWire; the window binary is this branch's `freeseries-ui`),
+all PASS:
+* the daemon (no tray host in the sandbox) opens the window at start;
+* closing it leaves no UI process;
+* `freeseriesd ctl open_ui` starts the window (the tray's "Open" calls the same launcher, `ui_launch.rs`; a real tray click is NOT TESTABLE: the sandbox has no StatusNotifierWatcher). `ui_launch::default_ui` picks `/usr/bin/freeseries` (native) and only falls back to `freeseries-webkit` when that is the only one installed (unit-tested);
+* a second `open_ui {"page":"ear"}` raises the same window, still one process;
+* closing leaves no UI process and the daemon keeps running; the next `open_ui` opens again.

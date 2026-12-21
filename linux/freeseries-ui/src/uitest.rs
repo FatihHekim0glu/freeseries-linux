@@ -10,7 +10,7 @@
 //!   sel = `Label` (exact accessible label) | `has:Part` (label contains) | `id:Comp::name` (element id; needs the
 //!         debug info this feature compiles in); a `role:` prefix keeps one role (`switch:Start on login`, `text:Mixer`,
 //!         `button:...`, `textinput:` for the n-th text field; several elements share a label: a Row's text, its switch); a trailing `#n` picks the n-th match.
-//!   click <sel> | clickxy <x> <y> | dblclickxy <x> <y> | drag <sel> <dx> <dy> | dragxy <x1> <y1> <x2> <y2> | wheel <sel> <dx> <dy> |
+//!   prop <sel> <property> (a testable property of the element, as text: `has-focus` of a FocusScope id) | hover <sel> (pointer moves onto it, no press) | click <sel> | clickxy <x> <y> | dblclickxy <x> <y> | drag <sel> <dx> <dy> | dragxy <x1> <y1> <x2> <y2> | wheel <sel> <dx> <dy> |
 //!   wheelxy <x> <y> <dx> <dy> | type <text> | key <Name|Ctrl+Name|char> | set <sel> <text> (accessible value of a text
 //!   field) | get <sel> | list | tree | page | size | shot <png> | close | ping
 //!   `list`/`tree`: every element with an accessible role: {role,label,value,checked,enabled,x,y,w,h}.
@@ -128,6 +128,7 @@ fn describe(e: &ElementHandle) -> Value {
         "label": e.accessible_label().map(|s| s.to_string()),
         "value": e.accessible_value().map(|s| s.to_string()),
         "checked": e.accessible_checked(),
+        "description": e.accessible_description().map(|s| s.to_string()),
         "enabled": e.accessible_enabled(),
         "id": e.id().map(|s| s.to_string()),
         "x": p.x, "y": p.y, "w": s.width, "h": s.height,
@@ -198,6 +199,15 @@ fn run(app: &AppWindow, w: &[String]) -> Result<Value, String> {
             let e = find(app, arg(1)?)?;
             click_at(app, center(&e));
             Ok(Value::Null)
+        }
+        "hover" => {
+            let c = center(&find(app, arg(1)?)?);
+            app.window().dispatch_event(WindowEvent::PointerMoved { position: pos(c.0, c.1) });
+            Ok(Value::Null)
+        }
+        "prop" => {
+            let e = find(app, arg(1)?)?;
+            Ok(e.testable_property_value(arg(2)?).map(|v| json!(v.to_string())).unwrap_or(Value::Null))
         }
         "clickxy" => (click_at(app, (num(w, 1)?, num(w, 2)?)), Ok(Value::Null)).1,
         "dblclickxy" => {
