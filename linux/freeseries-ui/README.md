@@ -20,9 +20,9 @@ only while it is shown, so a hidden page costs nothing.
   (`Err("disconnected")` if the link drops). `client.fire` ignores the answer.
 * `client.on_event("devices" | "apps" | "headset" | "log" | .., |data| ..)`; `client.on_conn(|up| ..)` (re-read what you show when `up`).
 * Settings: `client.settings()`, `settings_get(key)`, `patch(json!({..}))` (cache + `settings_patch`), `on_settings(|changed| ..)` (all keys on first
-  load and after reconnects, then each `settings-changed`; runs at once if loaded). Edit settings only through `patch`.
+  load and after reconnects, then each `settings-changed`; runs at once if loaded). Edit settings only through `patch`; it also runs the `on_settings` listeners (shell and pages) with the patch, once the current handler returned, because the daemon does not echo a patch to its sender (a listener must not patch unconditionally). The sidebar status arrives as the daemon's `status` event.
 * `shell::on_page(|view, channel| ..)`: the visible view changed (start `set_analysing` / a meter timer when yours appears, stop it when it goes;
-  there are no timers at all while idle). `shell::navigate(view, channel)`, `shell::toast("..")`, `shell::refresh_devices()/refresh_status()`.
+  there are no timers at all while idle). When the window is minimized the handlers hear `("", "")`: stop streams; they hear the view again when it is back. `shell::navigate(view, channel)`, `shell::toast("..")`, `shell::refresh_devices()/refresh_status()`.
   Views: mixer channel devices ear mic plugins settings log setup. `Shell.comparing = true` swaps the channel page for `ComparePage`.
 * `portal::open(title, |Option<PathBuf>| ..)` / `portal::save(title, name, ..)`: xdg-desktop-portal FileChooser through libdbus on a short-lived thread.
 * `draw::Canvas`: RGBA canvas for a `SharedPixelBuffer` (AA lines, fills) -> `canvas.image()` for an `in property <image>`; `draw::write_png`.
