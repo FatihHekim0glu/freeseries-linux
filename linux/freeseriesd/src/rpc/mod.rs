@@ -172,8 +172,7 @@ impl Drop for Responder {
     }
 }
 
-/// How many areas there are (§15). The daemon owns them all in Stage 2; `app/src-tauri/src/linux_client.rs`
-/// counts the same number in `hello.owns` to turn close into exit.
+/// How many areas there are (§15). The daemon owns them all in Stage 2.
 pub const AREAS: usize = 9;
 
 /// True in Stage 2: the daemon runs every area, so the UI is only a window (started on demand, close = exit,
@@ -355,7 +354,7 @@ mod tests {
     fn the_daemon_owns_the_areas_that_have_moved() {
         use crate::policy;
         // Const-driven, so flipping an area's `OWNED` (the Stage 2 flip) does not edit this test:
-        // `owns()` is exactly the areas whose flag is true .
+        // `owns()` is exactly the areas whose flag is true.
         let flags = [
             ("settings", policy::settings::OWNED),
             ("plan", policy::plan::OWNED),

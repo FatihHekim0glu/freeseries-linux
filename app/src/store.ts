@@ -275,5 +275,8 @@ export async function chooseSettings(): Promise<SettingsStore> {
   }
   // The daemon owns settings: a failing state_get or upload is an error, not a quiet switch to localStorage
   // (which the daemon would never see).
-  return owns ? await daemonSettings(invoke, undefined, await tauriHooks()) : localSettings();
+  if (owns) return await daemonSettings(invoke, undefined, await tauriHooks());
+  // A placeholder page (no daemon yet) must not write localStorage: the reload would upload it as a Stage 1 migration.
+  if (daemonDown) { const mem = localSettings(); return { load: () => mem.load(), save() {} }; }
+  return localSettings();
 }

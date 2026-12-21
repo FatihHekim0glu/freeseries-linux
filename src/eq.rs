@@ -298,7 +298,12 @@ mod tests {
             let (mut eq, mut limiter) = (Eq::new(&preset, sr, 2), Limiter::new(sr));
             eq.set_loud(loud);
             let amp = 10f64.powf(level_db / 20.0);
-            let mut buf: Vec<f32> = (0..96000).map(|n| (amp * (2.0 * PI * freq * (n / 2) as f64 / sr).sin()) as f32).collect(); // stereo, both sides alike
+            let mut buf: Vec<f32> = (0..96000).map(|n| {
+                    // Left and right differ (another pitch and level on the right), so a mix-up of the two
+                    // channels' filter state fails the bit comparison.
+                    let (f, a) = if n % 2 == 0 { (freq, amp) } else { (freq * 1.37, amp * 0.6) };
+                    (a * (2.0 * PI * f * (n / 2) as f64 / sr).sin()) as f32
+                }).collect(); // stereo, both sides alike
             eq.process(&mut buf);
             limiter.process(&mut buf, 2);
             20.0 * (buf[48000..].iter().fold(0f32, |m, s| m.max(s.abs())) as f64).log10()

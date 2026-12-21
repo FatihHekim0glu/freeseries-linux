@@ -15,7 +15,7 @@
 //! ```
 //!
 //! The channels and their sinks are made once through `ctl` (what setup does), then a fresh daemon plays
-//! from `settings.json` alone with `assignments` saved in it . Streams are `pw-cat` players.
+//! from `settings.json` alone with `assignments` saved in it. Streams are `pw-cat` players.
 #![cfg(target_os = "linux")]
 
 #[path = "support/audio.rs"]

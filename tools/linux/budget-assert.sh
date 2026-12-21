@@ -29,9 +29,8 @@
 #                    PLUS any process whose environment carries that pid's non-live XDG_RUNTIME_DIR: a leaked WebKit helper
 #                    is reparented to the subreaper (systemd --user) when the UI exits, so ancestry alone misses it (verified).
 #   budget-assert.sh rt-clean <pid> [--secs 10]  data-loop.0 made no unexpected wakeups: prints its rate, fails > 110 % of 48000/quantum
-#       S1 CPU limit: 0.70 %, the worst measured on the powersave laptop (0.60 %) plus margin; section 13's 0.5 % holds at
-#       the boost clock (see the S1 line below and docs/linux-measurements.md); FS_S1_CPU_MILLI=<thousandths of a
-#       percent> (e.g. 500) is a per-run override.
+#       S1 CPU limit: 0.5 % (section 13). Only the user may move it; FS_S1_CPU_MILLI=<thousandths of a percent>
+#       (e.g. 700 for the powersave laptop, worst measured 0.60 %) is a per-run opt-in (docs/linux-measurements.md).
 #   budget-assert.sh median <S0|S1|S2> <private_dirty_kb>...   the tight Private_Dirty limit of that state judged on the median
 #                    of several daemon starts (the value is fixed per process, so windows of one daemon add nothing: it varies
 #                    by about 30 kB from start to start, 904-932 kB on S0, and once read 3.7 MB right after a rebuild)
@@ -62,9 +61,9 @@ case $cmd in
       # data-loop.0 (46.9 wakeups/s); the EQ was 0.30 % of it and is 0.14 % since the stereo path runs left and right
       # in one SIMD operation (bit-identical), so the gate now reads 0.33-0.34 % while the core runs at its boost
       # clock and 0.39-0.60 % when this laptop's powersave governor leaves it at 0.4-0.8 GHz (the same binary, the
-      # same cycles: CPU time is cycles over clock). The limit is the worst measured (0.60 %) plus margin; the 0.5 %
-      # of the plan holds at the boost clock. FS_S1_CPU_MILLI=500 (or another number) overrides it for one run.
-      S1) rss=14336; pss=6144; pd=4096; thr=4; tpd=$(tight_limit S1); tsh=270; cpu=${FS_S1_CPU_MILLI:-700}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
+      # same cycles: CPU time is cycles over clock). The default stays the plan's 0.5 % (only the user may loosen it);
+      # FS_S1_CPU_MILLI=700 (or another number) opts in for one run.
+      S1) rss=14336; pss=6144; pd=4096; thr=4; tpd=$(tight_limit S1); tsh=270; cpu=${FS_S1_CPU_MILLI:-500}; [ "${silence:-0}" = 1 ] && cpu=100 ;;
       S2) rss=15872; pss=""; pd=5120; thr=4; cpu=""; tpd=$(tight_limit S2); tsh=330 ;;
       *) echo "unknown state $st (S0 S1 S2)" >&2; exit 2 ;;
     esac

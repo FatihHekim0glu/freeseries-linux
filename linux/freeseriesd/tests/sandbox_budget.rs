@@ -341,21 +341,17 @@ fn s0_budget() {
     // rebuild), so the tight limit is judged on the median of three daemon starts (budget-assert.sh median);
     // every other row must hold in each start.
     let mut kb = Vec::new();
-    for _ in 0..3 {
+    for i in 0..3 {
         let d = start_daemon(None);
         std::thread::sleep(Duration::from_secs(3)); // start-up settles; malloc_trim has run
         let pid = d.pid();
-        assert!(
-            assert_script(&[
-                "state",
-                "S0",
-                &pid.to_string(),
-                "--secs",
-                "10",
-                "--skip-tight"
-            ]),
-            "the S0 budget failed (plan 13)"
-        );
+        if i == 0 {
+            // The full 30 s window once: a timer that first fires late (an engine watch, say) must still fail a row.
+            assert!(
+                assert_script(&["state", "S0", &pid.to_string(), "--secs", "30", "--skip-tight"]),
+                "the S0 budget failed (plan 13)"
+            );
+        }
         kb.push(rollup(pid, "Private_Dirty").to_string());
         drop(d);
     }

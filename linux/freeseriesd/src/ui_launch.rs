@@ -336,6 +336,8 @@ pub fn window_connected() {
 
 /// Starts the UI process: a transient unit, or `posix_spawn` when systemd is not reachable.
 pub fn launch(page: Option<&str>, token: Option<String>, minimized: bool) {
+    // A click kept for a unit that has since gone must not move the new window off the page asked for now.
+    with(|s| s.pending_raise = None);
     let Some(cx) = try_cx() else { return };
     let exe = ui_exe();
     if !Path::new(&exe).is_file() {
@@ -397,6 +399,13 @@ pub fn open_command(page: Option<&str>) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_launch_drops_a_kept_click() {
+        with(|s| s.pending_raise = Some((None, Some("ear".into()))));
+        launch(Some("compare"), None, false);
+        assert!(with(|s| s.pending_raise.is_none()));
+    }
 
     #[test]
     fn arguments() {
