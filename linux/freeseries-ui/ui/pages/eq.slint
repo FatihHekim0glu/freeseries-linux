@@ -19,7 +19,8 @@ export global EqState {
     in property <bool> loud: false;
     in property <color> accent: #ff6a3d;
     in property <image> graph;                 // grid, curves, handles (Rust)
-    in property <image> spectrum;              // live analyser over the plot area (Rust)
+    in property <string> spectrum-fill;        // live analyser over the plot area: SVG path commands (Rust), "" when silent
+    in property <string> spectrum-line;
     in property <[BandRow]> bands;
     in property <int> selected: -1;
     in property <string> preamp: "0.0 dB";
@@ -286,12 +287,27 @@ export component EqPage inherits Rectangle {
                         EqState.graph-resized(graph.width, graph.height);
                     }
                 }
-                Image {
+                if EqState.spectrum-line != "": Path {
                     x: 36px;
                     y: 14px;
                     width: parent.width - 50px;
                     height: parent.height - 38px;
-                    source: EqState.spectrum;
+                    viewbox-width: self.width / 1px;
+                    viewbox-height: self.height / 1px;
+                    commands: EqState.spectrum-fill;
+                    fill: @linear-gradient(180deg, rgba(237, 237, 238, 0.10) 0%, rgba(237, 237, 238, 0.01) 100%);
+                    opacity: EqState.bypass ? 0.5 : 1;
+                }
+                if EqState.spectrum-line != "": Path {
+                    x: 36px;
+                    y: 14px;
+                    width: parent.width - 50px;
+                    height: parent.height - 38px;
+                    viewbox-width: self.width / 1px;
+                    viewbox-height: self.height / 1px;
+                    commands: EqState.spectrum-line;
+                    stroke: rgba(237, 237, 238, 0.35);
+                    stroke-width: 1px;
                     opacity: EqState.bypass ? 0.5 : 1;
                 }
                 Image { width: parent.width; height: parent.height; source: EqState.graph; }

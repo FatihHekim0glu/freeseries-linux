@@ -39,10 +39,7 @@ struct St {
     morph_key: String,
     geo: Geo,
     scale: f32,
-    curve: [Option<Layer>; 2],
-    ci: usize,
-    spec: [Option<Layer>; 2],
-    si: usize,
+    curve: Option<Layer>,
     sc: Scratch,
     held: Vec<f32>,
     levels: Vec<f32>,
@@ -103,9 +100,8 @@ pub fn init(app: &AppWindow, client: &Client) {
         ST.with(|s| {
             let mut s = s.borrow_mut();
             s.geo = Geo { w: w as f64, h: h as f64 };
-            s.curve = [None, None];
-            s.spec = [None, None];
-        });
+            s.curve = None;
+            });
         redraw_curve();
         // The graph came on screen after the stream was stopped for lack of one (no output yet): start it again.
         let go = ST.with(|s| {
@@ -454,6 +450,9 @@ fn hit(s: &St, x: f64, y: f64) -> Option<usize> {
 
 fn redraw_curve() {
     let Some(app) = app() else { return };
+    // The image the page shows holds a second reference to the one buffer: let it go first, so the buffer is drawn in place
+    // (a shared buffer would be copied on write: a second full-size buffer, or a new one every frame).
+    app.global::<EqState>().set_graph(Default::default());
     let img = ST.with(|s| {
         let mut s = s.borrow_mut();
         let s = &mut *s;
@@ -463,15 +462,12 @@ fn redraw_curve() {
         let k = app.window().scale_factor();
         s.scale = k;
         let (pw, ph) = ((s.geo.w * k as f64).round() as u32, (s.geo.h * k as f64).round() as u32);
-        if s.curve[0].as_ref().is_none_or(|l| l.w != pw || l.h != ph) {
-            s.curve = [Some(Layer::new(pw, ph)), Some(Layer::new(pw, ph))];
+        if s.curve.as_ref().is_none_or(|l| l.w != pw || l.h != ph) {
+            s.curve = Some(Layer::new(pw, ph));
         }
-        let n = 1 - s.ci;
-        let layer = s.curve[n].as_mut().unwrap();
+        let layer = s.curve.as_mut().unwrap();
         eq_draw::draw_curve(layer, &mut s.sc, &View { geo: s.geo, scale: k, preset: &s.preset, base: s.base.as_ref(), selected: s.selected, bypass: s.bypass, accent: accent_of(&s.key) });
-        let img = layer.image();
-        s.ci = n;
-        Some(img)
+        Some(layer.image())
     });
     if let Some(img) = img {
         if std::env::var_os("FREESERIES_UI_TRACE").is_some() {
@@ -647,7 +643,7 @@ fn leave() {
     ST.with(|s| {
         let mut s = s.borrow_mut();
         s.shown = false;
-        s.curve = [None, None];
+        s.curve = None;
         s.drag = None;
     });
     stop_spectrum();
@@ -682,14 +678,13 @@ fn stop_spectrum() {
         s.last_frame = None;
         s.held = Vec::new();
         s.levels = Vec::new();
-        s.spec = [None, None];
         std::mem::replace(&mut s.analysing, false)
     });
     if was {
         Client::get().fire("eq_spectrum", json!({ "on": false }));
     }
     if let Some(a) = app() {
-        a.global::<EqState>().set_spectrum(Default::default());
+        clear_spectrum(&a);
     }
 }
 
@@ -701,14 +696,13 @@ fn go_hidden() {
         let mut s = s.borrow_mut();
         s.hidden = true;
         s.poked_at = FRAMES.with(|f| f.get());
-        s.spec = [None, None];
         s.held = Vec::new();
         std::mem::replace(&mut s.analysing, false)
     });
     if was {
         Client::get().fire("eq_spectrum", json!({ "on": false }));
     }
-    app.global::<EqState>().set_spectrum(Default::default());
+    clear_spectrum(&app);
     TICK.with(|t| t.start(TimerMode::Repeated, Duration::from_secs(1), hidden_tick));
 }
 
@@ -788,20 +782,11 @@ fn spectrum_frame(live: bool) {
         } else {
             s.held.clear();
         }
-        let k = s.scale.max(0.5);
-        let (pw, ph) = (s.geo.plot_w(), s.geo.plot_h());
-        let (w, h) = ((pw * k as f64).round() as u32, (ph * k as f64).round() as u32);
-        if s.spec[0].as_ref().is_none_or(|l| l.w != w || l.h != h) {
-            s.spec = [Some(Layer::new(w, h)), Some(Layer::new(w, h))];
-            s.blank = false;
-        }
-        let n = 1 - s.si;
-        let layer = s.spec[n].as_mut().unwrap();
-        let silent = eq_draw::draw_spectrum(layer, &mut s.sc, &s.held, pw, ph, k);
-        s.si = n;
+        let paths = eq_draw::spectrum_paths(&s.held, s.geo.plot_w(), s.geo.plot_h());
+        let silent = paths.is_none();
         let was_blank = std::mem::replace(&mut s.blank, silent);
         if silent && was_blank {
-            return None; // still nothing to see: no new image, no repaint
+            return None; // still nothing to see: nothing new, no repaint
         }
         // only a frame that repaints counts: the compositor owes a redraw for it
         let frames = FRAMES.with(|f| f.get());
@@ -811,14 +796,16 @@ fn spectrum_frame(live: bool) {
         } else {
             s.pushed_unseen += 1;
         }
-        Some(layer.image())
+        Some(paths.unwrap_or_default())
     });
     if stop_now {
         stop_spectrum();
         return;
     }
-    if let Some(img) = img {
-        app.global::<EqState>().set_spectrum(img);
+    if let Some((fill, line)) = img {
+        let g = app.global::<EqState>();
+        g.set_spectrum_fill(fill.into());
+        g.set_spectrum_line(line.into());
     }
 }
 
@@ -907,4 +894,10 @@ fn run_script(script: &str) {
             w.dispatch_event(WindowEvent::PointerMoved { position: at(x, y) });
         });
     }
+}
+
+fn clear_spectrum(app: &AppWindow) {
+    let g = app.global::<EqState>();
+    g.set_spectrum_fill(Default::default());
+    g.set_spectrum_line(Default::default());
 }

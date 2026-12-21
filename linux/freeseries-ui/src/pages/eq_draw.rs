@@ -298,69 +298,39 @@ pub fn hold(held: &mut Vec<f32>, levels: &[f32], dt: f64) {
     }
 }
 
-/// Draws the analyser into `layer`, which covers the plot area exactly (`pw` x `ph` logical px). Silence draws nothing
-/// and returns true.
-pub fn draw_spectrum(layer: &mut Layer, sc: &mut Scratch, held: &[f32], pw: f64, ph: f64, scale: f32) -> bool {
-    let (w, h) = (layer.w as i32, layer.h as i32);
-    let px = layer.buf.make_mut_slice();
-    px.fill(Rgba8Pixel { r: 0, g: 0, b: 0, a: 0 });
+/// The analyser as two SVG path strings in logical plot pixels (`pw` x `ph`): a closed one for the faint fill and an open one
+/// for the line. Slint draws them; no pixel buffer is kept. Silence returns None.
+pub fn spectrum_paths(held: &[f32], pw: f64, ph: f64) -> Option<(String, String)> {
+    use std::fmt::Write;
     let n = held.len();
     if n < 2 {
-        return true;
+        return None;
     }
-    let k = scale as f64;
-    sc.pts.clear();
     let mut silent = true;
-    // Points of the analyser (control points of the contour), in device pixels.
-    let point = |i: usize| -> (f32, f32, bool) {
+    let point = |i: usize| -> (f64, f64, bool) {
         let hz = F_MIN * (F_MAX / F_MIN).powf((i as f64 + 0.5) / n as f64);
         let shown = clamp(held[i] as f64 + TILT_DB_PER_OCTAVE * (hz / 1000.0).log2(), ANALYSER_BOTTOM_DB, ANALYSER_TOP_DB);
         let y = ph - (shown - ANALYSER_BOTTOM_DB) / (ANALYSER_TOP_DB - ANALYSER_BOTTOM_DB) * ph;
-        ((pw * (i as f64 + 0.5) / n as f64 * k) as f32, (y * k) as f32, y >= ph - 0.5)
+        (pw * (i as f64 + 0.5) / n as f64, y, y >= ph - 0.5)
     };
-    let (_, y_first, _) = point(0);
-    let mut cur = (0.0f32, y_first);
-    sc.pts.push(cur);
+    let mut line = String::with_capacity(n * 24);
+    let (_, y0, _) = point(0);
+    let _ = write!(line, "M0 {y0:.1}");
     for i in 0..n - 1 {
         let (ax, ay, sa) = point(i);
         let (bx, by, sb) = point(i + 1);
         silent &= sa && sb;
-        let end = ((ax + bx) / 2.0, (ay + by) / 2.0);
-        // quadratic Bezier cur -> end with control (ax, ay), flattened in 4 steps
-        for t in [0.25f32, 0.5, 0.75, 1.0] {
-            let u = 1.0 - t;
-            sc.pts.push((u * u * cur.0 + 2.0 * u * t * ax + t * t * end.0, u * u * cur.1 + 2.0 * u * t * ay + t * t * end.1));
-        }
-        cur = end;
+        let _ = write!(line, " Q{ax:.1} {ay:.1} {:.1} {:.1}", (ax + bx) / 2.0, (ay + by) / 2.0);
+    }
+    if silent {
+        return None;
     }
     let (_, ly, _) = point(n - 1);
-    sc.pts.push(((pw * k) as f32, ly));
-    if silent {
-        return true;
-    }
-    let mut s = Surf { px: layer.buf.make_mut_slice(), w, h };
-    let ncols = w as usize + 1;
-    sample(&sc.pts, 0, ncols, &mut sc.cols);
-    // A faint fill under the line (gradient 10 % to 1 % ink, top to bottom), written row by row (the layer is clear).
-    let (wu, hu) = (w as usize, h as usize);
-    sc.tops.clear();
-    sc.tops.extend((0..wu).map(|i| (sc.cols[i] + sc.cols[i + 1]) / 2.0));
-    for r in 0..hu {
-        let a = ((0.10 - 0.09 * (r as f32 / h as f32)) * 255.0 + 0.5) as u8;
-        let fill = Rgba8Pixel { r: INK[0], g: INK[1], b: INK[2], a };
-        let row = &mut s.px[r * wu..(r + 1) * wu];
-        let rf = r as f32;
-        for (px, &top) in row.iter_mut().zip(&sc.tops) {
-            if rf >= top.ceil() {
-                *px = fill;
-            } else if rf + 1.0 > top {
-                // the row the line passes through: partial coverage
-                *px = Rgba8Pixel { a: (a as f32 * (rf + 1.0 - top)) as u8, ..fill };
-            }
-        }
-    }
-    stroke(&mut s, &sc.cols, 0, k as f32, None, INK, 0.35);
-    false
+    let _ = write!(line, " L{pw:.1} {ly:.1}");
+    let mut fill = String::with_capacity(line.len() + 32);
+    fill.push_str(&line);
+    let _ = write!(fill, " L{pw:.1} {ph:.1} L0 {ph:.1} Z");
+    Some((fill, line))
 }
 
 #[cfg(test)]
@@ -374,12 +344,9 @@ mod tests {
         let mut sc = Scratch::default();
         draw_curve(&mut l, &mut sc, &View { geo, scale: 1.0, preset: &preset, base: None, selected: Some(0), bypass: false, accent: [255, 106, 61] });
         assert!(l.buf.as_slice().iter().filter(|p| p.a > 0).count() > 2000);
-        let mut sp = Layer::new(350, 160);
-        let held = vec![-40.0f32; 96];
-        draw_spectrum(&mut sp, &mut sc, &held, 350.0, 160.0, 1.0);
-        assert!(sp.buf.as_slice().iter().any(|p| p.a > 0));
-        draw_spectrum(&mut sp, &mut sc, &vec![-120.0f32; 96], 350.0, 160.0, 1.0);
-        assert!(sp.buf.as_slice().iter().all(|p| p.a == 0), "silence draws nothing");
+        let (f, l) = spectrum_paths(&vec![-40.0f32; 96], 350.0, 160.0).expect("sound draws");
+        assert!(f.ends_with('Z') && l.starts_with("M0 "));
+        assert!(spectrum_paths(&vec![-120.0f32; 96], 350.0, 160.0).is_none(), "silence draws nothing");
     }
     #[test]
     fn geometry_round_trips() {
