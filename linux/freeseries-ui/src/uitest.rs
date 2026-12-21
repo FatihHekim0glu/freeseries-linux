@@ -10,7 +10,7 @@
 //!   sel = `Label` (exact accessible label) | `has:Part` (label contains) | `id:Comp::name` (element id; needs the
 //!         debug info this feature compiles in); a `role:` prefix keeps one role (`switch:Start on login`, `text:Mixer`,
 //!         `button:...`, `textinput:` for the n-th text field; several elements share a label: a Row's text, its switch); a trailing `#n` picks the n-th match.
-//!   click <sel> | clickxy <x> <y> | drag <sel> <dx> <dy> | dragxy <x1> <y1> <x2> <y2> | wheel <sel> <dx> <dy> |
+//!   click <sel> | clickxy <x> <y> | dblclickxy <x> <y> | drag <sel> <dx> <dy> | dragxy <x1> <y1> <x2> <y2> | wheel <sel> <dx> <dy> |
 //!   wheelxy <x> <y> <dx> <dy> | type <text> | key <Name|Ctrl+Name|char> | set <sel> <text> (accessible value of a text
 //!   field) | get <sel> | list | tree | page | size | shot <png> | close | ping
 //!   `list`/`tree`: every element with an accessible role: {role,label,value,checked,enabled,x,y,w,h}.
@@ -200,6 +200,12 @@ fn run(app: &AppWindow, w: &[String]) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "clickxy" => (click_at(app, (num(w, 1)?, num(w, 2)?)), Ok(Value::Null)).1,
+        "dblclickxy" => {
+            let at = (num(w, 1)?, num(w, 2)?);
+            click_at(app, at);
+            click_at(app, at);
+            Ok(Value::Null)
+        }
         "drag" => {
             let e = find(app, arg(1)?)?;
             let c = center(&e);

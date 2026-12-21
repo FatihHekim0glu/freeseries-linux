@@ -35,6 +35,7 @@ pub fn start(cx: &Rc<Daemon>) -> Result<(), String> {
         agent::start(cx),
         screen::start(cx),
         crate::rpc::ui_s0::start(cx),
+        crate::rpc::ui_eq::start(cx),
     ];
     results.into_iter().collect()
 }

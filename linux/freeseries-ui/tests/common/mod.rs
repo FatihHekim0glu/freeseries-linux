@@ -124,6 +124,13 @@ impl Ui {
     pub fn click_xy(&mut self, x: f32, y: f32) {
         self.ok(format!("clickxy {x} {y}"));
     }
+    pub fn dblclick_xy(&mut self, x: f32, y: f32) {
+        self.ok(format!("dblclickxy {x} {y}"));
+    }
+    /// Wheel at a window position.
+    pub fn wheel_xy(&mut self, x: f32, y: f32, dx: f32, dy: f32) {
+        self.ok(format!("wheelxy {x} {y} {dx} {dy}"));
+    }
     /// Drag from the centre of the element by (dx, dy) logical pixels.
     pub fn drag(&mut self, sel: &str, dx: f32, dy: f32) {
         self.ok(format!("drag {} {dx} {dy}", q(sel)));

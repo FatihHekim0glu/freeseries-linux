@@ -21,6 +21,7 @@ pub mod settings;
 pub mod setup;
 pub mod spatial;
 pub mod ui_devices;
+pub mod ui_eq;
 pub mod ui_headset;
 pub mod ui_mic;
 pub mod ui_presets;
@@ -266,6 +267,7 @@ pub fn dispatch(call: &Call) -> Handled {
         settings::handle,
         spatial::handle,
         ui_devices::handle,
+        ui_eq::handle,
         ui_presets::handle,
         ui_mic::handle,
         ui_headset::handle,

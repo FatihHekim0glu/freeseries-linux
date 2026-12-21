@@ -135,9 +135,9 @@ pub fn format_hz(hz: f64) -> String {
     }
 }
 
-/// EqGraph writes a true minus sign (U+2212); the system font of the software renderer has no glyph for it, so a hyphen.
+/// EqGraph writes a true minus sign (U+2212); the font renders it.
 pub fn format_db(db: f64) -> String {
-    format!("{}{:.1} dB", if db > 0.0 { "+" } else if db < 0.0 { "-" } else { "" }, db.abs())
+    format!("{}{:.1} dB", if db > 0.0 { "+" } else if db < 0.0 { "\u{2212}" } else { "" }, db.abs())
 }
 
 /// A headphone correction with a sound preset on top: all bands in series, preamps added.
@@ -250,7 +250,7 @@ mod tests {
         assert_eq!(format_hz(16000.0), "16 kHz");
         assert_eq!(format_hz(12500.0), "12.5 kHz");
         assert_eq!(format_db(2.2), "+2.2 dB");
-        assert_eq!(format_db(-0.3), "-0.3 dB");
+        assert_eq!(format_db(-0.3), "\u{2212}0.3 dB");
         assert_eq!(format_db(0.0), "0.0 dB");
     }
     #[test]

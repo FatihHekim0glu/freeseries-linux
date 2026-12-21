@@ -3,8 +3,8 @@
 //! Data: `channels.<key>.preset/presetName`, `bypass`, `loud`, `outputs[].correction` of the daemon's settings (patched with
 //! `settings_patch`, coalesced: one request in flight, the newest edit goes next). The daemon turns them into audio.
 //! Drawing: src/pages/eq_draw.rs fills two RGBA layers; every pointer event of the graph is handled here (hit test, drag,
-//! wheel, double-click, keys). The live analyser: `set_analysing` + `spectrum` polled by one timer that exists only while
-//! the page is visible and the window is not minimised; nothing runs otherwise.
+//! wheel, double-click, keys). The live analyser: `eq_spectrum` subscribes to the daemon's `spectrum` events while the page is
+//! visible and the window is not minimised; no timer runs unless the window is hidden (one look a second); nothing otherwise.
 use crate::client::Client;
 use crate::{AppWindow, BandRow, EqState, Shell};
 use serde_json::{Value, json};
@@ -21,9 +21,6 @@ use eq_draw::{Geo, Layer, Scratch, View};
 use eq_math::*;
 
 const MAX_BANDS: usize = 32;
-const FRAME: Duration = Duration::from_millis(40);
-const IDLE_FRAME: Duration = Duration::from_millis(250);
-const QUIET_AFTER: u32 = 10;
 
 #[derive(Default)]
 struct St {
@@ -51,21 +48,16 @@ struct St {
     levels: Vec<f32>,
     shown: bool,
     analysing: bool,
-    waiting: bool,
     last_frame: Option<Instant>,
     in_flight: bool,
     pending: Option<Value>,
     rendered_name: String,
     model: Option<Rc<VecModel<BandRow>>>,
-    ticking: bool,
     /// hidden (minimised, or no frame callbacks): the analyser is off and one slow timer watches for the window coming back
     hidden: bool,
     /// analyser frames pushed since the compositor last asked for a redraw (50 = 2 s without a frame callback: hidden)
     pushed_unseen: u32,
-    /// frames in a row without a sound: poll slowly (4 per second) until one comes back
-    quiet: u32,
     blank: bool,
-    slow: bool,
     seen_frames: u64,
     poked_at: u64,
     filter_set: bool,
@@ -285,6 +277,7 @@ pub fn init(app: &AppWindow, client: &Client) {
         }
     });
     client.on_event("devices", |_| refresh_playing());
+    client.on_event("spectrum", on_spectrum);
     client.on_conn(|up| {
         if up {
             refresh_playing();
@@ -666,31 +659,26 @@ fn leave() {
 fn start_spectrum() {
     let go = ST.with(|s| {
         let mut s = s.borrow_mut();
+        if s.geo.w < 8.0 {
+            return false; // no graph on screen (no output yet): no stream; on_graph_resized starts it when one appears
+        }
         let first = !s.analysing;
         s.analysing = true;
-        s.waiting = false;
-        s.ticking = true;
-        s.slow = false;
-        s.quiet = 0;
         s.blank = false;
         first
     });
     if go {
-        Client::get().fire("set_analysing", json!({ "on": true }));
+        // one subscription: the daemon pushes `spectrum` events while it hears sound, nothing while it is silent
+        Client::get().fire("eq_spectrum", json!({ "on": true, "bands": 96 }));
     }
-    TICK.with(|t| t.start(TimerMode::Repeated, FRAME, tick));
 }
 
 fn stop_spectrum() {
     TICK.with(|t| t.stop());
     let was = ST.with(|s| {
         let mut s = s.borrow_mut();
-        s.ticking = false;
         s.hidden = false;
-        s.slow = false;
-        s.quiet = 0;
         s.pushed_unseen = 0;
-        s.waiting = false;
         s.last_frame = None;
         s.held = Vec::new();
         s.levels = Vec::new();
@@ -698,99 +686,86 @@ fn stop_spectrum() {
         std::mem::replace(&mut s.analysing, false)
     });
     if was {
-        Client::get().fire("set_analysing", json!({ "on": false }));
+        Client::get().fire("eq_spectrum", json!({ "on": false }));
     }
     if let Some(a) = app() {
         a.global::<EqState>().set_spectrum(Default::default());
     }
 }
 
-fn tick() {
+/// The compositor stopped drawing (minimised, covered: no frame callback for 50 pushed frames): unsubscribe, and look once a
+/// second whether it came back. This is the only timer of the page and it exists only while the window is hidden.
+fn go_hidden() {
+    let Some(app) = app() else { return };
+    let was = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.hidden = true;
+        s.poked_at = FRAMES.with(|f| f.get());
+        s.spec = [None, None];
+        s.held = Vec::new();
+        std::mem::replace(&mut s.analysing, false)
+    });
+    if was {
+        Client::get().fire("eq_spectrum", json!({ "on": false }));
+    }
+    app.global::<EqState>().set_spectrum(Default::default());
+    TICK.with(|t| t.start(TimerMode::Repeated, Duration::from_secs(1), hidden_tick));
+}
+
+fn hidden_tick() {
     let Some(app) = app() else { return };
     let sh = app.global::<Shell>();
     if sh.get_page() != "channel" || sh.get_comparing() || !ST.with(|s| s.borrow().shown) {
-        ST.with(|s| s.borrow_mut().shown = sh.get_page() == "channel" && s.borrow().shown);
         stop_spectrum();
         return;
     }
-    let client = Client::get();
     let frames = FRAMES.with(|f| f.get());
-    if ST.with(|s| s.borrow().hidden) {
-        // Hidden: no stream. One look a second: did the compositor draw a frame since the last poke?
-        let (back, minimized) = ST.with(|s| {
-            let s = s.borrow();
-            (frames != s.poked_at, app.window().is_minimized())
+    let back = ST.with(|s| frames != s.borrow().poked_at) && !app.window().is_minimized();
+    if back {
+        TICK.with(|t| t.stop());
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.hidden = false;
+            s.pushed_unseen = 0;
+            s.seen_frames = frames;
         });
-        if back && !minimized {
+        start_spectrum();
+    } else {
+        ST.with(|s| s.borrow_mut().poked_at = frames);
+        app.window().request_redraw();
+    }
+}
+
+/// The daemon's `spectrum` event: 96 dBFS values, or null when the sound is over.
+fn on_spectrum(data: &Value) {
+    let Some(app) = app() else { return };
+    if !ST.with(|s| s.borrow().analysing) {
+        return;
+    }
+    let sh = app.global::<Shell>();
+    if sh.get_page() != "channel" || sh.get_comparing() || !ST.with(|s| s.borrow().shown) {
+        stop_spectrum();
+        return;
+    }
+    if app.window().is_minimized() || ST.with(|s| s.borrow().pushed_unseen >= 50) {
+        go_hidden();
+        return;
+    }
+    match data {
+        Value::Array(a) => {
             ST.with(|s| {
                 let mut s = s.borrow_mut();
-                s.hidden = false;
-                s.slow = false;
-                s.quiet = 0;
-                s.pushed_unseen = 0;
-                s.seen_frames = frames;
+                s.levels.clear();
+                s.levels.extend(a.iter().map(|v| v.as_f64().unwrap_or(-120.0) as f32));
             });
-            TICK.with(|t| t.start(TimerMode::Repeated, FRAME, tick));
-        } else {
-            ST.with(|s| s.borrow_mut().poked_at = frames);
-            app.window().request_redraw();
-            return;
+            spectrum_frame(true);
         }
-    } else if app.window().is_minimized() || ST.with(|s| s.borrow().pushed_unseen >= 50) {
-        let was = ST.with(|s| {
-            let mut s = s.borrow_mut();
-            s.hidden = true;
-            s.poked_at = frames;
-            s.spec = [None, None];
-            s.held = Vec::new();
-            s.waiting = false;
-            std::mem::replace(&mut s.analysing, false)
-        });
-        if was {
-            client.fire("set_analysing", json!({ "on": false }));
-        }
-        app.global::<EqState>().set_spectrum(Default::default());
-        TICK.with(|t| t.start(TimerMode::Repeated, Duration::from_secs(1), tick));
-        return;
+        _ => spectrum_frame(false),
     }
-    if !ST.with(|s| s.borrow().analysing) {
-        ST.with(|s| s.borrow_mut().analysing = true);
-        client.fire("set_analysing", json!({ "on": true }));
-        TICK.with(|t| t.start(TimerMode::Repeated, FRAME, tick));
-    }
-    if ST.with(|s| std::mem::replace(&mut s.borrow_mut().waiting, true)) {
-        return;
-    }
-    client.call("spectrum", json!({ "bands": 96 }), |r| {
-        ST.with(|s| s.borrow_mut().waiting = false);
-        if std::env::var_os("FREESERIES_UI_TRACE").is_some() {
-            eprintln!("trace: spectrum {}", match &r { Ok(Value::Array(a)) => format!("{} bands, max {:.1}", a.len(), a.iter().filter_map(Value::as_f64).fold(f64::MIN, f64::max)), Ok(v) => v.to_string(), Err(e) => e.clone() });
-        }
-        match r {
-            Ok(Value::Array(a)) => {
-                ST.with(|s| {
-                    let mut s = s.borrow_mut();
-                    s.levels.clear();
-                    s.levels.extend(a.iter().map(|v| v.as_f64().unwrap_or(-120.0) as f32));
-                });
-                spectrum_frame(true);
-            }
-            Ok(_) => spectrum_frame(false),
-            Err(e) => {
-                spectrum_frame(false);
-                if e.contains("disconnected") || e.contains("reconnecting") {
-                    // the daemon is away: stop asking until the link is back (on_conn restarts)
-                    TICK.with(|t| t.stop());
-                    ST.with(|s| s.borrow_mut().analysing = false);
-                }
-            }
-        }
-    });
 }
 
 fn spectrum_frame(live: bool) {
     let Some(app) = app() else { return };
-    let mut retime = None;
     let mut stop_now = false;
     let img = ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -805,15 +780,10 @@ fn spectrum_frame(live: bool) {
             return None;
         }
         let now = Instant::now();
-        let dt = s.last_frame.replace(now).map_or(0.04, |t| now.duration_since(t).as_secs_f64());
+        let dt = s.last_frame.replace(now).map_or(0.04, |t| now.duration_since(t).as_secs_f64().min(0.5));
         if live {
             eq_draw::hold(&mut s.held, &s.levels, dt);
         } else if s.held.is_empty() {
-            s.quiet += 1;
-            if s.quiet >= QUIET_AFTER && !s.slow {
-                s.slow = true;
-                retime = Some(IDLE_FRAME);
-            }
             return None;
         } else {
             s.held.clear();
@@ -830,12 +800,10 @@ fn spectrum_frame(live: bool) {
         let silent = eq_draw::draw_spectrum(layer, &mut s.sc, &s.held, pw, ph, k);
         s.si = n;
         let was_blank = std::mem::replace(&mut s.blank, silent);
-        s.quiet = if silent { s.quiet + 1 } else { 0 };
-        let want_slow = s.quiet >= QUIET_AFTER;
-        if want_slow != s.slow {
-            s.slow = want_slow;
-            retime = Some(if want_slow { IDLE_FRAME } else { FRAME });
+        if silent && was_blank {
+            return None; // still nothing to see: no new image, no repaint
         }
+        // only a frame that repaints counts: the compositor owes a redraw for it
         let frames = FRAMES.with(|f| f.get());
         if frames != s.seen_frames {
             s.seen_frames = frames;
@@ -843,17 +811,11 @@ fn spectrum_frame(live: bool) {
         } else {
             s.pushed_unseen += 1;
         }
-        if silent && was_blank {
-            return None; // still nothing to see: no new image, no repaint
-        }
         Some(layer.image())
     });
     if stop_now {
         stop_spectrum();
         return;
-    }
-    if let Some(every) = retime {
-        TICK.with(|t| t.start(TimerMode::Repeated, every, tick));
     }
     if let Some(img) = img {
         app.global::<EqState>().set_spectrum(img);
