@@ -194,8 +194,17 @@ fn state(call: &Call) -> Result<Value, String> {
         .iter()
         .map(|b| json!({"name": b.name, "bands": b.preset.bands.len()}))
         .collect();
-    let device = settings::with(|s| device_of(s, &key, playing().as_deref())).flatten();
-    Ok(json!({"builtin": builtin, "device": device}))
+    let active = playing();
+    let device = settings::with(|s| device_of(s, &key, active.as_deref())).flatten();
+    // The output whose correction "Open Devices" shows: the playing one, else the first saved (React `editingOutput`).
+    let correction = settings::with(|s| correction_id(s, active.as_deref())).flatten();
+    Ok(json!({"builtin": builtin, "device": device, "correctionId": correction}))
+}
+
+fn correction_id(s: &Saved, active: Option<&str>) -> Option<String> {
+    active
+        .map(str::to_string)
+        .or_else(|| s.outputs.first().map(|o| o.id.clone()))
 }
 
 fn device_of(s: &Saved, key: &str, active: Option<&str>) -> Option<Value> {
@@ -423,6 +432,55 @@ mod tests {
         let d = device_of(&s, "main", Some("o1")).unwrap();
         assert_eq!(d["name"], "Cans");
         assert!(d["rule"].is_null());
+    }
+
+    #[test]
+    fn the_correction_target_is_the_playing_output_or_the_first_saved() {
+        let s = saved(r#"{"outputs":[{"id":"o1","name":"A"},{"id":"o2","name":"B"}]}"#);
+        assert_eq!(correction_id(&s, Some("o2")).as_deref(), Some("o2"));
+        assert_eq!(correction_id(&s, None).as_deref(), Some("o1"));
+        assert_eq!(correction_id(&saved("{}"), None), None);
+    }
+
+    #[test]
+    fn edited_names_and_the_device_rule_follow_the_daemons_rules() {
+        // a channel on a built-in, then one band moved: the name carries " (edited)" (plan::edited_name), and the
+        // per-device rule refuses an edited sound but takes a saved one.
+        let s = saved(
+            r#"{"channels":{"main":{"volume":1,"muted":false,"presetName":"Bass boost (edited)","preset":{"preampDb":0,"bands":[]}}},"outputs":[{"id":"o1","name":"Cans"}]}"#,
+        );
+        assert_eq!(
+            rule_patch(&s, "main", Some("o1"), true).unwrap_err(),
+            "Save the edit as a preset first."
+        );
+        // switching a rule off never needs a saved sound
+        assert!(rule_patch(&s, "main", Some("o1"), false).is_ok());
+        // loading a built-in over an edited channel gives the plain name, Flat gives "Flat"
+        let p = run(
+            use_preset,
+            &s,
+            json!({"channel": "main", "name": "Footsteps"}),
+        )
+        .unwrap();
+        assert!(to_js_string(&p[0].1).contains("\"presetName\":\"Footsteps\""));
+        let p = run(use_preset, &s, json!({"channel": "main", "name": "Flat"})).unwrap();
+        assert!(to_js_string(&p[0].1).contains("\"presetName\":\"Flat\""));
+        // saving under a name clears "(edited)" and a re-save replaces the entry, moved to the end
+        let s2 = saved(
+            r#"{"channels":{"main":{"volume":1,"muted":false,"presetName":"Mine (edited)","preset":{"preampDb":-1,"bands":[]}}},"library":[{"name":"Mine","preset":{"preampDb":0,"bands":[]}},{"name":"Other","preset":{"preampDb":0,"bands":[]}}]}"#,
+        );
+        let p = run(
+            store_preset,
+            &s2,
+            json!({"channel": "main", "name": "Mine"}),
+        )
+        .unwrap();
+        let lib = to_js_string(&p[0].1);
+        assert!(
+            lib.find("Other").unwrap() < lib.find("Mine").unwrap(),
+            "{lib}"
+        );
+        assert!(to_js_string(&p[1].1).contains("\"presetName\":\"Mine\""));
     }
 
     #[test]
