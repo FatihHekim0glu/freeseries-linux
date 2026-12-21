@@ -1241,3 +1241,8 @@ Missing: every page body (mixer, EQ, presets, devices, mic, headset, compare, ea
 is event-driven only; no portal file filters; no CI hook; pointer interactions not exercised by tests.
 Numbers (dist, 1040x700, 30 s idle, loaded machine): binary 11.2 MB, RSS 21.1 MB, PSS 16.6 MB, Private_Dirty 8.8 MB,
 6 threads, CPU idle 0.000 %, 0 idle context switches, first commit 1.3 s (load avg ~40; 159 ms unloaded earlier).
+
+### Slint window: S8 (Settings and Log pages), 2026-12-21
+- Works: Settings (start on login, hotkeys, agent switch with token and connect command, about) and Log page with live daemon log and resubscribe on reconnect; 720 px content column; switches two-way bound. Screenshots of both pages render in the headless sandbox.
+- Missing: token generation and connect line still live in the window (no rpc/ui_settings.rs); top/section spacing not re-measured against React; log lines and MCP hint not selectable; "taken by another app" detail; click paths (toggles, Copy command, Open setup, Open folder) untested because the sandbox has no input injection.
+- Numbers (dist, settings page, slint-budget.sh 15 s): startup 733 ms, binary 11.7 MB, 6 threads, RSS 21.4 MB, PSS 16.2 MB, Private_Dirty 14.8 MB, idle CPU 0.000 %, 0 context switches over 15 s.
