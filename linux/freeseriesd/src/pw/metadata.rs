@@ -73,12 +73,19 @@ fn apply_default(
     key: Option<&str>,
     value: Option<&str>,
 ) -> Change {
-    let before = (snap.defaults.sink.clone(), snap.defaults.configured_sink.clone());
+    let before = (
+        snap.defaults.sink.clone(),
+        snap.defaults.configured_sink.clone(),
+    );
     let change = apply_default_inner(snap, subject, key, value);
     // The window's Devices and Setup pages show whether FreeSeries is the system default: tell them (the `devices`
     // event, coalesced by the ipc loop) instead of making them poll.
     if change == Change::Defaults
-        && before != (snap.defaults.sink.clone(), snap.defaults.configured_sink.clone())
+        && before
+            != (
+                snap.defaults.sink.clone(),
+                snap.defaults.configured_sink.clone(),
+            )
     {
         snap.dirty_devices = true;
     }
@@ -168,7 +175,8 @@ pub fn removed(snap: &mut Snapshot, which: Which) {
     match which {
         // A pending write goes too: the new object will not echo what the old one was sent.
         Which::Default => {
-            snap.dirty_devices |= snap.defaults.sink.is_some() || snap.defaults.configured_sink.is_some();
+            snap.dirty_devices |=
+                snap.defaults.sink.is_some() || snap.defaults.configured_sink.is_some();
             snap.defaults = Default::default();
         }
         Which::Settings => {
@@ -196,12 +204,26 @@ mod tests {
             ),
             Change::Defaults
         );
-        assert_eq!(s.take_dirty(), (true, false), "a new default sink is one `devices` nudge");
         assert_eq!(
-            apply(&mut s, Which::Default, 0, Some("default.audio.source"), Some(r#"{ "name": "mic" }"#)),
+            s.take_dirty(),
+            (true, false),
+            "a new default sink is one `devices` nudge"
+        );
+        assert_eq!(
+            apply(
+                &mut s,
+                Which::Default,
+                0,
+                Some("default.audio.source"),
+                Some(r#"{ "name": "mic" }"#)
+            ),
             Change::Defaults
         );
-        assert_eq!(s.take_dirty(), (false, false), "a default source is not an output change");
+        assert_eq!(
+            s.take_dirty(),
+            (false, false),
+            "a default source is not an output change"
+        );
         s.defaults.pending_sink = Some("freeseries.main".into());
         apply(
             &mut s,

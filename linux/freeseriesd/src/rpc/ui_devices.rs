@@ -175,7 +175,9 @@ fn strip_parens(n: &str) -> String {
 }
 
 fn role_in(d: &Value, roles: &[&str]) -> bool {
-    d.get("role").and_then(Value::as_str).is_some_and(|r| roles.contains(&r))
+    d.get("role")
+        .and_then(Value::as_str)
+        .is_some_and(|r| roles.contains(&r))
 }
 
 /// The view from its inputs: `list_outputs`, the engine status, `headset_state`, the system default sink id,
@@ -189,23 +191,44 @@ pub fn build_state(
     saved: &Value,
     correction_for: Option<&str>,
 ) -> Value {
-    let devs: Vec<&Value> = devices.as_array().map(|a| a.iter().collect()).unwrap_or_default();
-    let outs: Vec<&Value> = saved.get("outputs").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+    let devs: Vec<&Value> = devices
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
+    let outs: Vec<&Value> = saved
+        .get("outputs")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
     let ids: Vec<&str> = outs.iter().map(|o| s_of(o, "id")).collect();
-    let auto = saved.get("autoSwitch").and_then(Value::as_bool).unwrap_or(true);
-    let chosen = saved.get("chosen").and_then(Value::as_str).filter(|c| !c.is_empty());
+    let auto = saved
+        .get("autoSwitch")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let chosen = saved
+        .get("chosen")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty());
     let pinned = chosen.filter(|c| ids.contains(c));
     let first = pinned.or_else(|| ids.first().copied());
     let st = s_of(status, "state");
-    let active = (st == "running").then(|| s_of(status, "output")).filter(|s| !s.is_empty());
+    let active = (st == "running")
+        .then(|| s_of(status, "output"))
+        .filter(|s| !s.is_empty());
     let away = (headset.get("online").and_then(Value::as_bool) == Some(false))
         .then(|| headset.get("model").and_then(Value::as_str))
         .flatten()
         .map(|m| m.strip_suffix(" Wireless").unwrap_or(m).to_string());
     let detected = devs.iter().find(|d| role_in(d, &["main"])).copied();
-    let virt = detected.map(|d| s_of(d, "id")).or_else(|| saved.get("source").and_then(Value::as_str));
+    let virt = detected
+        .map(|d| s_of(d, "id"))
+        .or_else(|| saved.get("source").and_then(Value::as_str));
     let dev_name = |id: &str, saved_name: &str| {
-        devs.iter().find(|d| s_of(d, "id") == id).map(|d| s_of(d, "name")).unwrap_or(saved_name).to_string()
+        devs.iter()
+            .find(|d| s_of(d, "id") == id)
+            .map(|d| s_of(d, "name"))
+            .unwrap_or(saved_name)
+            .to_string()
     };
 
     let default_state = match detected {
@@ -216,7 +239,11 @@ pub fn build_state(
     };
     let extras: Vec<String> = devs
         .iter()
-        .filter(|d| role_in(d, &["main", "media", "chat"]) && Some(s_of(d, "id")) != virt && s_of(d, "name").to_lowercase().starts_with("freeseries "))
+        .filter(|d| {
+            role_in(d, &["main", "media", "chat"])
+                && Some(s_of(d, "id")) != virt
+                && s_of(d, "name").to_lowercase().starts_with("freeseries ")
+        })
         .map(|d| strip_parens(s_of(d, "name")))
         .collect();
     let outputs: Vec<Value> = outs
@@ -231,25 +258,49 @@ pub fn build_state(
         .collect();
     let mut available: Vec<(String, Value)> = devs
         .iter()
-        .filter(|d| Some(s_of(d, "id")) != virt && !ids.contains(&s_of(d, "id")) && !role_in(d, &["main", "media", "chat", "mic", "micFeed"]))
-        .map(|d| (s_of(d, "name").to_lowercase(), json!({"id": s_of(d, "id"), "name": s_of(d, "name")})))
+        .filter(|d| {
+            Some(s_of(d, "id")) != virt
+                && !ids.contains(&s_of(d, "id"))
+                && !role_in(d, &["main", "media", "chat", "mic", "micFeed"])
+        })
+        .map(|d| {
+            (
+                s_of(d, "name").to_lowercase(),
+                json!({"id": s_of(d, "id"), "name": s_of(d, "name")}),
+            )
+        })
         .collect();
     available.sort_by(|a, b| a.0.cmp(&b.0));
     let all: Vec<Value> = devs.iter().map(|d| json!({"id": s_of(d, "id"), "name": s_of(d, "name"), "isOutput": ids.contains(&s_of(d, "id"))})).collect();
-    let virt_spatial = virt.and_then(|v| devs.iter().find(|d| s_of(d, "id") == v)).is_some_and(|d| d.get("spatial").and_then(Value::as_bool) == Some(true));
+    let virt_spatial = virt
+        .and_then(|v| devs.iter().find(|d| s_of(d, "id") == v))
+        .is_some_and(|d| d.get("spatial").and_then(Value::as_bool) == Some(true));
     let doubled: Vec<String> = if virt_spatial {
-        devs.iter().filter(|d| ids.contains(&s_of(d, "id")) && d.get("spatial").and_then(Value::as_bool) == Some(true)).map(|d| strip_parens(s_of(d, "name"))).collect()
+        devs.iter()
+            .filter(|d| {
+                ids.contains(&s_of(d, "id"))
+                    && d.get("spatial").and_then(Value::as_bool) == Some(true)
+            })
+            .map(|d| strip_parens(s_of(d, "name")))
+            .collect()
     } else {
         vec![]
     };
-    let want = correction_for.map(str::to_string).or_else(|| active.map(str::to_string)).or_else(|| first.map(str::to_string));
+    let want = correction_for
+        .map(str::to_string)
+        .or_else(|| active.map(str::to_string))
+        .or_else(|| first.map(str::to_string));
     let target = want.and_then(|w| outs.iter().find(|o| s_of(o, "id") == w).copied()).map(|o| {
         let id = s_of(o, "id");
         let corr = o.get("correction").filter(|c| !c.is_null()).map(|c| json!({"name": s_of(c, "name")}));
         let ear = o.get("earTest").filter(|e| !e.is_null()).map(|e| json!({"date": s_of(e, "date")}));
         json!({"id": id, "name": dev_name(id, s_of(o, "name")), "correction": corr, "earTest": ear, "playing": Some(id) == active})
     });
-    let error = if st == "reconnecting" { s_of(status, "error") } else { "" };
+    let error = if st == "reconnecting" {
+        s_of(status, "error")
+    } else {
+        ""
+    };
     json!({
         "main": detected.map(|d| json!({"name": strip_parens(s_of(d, "name")), "fullName": s_of(d, "name"), "defaultIsMain": default_id.map(|x| x == s_of(d, "id"))})),
         "defaultState": default_state,
@@ -271,13 +322,25 @@ pub fn build_state(
 
 fn devices_state(call: &Call) -> Result<Value, String> {
     let for_id: Option<String> = call.get("correction_for")?;
-    let saved = settings::with(|s| serde_json::to_value(s)).ok_or("settings are not loaded yet")?.map_err(|e| e.to_string())?;
+    let saved = settings::with(|s| serde_json::to_value(s))
+        .ok_or("settings are not loaded yet")?
+        .map_err(|e| e.to_string())?;
     let devices = ask("list_outputs", Value::Null).unwrap_or_else(|| json!([]));
-    let status = ask("snapshot", Value::Null).and_then(|v| v.get("status").cloned()).unwrap_or_else(|| json!({"state": "stopped"}));
+    let status = ask("snapshot", Value::Null)
+        .and_then(|v| v.get("status").cloned())
+        .unwrap_or_else(|| json!({"state": "stopped"}));
     let headset = ask("headset_state", Value::Null).unwrap_or(Value::Null);
     let default = ask("default_output", Value::Null).and_then(|v| v.as_str().map(str::to_string));
     let spatial = ask("spatial_state", Value::Null).unwrap_or(Value::Null);
-    Ok(build_state(&devices, &status, &headset, default.as_deref(), &spatial, &saved, for_id.as_deref()))
+    Ok(build_state(
+        &devices,
+        &status,
+        &headset,
+        default.as_deref(),
+        &spatial,
+        &saved,
+        for_id.as_deref(),
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------- edits
@@ -286,7 +349,10 @@ fn devices_state(call: &Call) -> Result<Value, String> {
 fn store(outs: &[SavedOutput], chosen: Option<Option<String>>) -> Result<(), String> {
     let mut patch = OrdMap::new();
     let text = serde_json::to_string(outs).map_err(|e| e.to_string())?;
-    patch.insert("outputs".to_string(), Json::parse(&text).ok_or("outputs: not JSON")?);
+    patch.insert(
+        "outputs".to_string(),
+        Json::parse(&text).ok_or("outputs: not JSON")?,
+    );
     let mut keys = vec!["outputs"];
     if let Some(c) = chosen {
         patch.insert("chosen".to_string(), c.map_or(Json::Null, Json::Str));
@@ -301,7 +367,10 @@ fn store(outs: &[SavedOutput], chosen: Option<Option<String>>) -> Result<(), Str
 /// `settings_patch` skips its sender; these commands carry no values back).
 fn notify(keys: &[&str]) {
     let Some(ui) = ipc::ui_client() else { return };
-    let Some(Json::Obj(mut now)) = settings::with(|s| s.to_json()).and_then(|t| Json::parse(&t)) else { return };
+    let Some(Json::Obj(mut now)) = settings::with(|s| s.to_json()).and_then(|t| Json::parse(&t))
+    else {
+        return;
+    };
     let mut out = OrdMap::new();
     for k in keys {
         if let Some(v) = now.remove(k) {
@@ -314,7 +383,8 @@ fn notify(keys: &[&str]) {
 }
 
 fn saved_outputs() -> Result<(Vec<SavedOutput>, Option<String>), String> {
-    settings::with(|s| (s.outputs.clone(), s.chosen.clone())).ok_or_else(|| "settings are not loaded yet".to_string())
+    settings::with(|s| (s.outputs.clone(), s.chosen.clone()))
+        .ok_or_else(|| "settings are not loaded yet".to_string())
 }
 
 fn output_add(call: &Call) -> Result<Value, String> {
@@ -324,9 +394,16 @@ fn output_add(call: &Call) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     let name = ask("list_outputs", Value::Null)
-        .and_then(|d| d.as_array().and_then(|a| a.iter().find(|x| s_of(x, "id") == id).map(|x| s_of(x, "name").to_string())))
+        .and_then(|d| {
+            d.as_array().and_then(|a| {
+                a.iter()
+                    .find(|x| s_of(x, "id") == id)
+                    .map(|x| s_of(x, "name").to_string())
+            })
+        })
         .unwrap_or_default();
-    let o: SavedOutput = serde_json::from_value(json!({"id": id, "name": name})).map_err(|e| e.to_string())?;
+    let o: SavedOutput =
+        serde_json::from_value(json!({"id": id, "name": name})).map_err(|e| e.to_string())?;
     outs.push(o);
     store(&outs, None)?;
     Ok(Value::Null)
@@ -340,7 +417,10 @@ fn output_remove(call: &Call) -> Result<Value, String> {
     if outs.len() == n {
         return Ok(Value::Null);
     }
-    store(&outs, (chosen.as_deref() == Some(id.as_str())).then_some(None))?;
+    store(
+        &outs,
+        (chosen.as_deref() == Some(id.as_str())).then_some(None),
+    )?;
     Ok(Value::Null)
 }
 
@@ -348,7 +428,10 @@ fn output_move(call: &Call) -> Result<Value, String> {
     let id: String = call.get("id")?;
     let to: usize = call.get("to")?;
     let (mut outs, _) = saved_outputs()?;
-    let from = outs.iter().position(|o| o.id == id).ok_or("no such output")?;
+    let from = outs
+        .iter()
+        .position(|o| o.id == id)
+        .ok_or("no such output")?;
     if to >= outs.len() {
         return Err("output_move: `to` is past the end".into());
     }
@@ -362,13 +445,21 @@ fn output_move(call: &Call) -> Result<Value, String> {
 
 fn set_correction(output_id: &str, corr: Option<settings::NamedPreset>) -> Result<(), String> {
     let (mut outs, _) = saved_outputs()?;
-    let o = outs.iter_mut().find(|o| o.id == output_id).ok_or("no such output")?;
+    let o = outs
+        .iter_mut()
+        .find(|o| o.id == output_id)
+        .ok_or("no such output")?;
     o.correction = corr.clone().map(Some);
     store(&outs, None)?;
     // Playing on it: the engine follows at once (App.tsx applyCorrection).
-    let status = ask("snapshot", Value::Null).and_then(|v| v.get("status").cloned()).unwrap_or(Value::Null);
+    let status = ask("snapshot", Value::Null)
+        .and_then(|v| v.get("status").cloned())
+        .unwrap_or(Value::Null);
     if s_of(&status, "state") == "running" && s_of(&status, "output") == output_id {
-        let preset = corr.map_or_else(|| json!({"preampDb": 0, "bands": []}), |c| serde_json::to_value(c.preset).unwrap_or(Value::Null));
+        let preset = corr.map_or_else(
+            || json!({"preampDb": 0, "bands": []}),
+            |c| serde_json::to_value(c.preset).unwrap_or(Value::Null),
+        );
         ask("set_preset", json!({"preset": preset}));
     }
     Ok(())
@@ -381,12 +472,15 @@ fn correction_clear(call: &Call) -> Result<Value, String> {
 }
 
 fn autoeq_use(call: &Call) -> Handled {
-    let (id, path, name): (String, String, Option<String>) = match (call.get("output_id"), call.get("path"), call.get("name")) {
-        (Ok(a), Ok(b), Ok(c)) => (a, b, c),
-        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return Handled::Now(Err(e)),
-    };
+    let (id, path, name): (String, String, Option<String>) =
+        match (call.get("output_id"), call.get("path"), call.get("name")) {
+            (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return Handled::Now(Err(e)),
+        };
     let cx = cx();
-    let entry = match autoeq::open_index(&cx).and_then(|r| find_by_path(r, &path).map_err(|e| e.to_string())) {
+    let entry = match autoeq::open_index(&cx)
+        .and_then(|r| find_by_path(r, &path).map_err(|e| e.to_string()))
+    {
         Ok(Some(e)) => e,
         Ok(None) => return Handled::Now(Err(format!("no measurement at {path}"))),
         Err(e) => return Handled::Now(Err(e)),
@@ -469,7 +563,11 @@ mod tests {
             "outputs": [{"id": "pw:a", "name": "Arctis"}, {"id": "pw:gone", "name": "Old"}],
             "chosen": "pw:gone", "autoSwitch": true, "running": true
         });
-        (devices, json!({"state": "running", "output": "pw:a"}), saved)
+        (
+            devices,
+            json!({"state": "running", "output": "pw:a"}),
+            saved,
+        )
     }
 
     #[test]
@@ -477,24 +575,64 @@ mod tests {
         // parity: DV-02
         let (devices, status, saved) = fixture();
         let headset = json!({"online": false, "model": "Nova Pro Wireless"});
-        let v = build_state(&devices, &status, &headset, Some("pw:freeseries.main"), &Value::Null, &saved, None);
-        assert_eq!(v["main"], json!({"name": "FreeSeries", "fullName": "FreeSeries (Main)", "defaultIsMain": true}));
+        let v = build_state(
+            &devices,
+            &status,
+            &headset,
+            Some("pw:freeseries.main"),
+            &Value::Null,
+            &saved,
+            None,
+        );
+        assert_eq!(
+            v["main"],
+            json!({"name": "FreeSeries", "fullName": "FreeSeries (Main)", "defaultIsMain": true})
+        );
         assert_eq!(v["defaultState"], "default");
         assert_eq!(v["extras"], json!(["FreeSeries Media"]));
         assert_eq!(v["outputs"][0]["state"], "playing");
         assert_eq!(v["outputs"][1]["state"], "offline");
         assert_eq!(v["outputs"][1]["pinned"], true);
-        let names: Vec<&str> = v["available"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["Speakers", "zeta"], "sorted by name, outputs and own devices left out");
+        let names: Vec<&str> = v["available"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["Speakers", "zeta"],
+            "sorted by name, outputs and own devices left out"
+        );
         assert_eq!(v["correctionTarget"]["id"], "pw:a", "the playing output");
         assert_eq!(v["canStart"], true);
-        let v = build_state(&devices, &status, &headset, None, &Value::Null, &saved, Some("pw:gone"));
+        let v = build_state(
+            &devices,
+            &status,
+            &headset,
+            None,
+            &Value::Null,
+            &saved,
+            Some("pw:gone"),
+        );
         assert_eq!(v["main"]["defaultIsMain"], Value::Null);
         assert_eq!(v["correctionTarget"]["id"], "pw:gone");
-        assert_eq!(v["doubledSpatial"], json!([]), "the main device is not spatial");
+        assert_eq!(
+            v["doubledSpatial"],
+            json!([]),
+            "the main device is not spatial"
+        );
         // headset away: the playing wireless output is offline only when it is not the active one
         let stopped = json!({"state": "stopped"});
-        let v = build_state(&devices, &stopped, &headset, Some("pw:b"), &Value::Null, &saved, None);
+        let v = build_state(
+            &devices,
+            &stopped,
+            &headset,
+            Some("pw:b"),
+            &Value::Null,
+            &saved,
+            None,
+        );
         assert_eq!(v["outputs"][0]["state"], "offline");
         assert_eq!(v["defaultState"], "takes");
     }
@@ -503,7 +641,9 @@ mod tests {
     fn an_index_entry_is_found_by_path_alone() {
         let idx = "- [Sennheiser HD 650](./a/Sennheiser%20HD%20650) by a\n- [Sennheiser HD 650](./b/Sennheiser%20HD%20650) by b\n";
         let h = hits(idx.as_bytes(), "hd 650", 40).unwrap();
-        let e = find_by_path(idx.as_bytes(), h[1]["path"].as_str().unwrap()).unwrap().unwrap();
+        let e = find_by_path(idx.as_bytes(), h[1]["path"].as_str().unwrap())
+            .unwrap()
+            .unwrap();
         assert_eq!(e.source, "b");
     }
 }
