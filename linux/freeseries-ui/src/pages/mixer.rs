@@ -45,11 +45,14 @@ struct St {
     in_flight: bool,
     levels_fast: bool,
     dirty_apps: bool,
+    bal_sent: Option<f64>,
+    moved: HashMap<String, (String, Instant)>,
     error: String,
 }
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
     static FLUSH: Timer = Timer::default();
+    static BAL: Timer = Timer::default();
     static LEVELS: Timer = Timer::default();
 }
 
@@ -65,7 +68,7 @@ pub fn init(app: &AppWindow, client: &Client) {
         s.headset = Value::Null;
     });
     let st = app.global::<MixerState>();
-    st.on_set_volume(|key, v| set_channel(key.as_str(), |c| c["volume"] = json!(v as f64)));
+    st.on_set_volume(|key, v| set_channel(key.as_str(), |c| c["volume"] = json!(((v as f64) * 100.0).round() / 100.0)));
     st.on_set_muted(|key, m| {
         set_channel(key.as_str(), |c| c["muted"] = json!(m));
         flush();
@@ -74,7 +77,21 @@ pub fn init(app: &AppWindow, client: &Client) {
         if let Some(a) = window() {
             a.global::<MixerState>().set_balance(v);
         }
-        Client::get().patch(json!({ "balance": v as f64 }));
+        let v = ((v as f64) * 50.0).round() / 50.0;
+        let cur = ST.with(|s| s.borrow().bal_sent).or_else(|| Client::get().settings_get("balance").and_then(|x| x.as_f64()));
+        if cur == Some(v) {
+            return;
+        }
+        ST.with(|s| s.borrow_mut().bal_sent = Some(v));
+        BAL.with(|t| {
+            if !t.running() {
+                t.start(TimerMode::SingleShot, Duration::from_millis(50), || {
+                    if let Some(v) = ST.with(|s| s.borrow_mut().bal_sent.take()) {
+                        Client::get().patch(json!({ "balance": v }));
+                    }
+                });
+            }
+        });
     });
     st.on_edit(|key| shell::navigate("channel", key.as_str()));
     st.on_pick(|key| shell::navigate("channel", key.as_str()));
@@ -117,8 +134,12 @@ pub fn init(app: &AppWindow, client: &Client) {
             render();
         }
     });
+    c.on_event("status", |d| if shown() {
+        ST.with(|s| s.borrow_mut().status = d.clone());
+        render();
+        sync_levels();
+    });
     c.on_settings(|_| if shown() {
-        refresh_status();
         render();
     });
     c.on_conn(|up| if up && shown() { load_all() });
@@ -140,6 +161,8 @@ fn stop() {
         s.held = HashMap::new();
         s.in_flight = false;
         s.error.clear();
+        s.moved.clear();
+        s.bal_sent = None;
     });
     if let Some(a) = window() {
         let m = a.global::<MixerState>();
@@ -215,7 +238,18 @@ fn refresh_apps() {
             for a in &apps {
                 fetch_icon(&a.path);
             }
-            ST.with(|s| s.borrow_mut().apps = apps);
+            let mut apps = apps;
+            ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.moved.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(6));
+                for a in apps.iter_mut() {
+                    if let Some((d, _)) = s.moved.get(&a.name) {
+                        let d = if d.is_empty() { None } else { Some(d.clone()) };
+                        a.device = d;
+                    }
+                }
+                s.apps = apps;
+            });
             if shown() {
                 render();
             }
@@ -293,6 +327,7 @@ fn move_app(name: &str, to_key: &str) {
     let pids: Vec<u64> = ST.with(|s| {
         let mut s = s.borrow_mut();
         s.error.clear();
+        s.moved.insert(name.to_string(), (device.clone().unwrap_or_default(), Instant::now()));
         s.apps.iter_mut().filter(|a| a.name == name).map(|a| {
             a.device = device.clone();
             a.pid
@@ -325,6 +360,7 @@ fn add_channel() {
     let Some(a) = window() else { return };
     a.global::<MixerState>().set_adding(true);
     a.global::<MixerState>().set_error("".into());
+    ST.with(|s| s.borrow_mut().error.clear());
     Client::get().call("add_channel_device", Value::Null, |r| {
         if let Some(a) = window() {
             a.global::<MixerState>().set_adding(false);

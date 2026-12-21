@@ -415,6 +415,7 @@ component Strip inherits StripPanel {
         // meter + fader
         HorizontalLayout {
             vertical-stretch: 1.4;
+            opacity: root.s.muted ? 0.4 : 1;
             min-height: 150px;
             padding-top: 6px;
             padding-bottom: 6px;
@@ -424,7 +425,6 @@ component Strip inherits StripPanel {
             Fader {
                 value: root.s.volume;
                 label: root.s.label;
-                opacity: root.s.muted ? 0.4 : 1;
                 edited(v) => { MixerState.set-volume(root.s.key, v); }
             }
         }
