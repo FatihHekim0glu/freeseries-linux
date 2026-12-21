@@ -565,8 +565,10 @@ export component Select inherits Rectangle {
                         }
                         item := TouchArea {
                             clicked => {
-                                pop.close();
+                                // selected() before close(): the popup is taken down by close(), and a handler after it never ran under
+                                // real input in the headless compositor (the page was told nothing of the pick).
                                 root.selected(i);
+                                pop.close();
                             }
                         }
                     }
