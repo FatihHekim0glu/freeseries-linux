@@ -27,24 +27,9 @@ fn clock() -> String {
     }
 }
 
-fn token() -> Option<String> {
-    use std::io::Read;
-    let mut b = [0u8; 16];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).ok()?;
-    Some(b.iter().map(|x| format!("{x:02x}")).collect())
-}
-
 fn problems(app: &AppWindow) {
     let n = LOG.with(|l| l.iter().filter(|e| e.level != "info").count());
     app.global::<SettingsState>().set_problems(n as i32);
-}
-
-fn connect(url: &str, token: &str) -> String {
-    if url.is_empty() || token.is_empty() {
-        String::new()
-    } else {
-        format!("claude mcp add --transport http freeseries {url} --header \"Authorization: Bearer {token}\"")
-    }
 }
 
 fn apply_hotkeys(app: &AppWindow, state: &Value) {
@@ -59,14 +44,23 @@ fn apply_hotkeys(app: &AppWindow, state: &Value) {
     s.set_hk_hint(state["hint"].as_str().unwrap_or("").into());
 }
 
-fn apply_agent(app: &AppWindow, state: &Value, token: &str) {
+/// The daemon's `agent_connect` / `agent_enable` answer: `{on, url, token, connect}`.
+fn apply_agent(app: &AppWindow, v: &Value) {
     let s = app.global::<SettingsState>();
-    let url = state["url"].as_str().unwrap_or("");
-    s.set_agent_url(url.into());
-    s.set_agent_error(state["error"].as_str().unwrap_or("").into());
-    s.set_connect_cmd(connect(url, token).into());
+    s.set_agent_on(v["on"].as_bool().unwrap_or(false));
+    s.set_agent_url(v["url"].as_str().unwrap_or("").into());
+    s.set_agent_token(v["token"].as_str().unwrap_or("").into());
+    s.set_connect_cmd(v["connect"].as_str().unwrap_or("").into());
 }
 
+fn read_agent(w: &slint::Weak<AppWindow>) {
+    let w = w.clone();
+    Client::get().call("agent_connect", json!({}), move |r| {
+        if let (Ok(v), Some(app)) = (r, w.upgrade()) {
+            apply_agent(&app, &v);
+        }
+    });
+}
 
 thread_local! {
     static SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -110,11 +104,11 @@ fn refresh(w: &slint::Weak<AppWindow>, settings: bool) {
             }
         }
     });
+    read_agent(w);
     let ww = w.clone();
     c.call("agent_status", json!({}), move |r| {
         if let (Ok(v), Some(app)) = (r, ww.upgrade()) {
-            let tok = app.global::<SettingsState>().get_agent_token().to_string();
-            apply_agent(&app, &v, &tok);
+            app.global::<SettingsState>().set_agent_error(v["error"].as_str().unwrap_or("").into());
         }
     });
     if w.upgrade().is_some_and(|a| a.global::<SettingsState>().get_version().is_empty()) {
@@ -145,14 +139,9 @@ pub fn init(app: &AppWindow, client: &Client) {
             if changed.get("hotkeys").is_some() {
                 s.set_hotkeys_on(c.settings_get("hotkeys").and_then(|v| v.as_bool()).unwrap_or(true));
             }
-            if changed.get("agent").is_some() {
-                s.set_agent_on(c.settings_get("agent").and_then(|v| v.as_bool()).unwrap_or(false));
-            }
-            if changed.get("agentToken").is_some() {
-                let tok = c.settings_get("agentToken").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-                s.set_agent_token(tok.as_str().into());
-                let url = s.get_agent_url();
-                s.set_connect_cmd(connect(&url, &tok).into());
+            // The tray or an agent can change these: the daemon owns the token, ask it again.
+            if (changed.get("agent").is_some() || changed.get("agentToken").is_some()) && SHOWN.with(|x| x.get()) {
+                read_agent(&w);
             }
         });
     }
@@ -167,8 +156,8 @@ pub fn init(app: &AppWindow, client: &Client) {
         let w = weak.clone();
         client.on_event("agent", move |d| {
             if let Some(app) = w.upgrade() {
-                let tok = app.global::<SettingsState>().get_agent_token().to_string();
-                apply_agent(&app, d, &tok);
+                app.global::<SettingsState>().set_agent_error(d["error"].as_str().unwrap_or("").into());
+                read_agent(&app.as_weak());
             }
         });
         let w = weak.clone();
@@ -215,17 +204,21 @@ pub fn init(app: &AppWindow, client: &Client) {
 
     // Callbacks
     {
+        // The switch is two-way bound and has already flipped: put it back and flip it for good only when the daemon says yes.
         let w = weak.clone();
         s.on_set_startup(move |on| {
             let Some(app) = w.upgrade() else { return };
             let st = app.global::<SettingsState>();
             st.set_startup_error("".into());
+            st.set_starts_on_login(!on);
             let ww = w.clone();
             Client::get().call("set_starts_with_windows", json!({ "enabled": on }), move |r| {
-                if let (Err(e), Some(app)) = (r, ww.upgrade()) {
+                if let Some(app) = ww.upgrade() {
                     let st = app.global::<SettingsState>();
-                    st.set_starts_on_login(!on); // the switch is two-way bound: roll it back
-                    st.set_startup_error(e.into());
+                    match r {
+                        Ok(_) => st.set_starts_on_login(on),
+                        Err(e) => st.set_startup_error(e.into()),
+                    }
                 }
             });
         });
@@ -240,33 +233,22 @@ pub fn init(app: &AppWindow, client: &Client) {
         });
     }
     {
+        // Same as the startup switch: the daemon makes the token and answers; the switch moves on its answer.
         let w = weak.clone();
         s.on_set_agent(move |on| {
-            let c = Client::get();
-            let mut p = json!({ "agent": on });
-            let have = c.settings_get("agentToken").and_then(|v| v.as_str().map(|t| !t.is_empty())).unwrap_or(false);
-            if on && !have {
-                match token() {
-                    Some(t) => p["agentToken"] = json!(t),
-                    None => {
-                        if let Some(app) = w.upgrade() {
-                            app.global::<SettingsState>().set_agent_on(false);
-                        }
-                        shell::toast("Could not create a secure agent token");
-                        return;
+            let Some(app) = w.upgrade() else { return };
+            let st = app.global::<SettingsState>();
+            st.set_agent_error("".into());
+            st.set_agent_on(!on);
+            let ww = w.clone();
+            Client::get().call("agent_enable", json!({ "enabled": on }), move |r| {
+                if let Some(app) = ww.upgrade() {
+                    match r {
+                        Ok(v) => apply_agent(&app, &v),
+                        Err(e) => app.global::<SettingsState>().set_agent_error(e.into()),
                     }
                 }
-            }
-            if let Some(app) = w.upgrade() {
-                // patch() does not run the settings handlers locally: mirror it here.
-                let st = app.global::<SettingsState>();
-                st.set_agent_error("".into());
-                st.set_agent_on(on);
-                let tok = p["agentToken"].as_str().map(str::to_string).or_else(|| c.settings_get("agentToken").and_then(|v| v.as_str().map(str::to_string))).unwrap_or_default();
-                st.set_agent_token(tok.as_str().into());
-                st.set_connect_cmd(connect(&st.get_agent_url(), &tok).into());
-            }
-            c.patch(p);
+            });
         });
     }
     s.on_open_setup(|| shell::navigate("setup", ""));
